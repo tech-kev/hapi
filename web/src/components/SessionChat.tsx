@@ -63,7 +63,7 @@ import {
 } from '@/lib/messageDelivery'
 import type { MessageDeliveryMode } from '@hapi/protocol'
 import { getFlavorLabel, hasActiveSteeringTurn } from '@hapi/protocol'
-import { getClaudeEffortLevelsForModel, resolveClaudeEffortForModel } from '@hapi/protocol'
+import { getClaudeDefaultEffortForModel, getClaudeEffortLevelsForModel, resolveClaudeEffortForModel } from '@hapi/protocol'
 import { getClaudeCatalogOptions } from '@/components/AssistantChat/modelOptions'
 import { createAttachmentAdapter } from '@/lib/attachmentAdapter'
 import { rewindMessageWindow, type OlderLoadOutcome } from '@/lib/message-window-store'
@@ -1050,6 +1050,7 @@ function SessionChatInner(props: SessionChatProps) {
         getClaudeEffortLevelsForModel(props.session.model ?? null, claudeModelsState.availableModels)
             ?.map((level) => ({ value: level }))
     ), [props.session.model, claudeModelsState.availableModels])
+    const claudeDefaultEffort = getClaudeDefaultEffortForModel(props.session.model ?? null, claudeModelsState.availableModels)
     const {
         abortSession,
         isAborting,
@@ -1808,6 +1809,7 @@ function SessionChatInner(props: SessionChatProps) {
                         } : undefined}
                         availableModelOptions={claudeModelOptions}
                         availableEffortOptions={claudeEffortOptions}
+                        defaultEffort={claudeDefaultEffort}
                         active={props.session.active}
                         allowSendWhenInactive
                         onResumeStoredDraft={() => handleSend('', undefined, null)}

@@ -12,4 +12,10 @@ describe('effort status metadata', () => {
         expect(formatCompactReasoningLabel(' MAX ')).toBe('max')
     })
 
+    it('shows what default resolves to when the model default is known', () => {
+        expect(formatReasoningLabel(null, true, 'medium')).toBe('effort default (medium)')
+        expect(formatCompactReasoningLabel(null)).toBe('default')
+        expect(formatReasoningLabel('high', true, 'medium')).toBe('effort high')
+    })
+
 })

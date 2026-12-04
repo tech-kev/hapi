@@ -14,25 +14,32 @@ function normalizeClaudeComposerEffort(effort?: string | null): string | null {
     return trimmedEffort
 }
 
-function formatEffortLabel(effort: string): string {
+export function formatEffortLabel(effort: string): string {
     return CLAUDE_EFFORT_LABELS[effort as keyof typeof CLAUDE_EFFORT_LABELS]
         ?? `${effort.charAt(0).toUpperCase()}${effort.slice(1)}`
 }
 
+/** "Default", or "Default (Medium)" when the model's default effort is known. */
+export function formatDefaultEffortLabel(defaultLabel: string, defaultEffort?: string | null): string {
+    return defaultEffort ? `${defaultLabel} (${formatEffortLabel(defaultEffort)})` : defaultLabel
+}
+
 /**
  * `supportedLevels` narrows the list to what the current model accepts
- * (`[]` = no effort control); undefined offers every level.
+ * (`[]` = no effort control); undefined offers every level. `defaultEffort`
+ * names what the Default row resolves to.
  */
 export function getClaudeComposerEffortOptions(
     currentEffort?: string | null,
-    supportedLevels?: readonly string[]
+    supportedLevels?: readonly string[],
+    defaultEffort?: string | null
 ): ClaudeComposerEffortOption[] {
     const normalizedCurrentEffort = normalizeClaudeComposerEffort(currentEffort)
     const levels: readonly ClaudeEffortLevel[] = supportedLevels
         ? CLAUDE_EFFORT_LEVELS.filter((effort) => supportedLevels.includes(effort))
         : CLAUDE_EFFORT_LEVELS
     const options: ClaudeComposerEffortOption[] = [
-        { value: null, label: 'Default' }
+        { value: null, label: formatDefaultEffortLabel('Default', defaultEffort) }
     ]
 
     if (

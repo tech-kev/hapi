@@ -2,14 +2,17 @@ import { showsDefaultEffortLabel, supportsEffort, usesSessionModelReasoningEffor
 
 /** Labels shared by SessionHeader and composer StatusBar for supported reasoning providers. */
 
-export function formatCompactReasoningLabel(effort?: string | null): string {
+/** `defaultEffort` is what "default" resolves to for the current model, when known. */
+export function formatCompactReasoningLabel(effort?: string | null, defaultEffort?: string | null): string {
     const normalized = effort?.trim().toLowerCase()
-    if (!normalized || normalized === 'default') return 'default'
+    if (!normalized || normalized === 'default') {
+        return defaultEffort ? `default (${defaultEffort.trim().toLowerCase()})` : 'default'
+    }
     return normalized
 }
 
-export function formatReasoningLabel(effort?: string | null, showLabel = true): string {
-    const value = formatCompactReasoningLabel(effort)
+export function formatReasoningLabel(effort?: string | null, showLabel = true, defaultEffort?: string | null): string {
+    const value = formatCompactReasoningLabel(effort, defaultEffort)
     return showLabel ? `effort ${value}` : value
 }
 

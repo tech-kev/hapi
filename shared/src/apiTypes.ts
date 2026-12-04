@@ -1450,6 +1450,8 @@ export type ClaudeModelSummary = {
     displayName?: string
     /** Effort levels the model accepts: `[]` = no effort control, undefined = unknown. */
     effortLevels?: string[]
+    /** Effort the CLI applies when none is chosen (what "Default" means for this model). */
+    defaultEffort?: string
 }
 
 export type ClaudeModelsResponse = {

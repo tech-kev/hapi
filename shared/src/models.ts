@@ -86,6 +86,17 @@ export function getClaudeEffortLevelsForModel(
     return catalog.find((row) => row.value === model)?.effortLevels
 }
 
+/** The effort the CLI applies to `model` when none is chosen (`null` = the session default). */
+export function getClaudeDefaultEffortForModel(
+    model: string | null,
+    catalog: readonly ClaudeModelSummary[] | null | undefined
+): string | undefined {
+    if (!catalog) {
+        return undefined
+    }
+    return catalog.find((row) => row.value === (model ?? 'default'))?.defaultEffort
+}
+
 /**
  * The effort to keep when switching to `model`: an effort the model does not
  * offer is cleared rather than left for the CLI to reject or ignore. Unknown

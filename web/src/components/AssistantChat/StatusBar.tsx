@@ -258,6 +258,8 @@ export function StatusBar(props: {
     model?: string | null
     modelReasoningEffort?: string | null
     effort?: string | null
+    /** What "default" resolves to for the current Claude model, when known. */
+    defaultEffort?: string | null
     serviceTier?: string | null
     permissionMode?: PermissionMode
     collaborationMode?: CodexCollaborationMode
@@ -338,10 +340,10 @@ export function StatusBar(props: {
     )
     const displaysReasoning = shouldShowReasoningStatusLabel(props.agentFlavor, reasoningEffort)
     const reasoningLabel = displaysReasoning
-        ? formatReasoningLabel(reasoningEffort, headerMetadata.showLabels)
+        ? formatReasoningLabel(reasoningEffort, headerMetadata.showLabels, props.defaultEffort)
         : null
     const compactReasoningLabel = displaysReasoning
-        ? formatCompactReasoningLabel(reasoningEffort)
+        ? formatCompactReasoningLabel(reasoningEffort, props.defaultEffort)
         : null
     const codexFastMode = shouldShowCodexFastBadge(props.agentFlavor, props.serviceTier)
 

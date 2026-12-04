@@ -22,13 +22,15 @@ interface CacheEntry {
 const CACHE_TTL_MS = 5 * 60_000
 const PROBE_TIMEOUT_MS = 15_000
 const PROBE_REQUEST_ID = 'hapi-claude-models-probe'
+const EFFORT_REQUEST_PREFIX = 'hapi-claude-models-effort:'
 const cache = new Map<string, CacheEntry>()
 const inflight = new Map<string, Promise<ListClaudeModelsResponse>>()
 
 /**
  * Machine-level discovery of the models the `claude` CLI offers, read from the
- * `models` field of its `initialize` control response. No prompt is sent, so
- * the probe starts no turn and writes no transcript.
+ * `models` field of its `initialize` control response. Each model's default
+ * effort comes from `get_settings` (after `set_model` for non-default rows).
+ * No prompt is sent, so the probe starts no turn and writes no transcript.
  *
  * `claude --print` loads the working directory's `.claude/settings*.json` and
  * `.mcp.json` without a workspace trust prompt, so any project hook or MCP
@@ -114,6 +116,47 @@ function parseClaudeCatalog(rawModels: unknown): ClaudeModelSummary[] {
     return models
 }
 
+type ControlResponse = {
+    requestId: string
+    success: boolean
+    response: Record<string, unknown> | null
+}
+
+function parseControlResponseLine(line: string): ControlResponse | null {
+    const trimmed = line.trim()
+    if (!trimmed.startsWith('{')) return null
+    let parsed: unknown
+    try {
+        parsed = JSON.parse(trimmed)
+    } catch {
+        return null
+    }
+    const message = asRecord(parsed)
+    if (message?.type !== 'control_response') return null
+    const response = asRecord(message.response)
+    const requestId = optionalString(response?.request_id)
+    if (!response || !requestId) return null
+    return { requestId, success: response.subtype === 'success', response: asRecord(response.response) }
+}
+
+/**
+ * Plans the default-effort lookups: `get_settings` reports the effort the CLI
+ * applies to its current model, so the `default` row is read first and every
+ * other effort-capable row after a `set_model`. No turn is started.
+ */
+function planDefaultEffortSteps(models: readonly ClaudeModelSummary[]): Array<{ model: ClaudeModelSummary; setModel: boolean }> {
+    const capable = models.filter((model) => model.effortLevels === undefined || model.effortLevels.length > 0)
+    const defaultRow = capable.find((model) => model.value === 'default')
+    return [
+        ...(defaultRow ? [{ model: defaultRow, setModel: false }] : []),
+        ...capable.filter((model) => model !== defaultRow).map((model) => ({ model, setModel: true })),
+    ]
+}
+
+function appliedEffort(response: Record<string, unknown> | null): string | undefined {
+    return optionalString(asRecord(response?.applied)?.effort)
+}
+
 /** Scans one stdout line for the answer to the probe's initialize request. */
 export function parseClaudeModelsProbeLine(line: string): ClaudeModelsProbeLineResult | null {
     const trimmed = line.trim()
@@ -175,9 +218,61 @@ function runClaudeModelsProbe(executable: string): Promise<ListClaudeModelsRespo
             })()
         }
 
+        // Once the catalog is known, a late or failing default-effort lookup
+        // only costs the "(Medium)" hints, never the catalog itself.
+        let models: ClaudeModelSummary[] | null = null
+        let steps: ReturnType<typeof planDefaultEffortSteps> = []
+        let stepIndex = 0
+        const resolveCatalog = () => finish(() => resolve({ success: true, availableModels: models ?? [] }))
+
         const timeout = setTimeout(() => {
+            if (models) {
+                resolveCatalog()
+                return
+            }
             finish(() => reject(new Error('Claude model discovery timed out')))
         }, PROBE_TIMEOUT_MS)
+
+        const send = (requestId: string, request: Record<string, unknown>) => {
+            child.stdin?.write(`${JSON.stringify({ type: 'control_request', request_id: requestId, request })}\n`)
+        }
+        const startStep = () => {
+            const step = steps[stepIndex]
+            if (!step) {
+                resolveCatalog()
+                return
+            }
+            if (step.setModel) {
+                send(`${EFFORT_REQUEST_PREFIX}set:${stepIndex}`, { subtype: 'set_model', model: step.model.value })
+            } else {
+                send(`${EFFORT_REQUEST_PREFIX}get:${stepIndex}`, { subtype: 'get_settings' })
+            }
+        }
+        const handleEffortResponse = (response: ControlResponse) => {
+            const [kind, index] = response.requestId.slice(EFFORT_REQUEST_PREFIX.length).split(':')
+            if (Number(index) !== stepIndex) return
+            if (kind === 'set') {
+                if (!response.success) {
+                    stepIndex += 1
+                    startStep()
+                    return
+                }
+                send(`${EFFORT_REQUEST_PREFIX}get:${stepIndex}`, { subtype: 'get_settings' })
+                return
+            }
+            // A CLI without get_settings has no answer for any model.
+            if (!response.success) {
+                resolveCatalog()
+                return
+            }
+            const effort = appliedEffort(response.response)
+            const model = steps[stepIndex]!.model
+            if (effort && (model.effortLevels === undefined || model.effortLevels.includes(effort))) {
+                model.defaultEffort = effort
+            }
+            stepIndex += 1
+            startStep()
+        }
 
         child.stdout?.on('data', (chunk) => {
             stdoutBuffer += chunk.toString()
@@ -186,6 +281,11 @@ function runClaudeModelsProbe(executable: string): Promise<ListClaudeModelsRespo
                 const line = stdoutBuffer.slice(0, newlineIndex)
                 stdoutBuffer = stdoutBuffer.slice(newlineIndex + 1)
                 newlineIndex = stdoutBuffer.indexOf('\n')
+                if (models) {
+                    const response = parseControlResponseLine(line)
+                    if (response?.requestId.startsWith(EFFORT_REQUEST_PREFIX)) handleEffortResponse(response)
+                    continue
+                }
                 const result = parseClaudeModelsProbeLine(line)
                 if (result === null) continue
                 if (result.kind === 'error') {
@@ -196,8 +296,9 @@ function runClaudeModelsProbe(executable: string): Promise<ListClaudeModelsRespo
                     finish(() => reject(new Error('Claude reported no models')))
                     return
                 }
-                finish(() => resolve({ success: true, availableModels: result.models }))
-                return
+                models = result.models
+                steps = planDefaultEffortSteps(models)
+                startStep()
             }
         })
         child.stderr?.on('data', (chunk) => {
@@ -207,6 +308,10 @@ function runClaudeModelsProbe(executable: string): Promise<ListClaudeModelsRespo
             finish(() => reject(error))
         })
         child.on('close', (code) => {
+            if (models) {
+                resolveCatalog()
+                return
+            }
             finish(() => reject(new Error(
                 stderr.trim() || `claude exited with code ${code ?? 'unknown'} before answering the model probe`
             )))

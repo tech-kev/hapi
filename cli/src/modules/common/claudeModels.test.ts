@@ -29,11 +29,42 @@ import {
 
 const PROBE_REQUEST_ID = 'hapi-claude-models-probe'
 
+type ControlRequest = { request_id: string; request: { subtype: string; model?: string } }
+
 class FakeChild extends EventEmitter {
     stdout = new EventEmitter()
     stderr = new EventEmitter()
-    stdin = Object.assign(new EventEmitter(), { write: vi.fn() })
+    stdin = Object.assign(new EventEmitter(), {
+        write: vi.fn((line: string) => {
+            const message = JSON.parse(line) as ControlRequest
+            if (message.request.subtype !== 'initialize') queueMicrotask(() => this.answer(message))
+            return true
+        })
+    })
     pid: number | undefined = 4242
+    /** Default effort per model for `get_settings`; null = a CLI without that request. */
+    defaultEfforts: Record<string, string | null> | null = null
+    private currentModel = 'default'
+
+    private answer(message: ControlRequest): void {
+        const { subtype, model } = message.request
+        const reply = (success: boolean, response?: unknown) => this.stdout.emit('data', `${JSON.stringify({
+            type: 'control_response',
+            response: success
+                ? { subtype: 'success', request_id: message.request_id, response }
+                : { subtype: 'error', request_id: message.request_id, error: 'Unsupported control request' },
+        })}\n`)
+        if (!this.defaultEfforts) {
+            reply(false)
+            return
+        }
+        if (subtype === 'set_model') {
+            this.currentModel = model ?? 'default'
+            reply(true, {})
+            return
+        }
+        reply(true, { applied: { model: this.currentModel, effort: this.defaultEfforts[this.currentModel] ?? null } })
+    }
 
     respond(models: unknown): void {
         this.stdout.emit('data', `${JSON.stringify({
@@ -221,7 +252,6 @@ describe('listClaudeModels', () => {
         child.respond([OPUS_ROW])
         await pending
 
-        expect(child.stdin.write).toHaveBeenCalledTimes(1)
         expect(JSON.parse(String(child.stdin.write.mock.calls[0]?.[0]))).toEqual({
             type: 'control_request',
             request_id: PROBE_REQUEST_ID,
@@ -238,6 +268,34 @@ describe('listClaudeModels', () => {
             availableModels: [{ value: 'opus', displayName: 'Opus 5.5' }],
         })
         expect(killMock).toHaveBeenCalledTimes(1)
+    })
+
+    it('reads each effort-capable model\'s default effort without starting a turn', async () => {
+        const pending = listClaudeModels()
+        const child = lastChild()
+        child.defaultEfforts = { default: 'medium', sonnet: 'high' }
+        child.respond([
+            { ...OPUS_ROW, value: 'default', supportedEffortLevels: ['low', 'medium', 'high'] },
+            { ...OPUS_ROW, value: 'sonnet', supportedEffortLevels: ['low', 'medium', 'high'] },
+            { value: 'haiku', displayName: 'Haiku 4.5' },
+        ])
+
+        const response = await pending
+        expect(response.availableModels).toEqual([
+            expect.objectContaining({ value: 'default', defaultEffort: 'medium' }),
+            expect.objectContaining({ value: 'sonnet', defaultEffort: 'high' }),
+            expect.not.objectContaining({ defaultEffort: expect.anything() }),
+        ])
+        const subtypes = child.stdin.write.mock.calls.map((call) => (JSON.parse(String(call[0])) as ControlRequest).request.subtype)
+        expect(subtypes).toEqual(['initialize', 'get_settings', 'set_model', 'get_settings'])
+    })
+
+    it('keeps the catalog when the CLI cannot report default efforts', async () => {
+        const pending = listClaudeModels()
+        lastChild().respond([OPUS_ROW])
+
+        const response = await pending
+        expect(response.availableModels?.[0]).not.toHaveProperty('defaultEffort')
     })
 
     it('shares one probe between concurrent requests', async () => {

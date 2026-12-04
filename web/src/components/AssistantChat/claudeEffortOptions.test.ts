@@ -2,6 +2,11 @@ import { describe, expect, it } from 'vitest'
 import { getClaudeComposerEffortOptions } from './claudeEffortOptions'
 
 describe('getClaudeComposerEffortOptions', () => {
+    it('names the model default effort on the Default row', () => {
+        expect(getClaudeComposerEffortOptions(null, ['low', 'medium'], 'medium')[0]).toEqual({ value: null, label: 'Default (Medium)' })
+        expect(getClaudeComposerEffortOptions(null, ['low', 'medium'])[0]).toEqual({ value: null, label: 'Default' })
+    })
+
     it('includes the active non-preset Claude effort in the options list', () => {
         expect(getClaudeComposerEffortOptions('ultra')).toEqual([
             { value: null, label: 'Default' },

@@ -60,7 +60,7 @@ import { ComposerParkingContext } from '@/components/AssistantChat/composerParki
 import type { ScratchlistParkResult } from '@/lib/scratchlistAttachmentFlow'
 import { useTranslation } from '@/lib/use-translation'
 import { getModelOptionsForFlavor, getNextModelForFlavor } from './modelOptions'
-import { getClaudeComposerEffortOptions } from './claudeEffortOptions'
+import { formatDefaultEffortLabel, getClaudeComposerEffortOptions } from './claudeEffortOptions'
 import { isFastServiceTier } from '@/lib/serviceTier'
 import type { ApiClient } from '@/api/client'
 import { resolveMessageDeliveryMode, type ComposerSendIntent } from '@/lib/messageDelivery'
@@ -339,6 +339,8 @@ export function HappyComposer(props: {
     piSelectedModel?: { provider: string; modelId: string } | null
     availableModelReasoningEffortOptions?: Array<{ value: string; name?: string }>
     availableEffortOptions?: Array<{ value: string; name?: string }>
+    /** Effort the current Claude model applies when none is chosen. */
+    defaultEffort?: string | null
     /** Cursor: selected base model key (not wire id). */
     selectedModelBase?: string | null
     /** Cursor: selected variant sku/wire for highlight when session stores an ACP wire id. */
@@ -436,6 +438,7 @@ export function HappyComposer(props: {
         piSelectedModel,
         availableModelReasoningEffortOptions,
         availableEffortOptions,
+        defaultEffort,
         selectedModelBase,
         selectedModelVariant,
         modelEffortOptions,
@@ -1018,8 +1021,8 @@ export function HappyComposer(props: {
 
     const visibleModelEffortOptions = cursorDrillDownVariantOptions ?? modelEffortOptions
     const claudeEffortOptions = useMemo(
-        () => getClaudeComposerEffortOptions(effort, availableEffortOptions?.map((option) => option.value)),
-        [effort, availableEffortOptions]
+        () => getClaudeComposerEffortOptions(effort, availableEffortOptions?.map((option) => option.value), defaultEffort),
+        [effort, availableEffortOptions, defaultEffort]
     )
     const permissionModes = useMemo(
         () => permissionModeOptions.map((option) => option.mode),
@@ -1643,10 +1646,10 @@ export function HappyComposer(props: {
     const effortValueLabel = useMemo(() => {
         if (isNarrowViewport) return undefined
         if (!onEffortChange || !supportsEffort(agentFlavor)) return undefined
-        if (!effort) return t('composer.effortDefault')
+        if (!effort) return formatDefaultEffortLabel(t('composer.effortDefault'), defaultEffort)
         const option = claudeEffortOptions.find((candidate) => candidate.value === effort)
         return option?.label ?? effort
-    }, [isNarrowViewport, t, onEffortChange, agentFlavor, effort, claudeEffortOptions])
+    }, [isNarrowViewport, t, onEffortChange, agentFlavor, effort, claudeEffortOptions, defaultEffort])
 
     // Wrapper for DOM onClick consumers: never leak the MouseEvent into the
     // `section` parameter (the gear must always open the full sheet).
@@ -2083,6 +2086,7 @@ export function HappyComposer(props: {
                         model={model}
                         modelReasoningEffort={modelReasoningEffort}
                         effort={effort}
+                        defaultEffort={defaultEffort}
                         serviceTier={serviceTier}
                         permissionMode={permissionMode}
                         collaborationMode={collaborationMode}

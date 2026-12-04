@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import {
     CLAUDE_MODEL_PRESETS,
+    getClaudeDefaultEffortForModel,
     getClaudeEffortLevelsForModel,
     getClaudeModelChoices,
     getClaudeModelLabel,
@@ -100,6 +101,21 @@ describe('getClaudeModelChoices', () => {
         expect(getClaudeModelChoices([{ value: 'claude-custom' }])).toEqual([
             { value: 'claude-custom', label: 'claude-custom', section: 'main' },
         ])
+    })
+})
+
+describe('getClaudeDefaultEffortForModel', () => {
+    const catalog: ClaudeModelSummary[] = [
+        { value: 'default', effortLevels: ['low', 'medium'], defaultEffort: 'medium' },
+        { value: 'sonnet', effortLevels: ['low', 'high'], defaultEffort: 'high' },
+        { value: 'haiku', effortLevels: [] },
+    ]
+
+    test('reads the default row for the session default and the listed row otherwise', () => {
+        expect(getClaudeDefaultEffortForModel(null, catalog)).toBe('medium')
+        expect(getClaudeDefaultEffortForModel('sonnet', catalog)).toBe('high')
+        expect(getClaudeDefaultEffortForModel('haiku', catalog)).toBeUndefined()
+        expect(getClaudeDefaultEffortForModel('sonnet', undefined)).toBeUndefined()
     })
 })
 

@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import type { ApiClient } from '@/api/client'
 import { apiErrorMessage } from '@/api/client'
 import type { Machine } from '@/types/api'
-import { getClaudeEffortLevelsForModel, resolveClaudeEffortForModel } from '@hapi/protocol'
+import { getClaudeDefaultEffortForModel, getClaudeEffortLevelsForModel, resolveClaudeEffortForModel } from '@hapi/protocol'
 import type { PermissionMode } from '@hapi/protocol'
 import { usePlatform } from '@/hooks/usePlatform'
 import { useMachinePathsExists } from '@/hooks/useMachinePathsExists'
@@ -265,9 +265,11 @@ export function NewSession(props: {
         [claudeModelsState.availableModels, model, t]
     )
     const claudeEffortOptions = useMemo(() => {
-        const levels = getClaudeEffortLevelsForModel(model === 'auto' ? null : model, claudeModelsState.availableModels)
+        const selectedModel = model === 'auto' ? null : model
+        const levels = getClaudeEffortLevelsForModel(selectedModel, claudeModelsState.availableModels)
+        const defaultEffort = getClaudeDefaultEffortForModel(selectedModel, claudeModelsState.availableModels)
         return levels
-            ? getClaudeComposerEffortOptions(effort, levels).map((option) => ({ value: option.value ?? 'auto', label: option.label }))
+            ? getClaudeComposerEffortOptions(effort, levels, defaultEffort).map((option) => ({ value: option.value ?? 'auto', label: option.label }))
             : undefined
     }, [claudeModelsState.availableModels, model, effort])
     // However the model got here (picked, restored from a preference or a
