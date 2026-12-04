@@ -27,7 +27,7 @@ Upstream: `tiann/hapi`. Basis ist Commit `310bc538` (lokaler Tag `base-upstream`
 
 ### Stufe 2: Randmodule entfernen
 - [x] iOS · Relay/Tunnel · Benachrichtigungskanäle · iOS-Push/Push-Relay · Passkeys (Android-UI erst in 5.6) · website/Docs-Site · Promo
-- [ ] Gate Stufe 2, Tag `stage-2`
+- [x] Gate Stufe 2, Tag `stage-2`
 
 ### Stufe 3: Nur noch Claude Code
 - [ ] Andere Agenten entfernen (cli, hub, web, shared, android)
@@ -100,6 +100,7 @@ Baseline-Fehlschläge insgesamt: **hub 1, web 8**. Für G2 zählen nur Fehlschl�
 
 | Stufe | G1 | G2 | G3/G4 | G5 | G6 | G7 |
 |---|---|---|---|---|---|---|
+| 2 | grün | hub 0 (2248 ok), cli 0 (6172 ok), shared 0, web 8 Baseline + 1 Flake (`shiki-loader` nur im Volllauf, einzeln grün, Ursache: Lockfile-Neuauflösung von `@shikijs/*` nach Entfernen der Workspaces), parity 49/49 | `4dd65d5df320, clean`, Health ok (Units ohne `--no-relay`) | 6/6 | n/a | unverändert |
 | 1 | grün | cli 0, hub 0, web 8 (Baseline), shared/relay 0, parity 49/49 | `0.37.1-kev.0 (6cab1bbda962, clean)`, Health ok | 8/8 inkl. **3 Resumes hintereinander** (APFELBAUM jedes Mal), Fork, `/clear` | n/a | unverändert |
 | 0 | grün | keine neuen Fehlschläge: cli 1 Timing-Flake (`sessionScanner` 3,5-s-Fenster unter IO-Last, einzeln grün), hub 0 (Cursor-Flake diesmal grün), web 8 (Baseline), shared/relay 0, parity 49/49 | Build sauber (`0.37.1-kev.0`, `91ae5354` und Folgecommits), Health ok (erster Start brauchte 180 s wegen IO) | a–c ok (Lauf 1), e (Fork nach dem ersten Turn) und d (`/clear` → UNBEKANNT) ok (Lauf 2 mit `--session`) | n/a | unverändert |
 
