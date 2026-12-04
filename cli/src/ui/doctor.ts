@@ -47,12 +47,41 @@ export function getEnvironmentInfo(): Record<string, any> {
     };
 }
 
-export function redactSettingsForDisplay(settings: Record<string, unknown>): Record<string, unknown> {
-    return {
-        ...settings,
-        cliApiToken: settings.cliApiToken ? '***' : undefined,
-        extraHeaders: settings.extraHeaders === undefined ? undefined : '***'
+/** Field names that must never be printed (case-insensitive substring match). */
+const SECRET_FIELD_PATTERN = /token|secret|key|password|privatekey/i
+
+function redactValue(key: string, value: unknown): unknown {
+    if (SECRET_FIELD_PATTERN.test(key)) {
+        return value === undefined || value === null || value === '' ? value : '***'
     }
+    if (Array.isArray(value)) {
+        return value.map((item) => redactValue('', item))
+    }
+    if (value && typeof value === 'object') {
+        return redactObject(value as Record<string, unknown>)
+    }
+    return value
+}
+
+function redactObject(input: Record<string, unknown>): Record<string, unknown> {
+    const out: Record<string, unknown> = {}
+    for (const [key, value] of Object.entries(input)) {
+        out[key] = redactValue(key, value)
+    }
+    return out
+}
+
+/**
+ * Mask every field whose name contains token, secret, key, password or
+ * privatekey (any case, at any depth). Extra headers are masked as a whole
+ * because header names (e.g. Authorization, cookies) do not follow that scheme.
+ */
+export function redactSettingsForDisplay(settings: Record<string, unknown>): Record<string, unknown> {
+    const redacted = redactObject(settings)
+    if (settings.extraHeaders !== undefined) {
+        redacted.extraHeaders = '***'
+    }
+    return redacted
 }
 
 function getLogFiles(logDir: string): { file: string, path: string, modified: Date }[] {
@@ -181,7 +210,7 @@ export async function runDoctorCommand(filter?: 'all' | 'runner'): Promise<void>
         if (state) {
             console.log(chalk.bold('\n📄 Runner State:'));
             console.log(chalk.blue(`Location: ${configuration.runnerStateFile}`));
-            console.log(chalk.gray(JSON.stringify(state, null, 2)));
+            console.log(chalk.gray(JSON.stringify(redactSettingsForDisplay({ ...state }), null, 2)));
         }
 
         // All hapi processes

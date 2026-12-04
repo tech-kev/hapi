@@ -22,7 +22,7 @@ Upstream: `tiann/hapi`. Basis ist Commit `310bc538` (lokaler Tag `base-upstream`
 - [x] 1.1 Co-Authored-By/hapi.run-Auftrag aus dem System-Prompt entfernen
 - [ ] 1.2 Ausgehende Verbindungen standardmäßig aus
 - [x] 1.3 Absicherung gegen Kontextverlust beim Resume (#1933), E2E mit 3 Resumes im Gate 1
-- [ ] 1.4 `hapi doctor` maskiert Secrets generisch
+- [x] 1.4 `hapi doctor` maskiert Secrets generisch (Settings und Runner-State, rekursiv, Muster token|secret|key|password|privatekey ohne Groß-/Kleinschreibung)
 - [ ] Gate Stufe 1, Tag `stage-1`
 
 ### Stufe 2: Randmodule entfernen
