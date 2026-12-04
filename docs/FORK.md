@@ -312,6 +312,6 @@ Erledigt: globale Regeln und Guard-Hook (`~/.claude/CLAUDE.md`, `~/.claude/setti
 - **Happy endgültig entfernen:** Der Dienst ist abgeschaltet, aber noch installiert. Später `npm rm -g happy`, `~/.happy` (2,4 GB Logs) löschen und die Unit `/etc/systemd/system/happy-daemon.service` entfernen (Kevin, root).
 - **Backups (B5):** täglicher Timer für `/var/lib/hapi/prod` (sqlite `.backup`) und `~/.claude/projects` (Transkripte, nötig für Resume) auf den NAS.
 - **Monitoring (B11):** z. B. Uptime Kuma auf `/health` von Prod mit Push-Benachrichtigung.
-- **Dev-Runner-Unit neu installieren:** `ops/systemd/user/hapi-dev-runner.service` setzt jetzt `HAPI_CLAUDE_PATH`. Wirksam erst mit dem nächsten `scripts/deploy-dev.sh`, das den Dev-Runner neu startet. Das ist bewusst aufgeschoben, solange Dev-Sessions offen sind. Bis dahin nutzt Dev weiter die Prod-Version über `PATH`.
 - **Aufräumen:** E2E-Cleanup lässt Einträge `projects["/home/kevin/projekte-dev/e2e/…"]` in `~/.claude.json` zurück (aktuell 10).
-- **Sprache für Artefakte** (Code, Commits, Doku) ist noch nicht festgelegt.
+
+Ebenfalls erledigt (2026-12-04): Dev-Runner-Unit mit `HAPI_CLAUDE_PATH` ist installiert (Dev-Release `0.37.1-kev.2-fd8df200d714`). `deploy-dev.sh` ignoriert ein aus Prod-Sessions geerbtes `HAPI_API_URL=…:3006`, statt abzubrechen. Sprache für Artefakte: Deutsch (Regel in `~/.claude/CLAUDE.md`); bestehende englische Dateien dieses Forks bleiben englisch.

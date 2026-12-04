@@ -26,9 +26,12 @@ die() { echo "deploy-dev: $*" >&2; exit 1; }
 log() { echo "deploy-dev: $*"; }
 
 guard_not_prod() {
-    # Never operate against the prod port, neither from the caller's env nor the dev env file.
+    # Never operate against the prod port. The dev units read their config from
+    # the env file only; a HAPI_API_URL inherited from a prod session (the runner
+    # sets it to :3006) is dropped so nothing below can pick it up.
     if [[ "${HAPI_API_URL:-}" == *:3006* ]]; then
-        die "HAPI_API_URL in the environment points to port 3006 (prod). Aborting."
+        log "ignoring inherited HAPI_API_URL (prod session); dev config comes from $ENV_FILE"
+        unset HAPI_API_URL
     fi
     [[ -r "$ENV_FILE" ]] || die "cannot read $ENV_FILE"
     if grep -Eq '^[[:space:]]*(export[[:space:]]+)?HAPI_API_URL=.*:3006' "$ENV_FILE" \
