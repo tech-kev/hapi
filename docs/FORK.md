@@ -50,7 +50,7 @@ Upstream: `tiann/hapi`. Basis ist Commit `310bc538` (lokaler Tag `base-upstream`
 
 ### Stufe 7: Aufräumen und Release
 - [x] 7.1 Toter Code und Abhängigkeiten · 7.2 README/Doku
-- [ ] 7.3 Release v0.37.1-kev.1 · 7.4 Endzustand
+- [x] 7.3 Release v0.37.1-kev.1 (https://github.com/tech-kev/hapi/releases/tag/v0.37.1-kev.1) · 7.4 Endzustand
 
 ## Baseline (Stufe 0.1, 2026-12-04)
 
@@ -102,6 +102,7 @@ Baseline-Fehlschläge insgesamt: **hub 1, web 8**. Für G2 zählen nur Fehlschl�
 
 | Stufe | G1 | G2 | G3/G4 | G5 | G6 | G7 |
 |---|---|---|---|---|---|---|
+| 7 / Release | grün | hub 0 (1589 ok), cli 0 (1907 ok), shared 0 (410 ok), web 8 Baseline, parity 49/49 | `0.37.1-kev.1 (e3f39d9598ff, clean, tag v0.37.1-kev.1)` vom sauberen Tag-Stand, Health ok | 6/6 | `release` grün (Run 47394792896), `android` + `ci` grün; `hapi-promote --dry-run v0.37.1-kev.1` gegen das Dev-Release ok (Pfade per Umgebung im Scratch, Health gegen 3007) | unverändert; Dev-Hub und -Runner laufen |
 | 6 | grün (nur Android/Workflow geändert, übrige Suites wie Stufe 5) | wie Stufe 5 | `47db22406ab1, clean`, Health ok | 6/6 | `android` grün (Run 47389655964, beide Flavors + Lint), `ci` grün; Release-Testlauf `v0.37.1-kev.0-rc1` grün (Run 47390675290): Binary + sha256 ok, `de.techkev.hapi`/`.dev` signiert mit dem Fork-Keystore (Zertifikat geprüft), Release und Tag danach gelöscht | unverändert |
 | 5 | grün | hub 0 (1589 ok), cli 0 (1910 ok), shared 0, web 8 Baseline + 1 Flake (`shiki-loader`), parity 49/49 | `de5b1dccc76e, clean`, Health ok | 6/6 mit Dev-Konto; `POST /api/auth` mit CLI-Token abgelehnt | `android` grün (Run 47388071951), `ci` grün | unverändert |
 | 4 | grün | hub 0 (1579 ok), cli 0 (1908 ok), shared 0, web 8 Baseline, parity 49/49 (Goldens neu: kürzerer Prompt, weniger Tools) | `3f443a26f386, clean`, Health ok | 6/6 | `android` grün (Run 47381387732), `ci` grün | unverändert |
