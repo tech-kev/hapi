@@ -21,7 +21,7 @@ Upstream: `tiann/hapi`. Basis ist Commit `310bc538` (lokaler Tag `base-upstream`
 ### Stufe 1: Fixes
 - [x] 1.1 Co-Authored-By/hapi.run-Auftrag aus dem System-Prompt entfernen
 - [ ] 1.2 Ausgehende Verbindungen standardmäßig aus
-- [ ] 1.3 Absicherung gegen Kontextverlust beim Resume (#1933)
+- [x] 1.3 Absicherung gegen Kontextverlust beim Resume (#1933), E2E mit 3 Resumes im Gate 1
 - [ ] 1.4 `hapi doctor` maskiert Secrets generisch
 - [ ] Gate Stufe 1, Tag `stage-1`
 
@@ -134,6 +134,18 @@ Was HAPI weiterhin anhängt (`--append-system-prompt`, `cli/src/claude/utils/sys
 5. Pro Nachricht kann `meta.appendSystemPrompt` den Text ersetzen (`runClaude.ts`). Das ist ein Mechanismus, kein fester Text.
 
 Zusätzlich gibt es die Tool-Beschreibungen der HAPI-MCP-Tools (`startHappyServer.ts`), zum Beispiel `change_title`, `session_job`, Peer-Tools (entfallen in Stufe 4) und `link_pr` (nur mit GitHub-PR-Awareness).
+
+## 1.3 Resume-Guard (Upstream #1933)
+
+PR #1934 diente nur als Referenz (lokaler Branch `pr-1934`), es gab keinen Cherry-Pick. Eigene, schmalere Umsetzung:
+- `AgentSessionBase.onSessionFound` ruft das überschreibbare `handleSessionFound` auf. Standard ist `adoptSessionId` wie bisher, `notifySessionFound` informiert die Listener.
+- `claude/Session` setzt beim Prozessstart einen Guard auf die angeforderte Resume-ID (`sessionId` oder `--resume <id>`). Bei `--fork-session` oder einer Rewind-Grenze beim Start wird nicht geschärft.
+- Meldet Claude eine andere ID B, prüft `claudeResumeGuard.decideResumeGuard`, ob B Nachrichten-UUIDs aus Transkript A übernimmt (eine legitime Rotation mit Verlauf):
+  - **Ja:** B wird normal übernommen, A landet in der History.
+  - **Nein:** `metadata.claudeSessionId` bleibt A, B kommt in `claudeSessionIdHistory` (der Hub ordnet B weiter dieser Session zu). Der laufende Prozess folgt B, und es gibt ein sichtbares Session-Event (`type: message`). Wird dieselbe B erneut gemeldet, passiert nichts weiter.
+- Fork (`forkedFrom` bzw. `--fork-session`), Rewind (`metadata.claudeRewind`) und `/clear` (remote über `clearSessionId`, lokal im Hook `source=clear`) entschärfen den Guard. Danach werden neue IDs normal übernommen.
+- **Grenze:** Der Guard gilt nur für den ersten Resume eines Prozesses, also den Pfad Reopen/Resume vom Hub. Turns, die nach einem Mismatch in B laufen, sind beim nächsten Resume nicht dabei, weil dann A fortgesetzt wird. Das Event weist darauf hin.
+- Tests: `cli/src/claude/session.resumeGuard.test.ts` (10 Fälle).
 
 ## Analyse 0.5: Zugriffe des Hubs außerhalb von HAPI_HOME
 

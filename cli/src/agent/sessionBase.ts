@@ -111,14 +111,30 @@ export class AgentSessionBase<Mode> {
     };
 
     onSessionFound = (sessionId: string, extras?: Partial<Metadata>) => {
+        this.handleSessionFound(sessionId, extras);
+    };
+
+    /**
+     * Flavors override this to veto or reshape a native id change (Claude keeps
+     * the last good resume pointer on an unexpected id, tiann/hapi#1933).
+     */
+    protected handleSessionFound(sessionId: string, extras?: Partial<Metadata>): void {
+        this.adoptSessionId(sessionId, extras);
+    }
+
+    /** Make `sessionId` the live and durable native id, then notify listeners. */
+    protected adoptSessionId(sessionId: string, extras?: Partial<Metadata>): void {
         this.sessionId = sessionId;
         this.client.updateMetadata((metadata) => this.applySessionIdToMetadata(metadata, sessionId, extras));
         logger.debug(`[${this.sessionLabel}] ${this.sessionIdLabel} session ID ${sessionId} added to metadata`);
+        this.notifySessionFound(sessionId);
+    }
 
+    protected notifySessionFound(sessionId: string): void {
         for (const callback of this.sessionFoundCallbacks) {
             callback(sessionId);
         }
-    };
+    }
 
     addSessionFoundCallback = (callback: (sessionId: string) => void): void => {
         this.sessionFoundCallbacks.push(callback);

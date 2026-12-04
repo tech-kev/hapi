@@ -4,7 +4,9 @@ import { MessageQueue2 } from '@/utils/MessageQueue2';
 import { logger } from '@/ui/logger';
 import { AgentSessionBase } from '@/agent/sessionBase';
 import { appendClaudeSessionIdHistory } from '@hapi/protocol';
-import type { SessionEffort, SessionModel } from '@/api/types';
+import type { Metadata, SessionEffort, SessionModel } from '@/api/types';
+import { resumeSessionIdFromClaudeArgs } from './conversationHistory';
+import { decideResumeGuard, formatResumeMismatchMessage } from './utils/claudeResumeGuard';
 import type { EnhancedMode } from './loop';
 import type { PermissionMode } from './loop';
 import type { LocalLaunchExitReason } from '@/agent/localLaunchPolicy';
@@ -44,6 +46,15 @@ export class Session extends AgentSessionBase<EnhancedMode> {
     localTurnStartedAt = 0;
     readonly beforeLocalLaunch?: () => Promise<boolean>;
     private nativeSkillNames = new Set<string>();
+    /**
+     * Claude id this process was started to resume (tiann/hapi#1933). Armed
+     * until Claude confirms it, or a fork / rewind / /clear makes a new id
+     * legitimate. While armed, a different reported id does not replace the
+     * durable `metadata.claudeSessionId`.
+     */
+    private resumeGuardId: string | null;
+    /** Live id Claude started instead of `resumeGuardId` (metadata keeps the guard id). */
+    private resumeMismatchId: string | null = null;
     private permissionModeListener: ((mode: PermissionMode) => void) | null = null;
 
     constructor(opts: {
@@ -113,6 +124,77 @@ export class Session extends AgentSessionBase<EnhancedMode> {
         this.permissionMode = opts.permissionMode;
         this.model = opts.model;
         this.effort = opts.effort;
+        const startupFork = opts.claudeArgs?.includes('--fork-session') === true;
+        const startupRewind = Boolean(opts.startupResumeSessionAt) || opts.claudeArgs?.includes('--resume-session-at') === true;
+        this.resumeGuardId = startupFork || startupRewind
+            ? null
+            : (opts.sessionId ?? resumeSessionIdFromClaudeArgs(opts.claudeArgs));
+    }
+
+    /** The id the guard currently protects (null when disarmed). */
+    getResumeGuardId(): string | null {
+        return this.resumeGuardId;
+    }
+
+    /** A /clear, fork or rewind legitimately starts a new Claude id. */
+    disarmResumeGuard = (reason: string): void => {
+        if (this.resumeGuardId) {
+            logger.debug(`[Session] Resume guard for ${this.resumeGuardId} released (${reason})`);
+        }
+        this.resumeGuardId = null;
+        this.resumeMismatchId = null;
+    };
+
+    protected override handleSessionFound(sessionId: string, extras?: Partial<Metadata>): void {
+        const forkRequested = Boolean(extras?.forkedFrom) || this.claudeArgs?.includes('--fork-session') === true;
+        const rewindPending = typeof this.client.getMetadata === 'function' && Boolean(this.client.getMetadata()?.claudeRewind);
+        if (forkRequested || rewindPending) {
+            this.disarmResumeGuard(forkRequested ? 'fork' : 'rewind');
+            this.adoptSessionId(sessionId, extras);
+            return;
+        }
+        if (this.resumeMismatchId === sessionId) {
+            // Same unexpected id reported again: keep following it live only.
+            this.sessionId = sessionId;
+            this.notifySessionFound(sessionId);
+            return;
+        }
+        const decision = decideResumeGuard({
+            requestedId: this.resumeGuardId,
+            reportedId: sessionId,
+            workingDirectory: this.path
+        });
+        if (decision.action === 'adopt') {
+            if (decision.reason !== 'no-guard') {
+                logger.debug(`[Session] Resume of ${this.resumeGuardId} confirmed (${decision.reason}) as ${sessionId}`);
+            }
+            this.resumeGuardId = null;
+            this.resumeMismatchId = null;
+            this.adoptSessionId(sessionId, extras);
+            return;
+        }
+
+        // Resume mismatch: follow the new transcript live, but keep the durable
+        // pointer on the last good transcript and record the stray id in the
+        // history so the hub can still map it back to this session.
+        const message = formatResumeMismatchMessage(decision.requestedId, decision.reportedId);
+        logger.warn(`[Session] ${message}`);
+        this.resumeMismatchId = sessionId;
+        this.sessionId = sessionId;
+        this.client.updateMetadata((metadata) => {
+            const history = appendClaudeSessionIdHistory(
+                [...(metadata.claudeSessionIdHistory ?? []), sessionId],
+                undefined,
+                decision.requestedId
+            );
+            return {
+                ...metadata,
+                claudeSessionId: decision.requestedId,
+                ...(history.length > 0 ? { claudeSessionIdHistory: history } : {})
+            };
+        });
+        this.client.sendSessionEvent({ type: 'message', message });
+        this.notifySessionFound(sessionId);
     }
 
     setPermissionMode = (mode: PermissionMode): void => {
@@ -159,6 +241,7 @@ export class Session extends AgentSessionBase<EnhancedMode> {
      */
     clearSessionId = (): void => {
         this.sessionId = null;
+        this.disarmResumeGuard('clear');
         logger.debug('[Session] Session ID cleared');
     };
 

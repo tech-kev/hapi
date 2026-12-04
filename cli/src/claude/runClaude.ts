@@ -197,6 +197,7 @@ export async function runClaude(options: StartOptions = {}): Promise<void> {
                         // would resume the cleared session through the stale
                         // --resume flag on claudeArgs.
                         currentSession.consumeOneTimeFlags();
+                        currentSession.disarmResumeGuard('clear');
                     }
                     currentSession.onSessionFound(sessionId);
                 }
