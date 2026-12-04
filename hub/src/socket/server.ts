@@ -51,6 +51,21 @@ export type SocketServerDeps = {
     onMessagesConsumed?: (sessionId: string) => void
 }
 
+/**
+ * The web app is served by the hub itself, so a page whose origin matches the
+ * request's Host is the hub's own UI, whatever address it was opened under
+ * (LAN IP, reverse-proxy domain). Browsers set both headers; a foreign page
+ * cannot forge either.
+ */
+export function isSameOrigin(origin: string, host: string | null): boolean {
+    if (!host) return false
+    try {
+        return new URL(origin).host.toLowerCase() === host.trim().toLowerCase()
+    } catch {
+        return false
+    }
+}
+
 export function createSocketServer(deps: SocketServerDeps): {
     io: SocketServer
     engine: Engine
@@ -77,7 +92,8 @@ export function createSocketServer(deps: SocketServerDeps): {
         maxHttpBufferSize: SOCKET_MAX_HTTP_BUFFER_SIZE,
         allowRequest: async (req) => {
             const origin = req.headers.get('origin')
-            if (!origin || allowAllOrigins || corsOrigins.includes(origin)) {
+            if (!origin || allowAllOrigins || corsOrigins.includes(origin)
+                || isSameOrigin(origin, req.headers.get('host'))) {
                 return
             }
             throw 'Origin not allowed'
