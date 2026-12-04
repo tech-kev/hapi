@@ -41,7 +41,8 @@ with the next open item.
 
 - Push only to `origin` (tech-kev/hapi): branch `main`, tags `v*-kev.*`, `stage-N`.
 - No force-push, nothing to `upstream`, no issues/PRs at tiann/hapi.
-- One commit per finished task. No "Co-Authored-By: HAPI" / hapi.run lines.
+- One commit per finished task. No `Co-Authored-By` lines (neither Claude nor HAPI) and no hapi.run links.
+- Global rules for all sessions on this VM (guard hook, ports, no sudo, process hygiene) live in `~/.claude/CLAUDE.md`.
 
 ## Database
 
