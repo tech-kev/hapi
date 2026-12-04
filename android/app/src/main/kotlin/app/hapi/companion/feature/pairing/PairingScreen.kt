@@ -140,7 +140,6 @@ fun PairingScreen(
             ) {
                 Text(stringResource(R.string.login_sign_in_button))
             }
-            app.hapi.companion.ui.components.PrivacyPolicyLink()
         }
     }
 }

@@ -7,7 +7,6 @@
   stay untranslated. Japanese has no plural forms, so plurals only use "other".
 -->
 <resources>
-    <string name="app_name">HAPI</string>
 
     <!-- Markdown / code / diff rendering (B-M2d1) -->
     <string name="code_copy">コピー</string>

@@ -1,5 +1,4 @@
 import java.util.Properties
-import groovy.json.JsonSlurper
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -15,33 +14,17 @@ plugins {
     // repo must build green without any Firebase project configured.
 }
 
-// FCM (B-M4a): official builds inject google-services.json in CI; self-builders
-// drop in their own (see ../README.md "Firebase / push"); everyone else builds
-// without it — Firebase then never initializes and PushBinding reports push as
+// FCM: the release workflow writes app/google-services.json from the
+// ANDROID_GOOGLE_SERVICES_JSON secret (Firebase project with both
+// de.techkev.hapi and de.techkev.hapi.dev). Without the file the app builds
+// Firebase-free: Firebase never initializes and PushBinding reports push as
 // unavailable, so every push code path no-ops cleanly.
-val officialBuild = providers.gradleProperty("hapiOfficialBuild").map(String::toBooleanStrict).orElse(false).get()
 val googleServicesFile = file("google-services.json")
-if (officialBuild) {
-    require(googleServicesFile.isFile) { "Official builds require app/google-services.json" }
-    val expectedProject = providers.gradleProperty("hapiFirebaseProjectId").orNull?.trim()
-    require(!expectedProject.isNullOrBlank()) { "Official builds require -PhapiFirebaseProjectId=<official relay project>" }
-    val firebase = JsonSlurper().parse(googleServicesFile) as? Map<*, *>
-    val project = firebase?.get("project_info") as? Map<*, *>
-    require(project?.get("project_id") == expectedProject) { "Firebase project must match the official relay project" }
-    val clients = firebase?.get("client") as? List<*>
-    require(clients?.any { client ->
-        val info = (client as? Map<*, *>)?.get("client_info") as? Map<*, *>
-        val android = info?.get("android_client_info") as? Map<*, *>
-        android?.get("package_name") == "run.hapi.companion"
-    } == true) { "Official Firebase configuration must include run.hapi.companion" }
-}
 if (googleServicesFile.exists()) {
     apply(plugin = "com.google.gms.google-services")
 }
 
-// Release signing: an UPLOAD key only — Play App Signing holds the real
-// distribution key, so a lost upload key is recoverable via Play Console.
-// Resolved from gradle properties (user-global ~/.gradle/gradle.properties
+// Release signing (fork key, PKCS12; no Play Store). Resolved from gradle properties (user-global ~/.gradle/gradle.properties
 // or -P), environment (CI secrets), or android/local.properties (the
 // conventional gitignored home for machine-local secrets — NOT part of
 // gradle's own property chain, hence loaded explicitly):
@@ -63,17 +46,9 @@ fun signingSecret(property: String, env: String): String? =
 val uploadKeystorePath = signingSecret("hapiUploadKeystore", "HAPI_UPLOAD_KEYSTORE")
     ?.replaceFirst(Regex("^~"), System.getProperty("user.home"))
 
-if (officialBuild) {
-    require(uploadKeystorePath != null && file(uploadKeystorePath).isFile) { "Official builds require a release signing keystore" }
-    require(signingSecret("hapiUploadKeystorePassword", "HAPI_UPLOAD_KEYSTORE_PASSWORD") != null) {
-        "Official builds require a release signing password"
-    }
-}
-
-// versionCode = number of commits reachable from HEAD. Official builds run
-// from main only, so it increases monotonically with no manual bookkeeping.
-// A shallow clone undercounts, so official builds require full history;
-// local builds without git (e.g. a source tarball) fall back to 1.
+// versionCode = number of commits reachable from HEAD, so it increases
+// monotonically with no manual bookkeeping (release builds check out the
+// full history); builds without git (e.g. a source tarball) fall back to 1.
 fun git(vararg args: String): String? = runCatching {
     val exec = providers.exec {
         commandLine("git", *args)
@@ -84,25 +59,38 @@ fun git(vararg args: String): String? = runCatching {
 }.getOrNull()
 
 val gitCommitCount = git("rev-list", "--count", "HEAD")?.toIntOrNull()?.takeIf { it > 0 }
-if (officialBuild) {
-    require(gitCommitCount != null) { "Official builds require git to derive versionCode" }
-    require(git("rev-parse", "--is-shallow-repository") == "false") {
-        "Official builds require full git history (shallow clones undercount versionCode)"
-    }
-}
 
 android {
     namespace = "app.hapi.companion"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "run.hapi.companion"
+        applicationId = "de.techkev.hapi"
         minSdk = 26
         targetSdk = 36
         versionCode = gitCommitCount ?: 1
         // Tracks the hapi CLI/hub release train.
         versionName = providers.gradleProperty("hapiVersionName").orElse("0.37.1-kev.0").get()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    // Two side-by-side installable channels (and next to the official app,
+    // which uses a different applicationId).
+    flavorDimensions += "channel"
+    productFlavors {
+        create("prod") {
+            dimension = "channel"
+            resValue("string", "app_name", "HAPI")
+            buildConfigField("String", "DEFAULT_HUB_URL", "\"\"")
+        }
+        create("dev") {
+            dimension = "channel"
+            applicationIdSuffix = ".dev"
+            versionNameSuffix = "-dev"
+            resValue("string", "app_name", "HAPI Dev")
+            // Prefill only; editable on the sign-in screen.
+            buildConfigField("String", "DEFAULT_HUB_URL", "\"http://127.0.0.1:3007\"")
+        }
     }
 
     signingConfigs {

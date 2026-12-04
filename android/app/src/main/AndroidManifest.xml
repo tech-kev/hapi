@@ -20,8 +20,8 @@
         tools:node="remove" />
 
 
-    <!-- Paired hubs must use HTTPS. Keep the platform cleartext deny in
-         addition to URL validation so future transports cannot regress it. -->
+    <!-- Hubs must use HTTPS (network_security_config.xml); only the dev
+         flavor allows cleartext, and only for loopback hubs. -->
     <application
         android:name=".HapiApp"
         android:allowBackup="true"
@@ -32,6 +32,7 @@
         android:localeConfig="@xml/locales_config"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:theme="@style/Theme.HapiCompanion"
         android:usesCleartextTraffic="false">
 

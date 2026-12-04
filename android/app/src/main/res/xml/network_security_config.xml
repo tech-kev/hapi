@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Release channel: HTTPS only. The dev flavor overrides this file to allow
+     cleartext for loopback hubs (http://127.0.0.1:3007). -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+</network-security-config>

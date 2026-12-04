@@ -44,7 +44,8 @@ Upstream: `tiann/hapi`. Basis ist Commit `310bc538` (lokaler Tag `base-upstream`
 - [x] Gate Stufe 5 (mit G6), Tag `stage-5`
 
 ### Stufe 6: Eigene Android-App
-- [ ] 6.1 applicationId und Dev-Variante · 6.2 Firebase-Secret · 6.3 Push direkt über FCM · 6.4 Signierung · 6.5 Testlauf release.yml · 6.6 UI-Reste
+- [x] 6.1 applicationId und Dev-Variante · 6.2 Firebase-Secret · 6.3 Push direkt über FCM · 6.4 Signierung · 6.6 UI-Reste
+- [ ] 6.5 Testlauf release.yml
 - [ ] Gate Stufe 6 (mit G6), Tag `stage-6`
 
 ### Stufe 7: Aufräumen und Release
@@ -241,6 +242,14 @@ Die Kartierung lief per Subagent, siehe Abschnitt „Kartierung“ unten. Was en
 - **Dev-Konto (5.7):** `dev`, Passwort zufällig, liegt in `/var/lib/hapi/dev/dev-credentials` (600). G5 meldet sich damit an und prüft zusätzlich, dass `CLI_API_TOKEN` auf `/api/auth` abgelehnt wird.
 - **Tests (5.8):** Hub `web/routes/auth.test.ts` (Login, Setup-Hinweis, generische Fehler, Sperre, Refresh/Logout, CLI-Token abgelehnt, Passwortwechsel), `store/migration-v39.test.ts`; Web `AccountSettings.test.tsx`, angepasste Login-/Auth-Tests; CLI `setup.test.ts`; Android `PairingViewModelTest` (Login-Fehlerbilder), `TokenAuthenticatorTest` (Refresh).
 
+## Stufe 6: Eigene Android-App
+
+- **6.1 IDs und Varianten:** `applicationId de.techkev.hapi`, Flavor-Dimension `channel`: `prod` („HAPI“) und `dev` (Suffix `.dev`, „HAPI Dev“, Versionssuffix `-dev`, Hub-Vorbelegung `http://127.0.0.1:3007`, änderbar). Beide sind parallel zueinander und zur offiziellen App (`run.hapi.companion`) installierbar. Der App-Name kommt per `resValue` aus dem Flavor. HTTP erlaubt `HubUrls` nur für Loopback (`127.0.0.1`, `localhost`, `10.0.2.2`). Die Netzwerk-Sicherheitskonfiguration verbietet Klartext in `prod` ganz, in `dev` außer für diese Hosts. Auf einem Gerät erreicht man den Dev-Hub per `adb reverse tcp:3007 tcp:3007` oder trägt eine HTTPS-URL ein.
+- **6.2 Firebase:** Der Release-Workflow schreibt `app/google-services.json` aus dem Secret `ANDROID_GOOGLE_SERVICES_JSON` (Projekt mit `de.techkev.hapi` und `de.techkev.hapi.dev`). Ohne Datei baut die App Firebase-frei (Push meldet „nicht verfügbar“). Die „Official build“-Prüfungen auf das Upstream-Relay-Projekt sind entfernt.
+- **6.3 Push:** direkt über FCM, Hub mit `HAPI_ANDROID_PUSH=fcm` und `FCM_SERVICE_ACCOUNT_PATH`, Gerät registriert sich über `POST /api/devices/register` beim eigenen Hub. Kein Relay, kein `push.hapi.run`. Datenschutz-Link auf `hapi.run` entfernt; Upstream-Bundle-IDs in Beispiel- und Profiling-Dateien umgestellt.
+- **6.4 Signierung:** PKCS12-Keystore `~/hapi-secrets/hapi-release.p12` (RSA 4096, Alias `hapi`, 10000 Tage), Passwort zufällig in `~/hapi-secrets/keystore.env`, beide 600, erzeugt mit dem portablen Temurin-`keytool`. GitHub-Secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_GOOGLE_SERVICES_JSON` per `gh secret set` aus Dateien/stdin. Gradle liest `HAPI_UPLOAD_KEYSTORE*` aus der Umgebung; ohne Keystore bleibt Release unsigniert.
+- **6.6 UI-Reste:** Cursor-Einstellung (Auto-Retry) entfernt, Passkeys/QR/Token-Pairing/Diktat schon in Stufe 4/5. `android.yml` baut und lintet beide Flavors (`ProdDebug`, `DevDebug`). **Toter Rest (7.1):** agentenspezifische Felder im New-Session-Formular (Codex-Modelle, Grok-Auto, Copilot-Modus, Cursor-Varianten, Pi) und Modell-/Effort-Weichen im Chat für andere Flavors. Sie sind über `CREATABLE = [Claude]` bzw. nur bei inaktiven Legacy-Sessions erreichbar. Die Codex-Review-Blöcke bleiben bewusst, damit alte Verläufe lesbar bleiben.
+
 ## Analyse 0.5: Zugriffe des Hubs außerhalb von HAPI_HOME
 
 Quelle: Code-Analyse von `hub/src`. Der Hub importiert zur Laufzeit nichts aus `cli/src`, aus `shared` nur reinen Code (plus Lock-Verzeichnis neben `settings.json`).
@@ -271,6 +280,5 @@ Quelle: Code-Analyse von `hub/src`. Der Hub importiert zur Laufzeit nichts aus `
 
 ## Offen
 
-- **Für Stufe 6:** Die App erzwingt HTTPS (Cleartext-Verbot im Manifest, `HubUrls.normalize`). Für die Dev-Variante mit Standard-Hub `http://127.0.0.1:3007` braucht es eine Ausnahme nur für diesen Flavor.
 
 

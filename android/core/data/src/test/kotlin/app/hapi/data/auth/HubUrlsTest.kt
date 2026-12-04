@@ -43,4 +43,12 @@ class HubUrlsTest {
         assertNull(HubUrls.normalize("hub.example"))
         assertNull(HubUrls.normalize(""))
     }
+
+    @Test
+    fun `accepts cleartext only for loopback hubs (dev build)`() {
+        assertEquals("http://127.0.0.1:3007", HubUrls.normalize("http://127.0.0.1:3007/"))
+        assertEquals("http://localhost", HubUrls.normalize("HTTP://LocalHost:80/x"))
+        assertEquals("http://10.0.2.2:3007", HubUrls.normalize("http://10.0.2.2:3007"))
+        assertNull(HubUrls.normalize("http://127.0.0.2:3007"))
+    }
 }

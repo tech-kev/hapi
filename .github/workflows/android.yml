@@ -42,9 +42,9 @@ jobs:
               env:
                   # Robolectric fetches instrumented SDKs outside Gradle's mavenCentral() resolver.
                   JAVA_TOOL_OPTIONS: -Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2
-              run: ./gradlew :core:protocol:test :core:data:testDebugUnitTest :app:testDebugUnitTest
-            - name: Lint and assemble debug APK
-              run: ./gradlew :app:lintDebug :app:assembleDebug
+              run: ./gradlew :core:protocol:test :core:data:testDebugUnitTest :app:testProdDebugUnitTest
+            - name: Lint and assemble debug APKs (prod + dev)
+              run: ./gradlew :app:lintProdDebug :app:lintDevDebug :app:assembleProdDebug :app:assembleDevDebug
             - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
               with:
                   name: hapi-android-debug

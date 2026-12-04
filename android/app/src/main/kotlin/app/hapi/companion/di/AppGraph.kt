@@ -336,7 +336,7 @@ class AppGraph(context: Context) {
          */
         const val UNREGISTER_TIMEOUT_MS = 5_000L
 
-        /** Prefill for the hub field before any sign-in (set per build flavor in stage 6). */
-        const val DEFAULT_HUB_URL = ""
+        /** Prefill for the hub field before any sign-in (per build flavor). */
+        val DEFAULT_HUB_URL: String = app.hapi.companion.BuildConfig.DEFAULT_HUB_URL
     }
 }

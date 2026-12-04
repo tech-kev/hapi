@@ -56,7 +56,6 @@ fun SettingsGeneralScreen(
     val theme by viewModel.themeSettings.collectAsState()
     val language by viewModel.language.collectAsState()
     val hubInfo by viewModel.hubInfo.collectAsState()
-    val cursorRetry by viewModel.cursorRetry.collectAsState()
 
     SettingsGeneralContent(
         theme = theme,
@@ -68,9 +67,6 @@ fun SettingsGeneralScreen(
         onSetPreset = viewModel::setPreset,
         onSetLanguage = viewModel::setLanguage,
         onRetryHubInfo = viewModel::retryHubInfo,
-        cursorRetry = cursorRetry,
-        onSetCursorRetry = viewModel::setCursorRetry,
-        onRefreshCursorRetry = viewModel::refreshCursorRetry,
         onBack = onBack,
     )
 }
@@ -88,9 +84,6 @@ internal fun SettingsGeneralContent(
     onSetPreset: (ColorThemePreset) -> Unit,
     onSetLanguage: (AppLanguage) -> Unit,
     onRetryHubInfo: () -> Unit,
-    cursorRetry: CursorRetrySetting = CursorRetrySetting(),
-    onSetCursorRetry: (Boolean) -> Unit = {},
-    onRefreshCursorRetry: () -> Unit = {},
     onBack: () -> Unit,
 ) {
     var showThemeDialog by rememberSaveable { mutableStateOf(false) }
@@ -156,25 +149,6 @@ internal fun SettingsGeneralContent(
                 }
             }
 
-            if (cursorRetry.enabled != null || cursorRetry.error != null) {
-                SettingsSection(title = "Cursor") {
-                    if (cursorRetry.enabled != null) {
-                        SwitchRow(
-                            label = stringResource(R.string.settings_cursor_retry),
-                            checked = cursorRetry.enabled,
-                            enabled = !cursorRetry.pending,
-                            onCheckedChange = onSetCursorRetry,
-                        )
-                    } else {
-                        SettingsRow(
-                            label = stringResource(R.string.settings_cursor_retry),
-                            value = stringResource(R.string.settings_retry),
-                            onClick = onRefreshCursorRetry,
-                        )
-                    }
-                    cursorRetry.error?.takeIf { it.isNotBlank() }?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                }
-            }
             SettingsSection(title = stringResource(R.string.settings_section_language)) {
                 SettingsRow(
                     label = stringResource(R.string.settings_language),
@@ -208,8 +182,6 @@ internal fun SettingsGeneralContent(
                     },
                     onClick = if (hubInfo is HubInfoState.Failed) onRetryHubInfo else null,
                 )
-                SettingsDivider()
-                app.hapi.companion.ui.components.PrivacyPolicyLink()
             }
         }
     }

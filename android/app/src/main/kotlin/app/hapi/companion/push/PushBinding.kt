@@ -20,8 +20,8 @@ import kotlinx.coroutines.suspendCancellableCoroutine
  * Firebase isn't configured — a config-less self-build behaves exactly like
  * pre-M4a, just without push.
  *
- * Official builds bundle the maintainer's client config. The paired hub
- * selects encrypted relay or private direct FCM; the app never receives
+ * Release builds bundle the fork's client config (CI secret). The hub sends
+ * directly through FCM with its own service account; the app never receives
  * service-account credentials and does not provision Firebase at runtime.
  */
 object PushBinding {
