@@ -45,8 +45,8 @@ Upstream: `tiann/hapi`. Basis ist Commit `310bc538` (lokaler Tag `base-upstream`
 
 ### Stufe 6: Eigene Android-App
 - [x] 6.1 applicationId und Dev-Variante · 6.2 Firebase-Secret · 6.3 Push direkt über FCM · 6.4 Signierung · 6.6 UI-Reste
-- [ ] 6.5 Testlauf release.yml
-- [ ] Gate Stufe 6 (mit G6), Tag `stage-6`
+- [x] 6.5 Testlauf release.yml
+- [x] Gate Stufe 6 (mit G6), Tag `stage-6`
 
 ### Stufe 7: Aufräumen und Release
 - [ ] 7.1 Toter Code und Abhängigkeiten · 7.2 README/Doku · 7.3 Release v0.37.1-kev.1 · 7.4 Endzustand
@@ -101,6 +101,7 @@ Baseline-Fehlschläge insgesamt: **hub 1, web 8**. Für G2 zählen nur Fehlschl�
 
 | Stufe | G1 | G2 | G3/G4 | G5 | G6 | G7 |
 |---|---|---|---|---|---|---|
+| 6 | grün (nur Android/Workflow geändert, übrige Suites wie Stufe 5) | wie Stufe 5 | `47db22406ab1, clean`, Health ok | 6/6 | `android` grün (Run 47389655964, beide Flavors + Lint), `ci` grün; Release-Testlauf `v0.37.1-kev.0-rc1` grün (Run 47390675290): Binary + sha256 ok, `de.techkev.hapi`/`.dev` signiert mit dem Fork-Keystore (Zertifikat geprüft), Release und Tag danach gelöscht | unverändert |
 | 5 | grün | hub 0 (1589 ok), cli 0 (1910 ok), shared 0, web 8 Baseline + 1 Flake (`shiki-loader`), parity 49/49 | `de5b1dccc76e, clean`, Health ok | 6/6 mit Dev-Konto; `POST /api/auth` mit CLI-Token abgelehnt | `android` grün (Run 47388071951), `ci` grün | unverändert |
 | 4 | grün | hub 0 (1579 ok), cli 0 (1908 ok), shared 0, web 8 Baseline, parity 49/49 (Goldens neu: kürzerer Prompt, weniger Tools) | `3f443a26f386, clean`, Health ok | 6/6 | `android` grün (Run 47381387732), `ci` grün | unverändert |
 | 3 | grün | hub 0 (1721 ok), cli 0 (2198 ok), shared 0 (498 ok), web 8 Baseline + 1 Flake (`shiki-loader`, einzeln grün), parity 49/49 (Goldens neu erzeugt) | `3212e8266590, clean`, Health ok | 6/6 | `android` grün (Run 47372007395) | unverändert |
