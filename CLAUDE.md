@@ -48,6 +48,12 @@ other projects on this VM.
 Never change the status of items without Kevin's go, and never transition
 items outside SOF-14.
 
+**Screenshots are essential**, always look at them before proposing anything.
+Images in descriptions only appear as `blob:` URLs (not fetchable). Instead:
+`getJiraIssue` with `fields: ["attachment"]` → attachment ids →
+`executeRead` `downloadJiraIssueAttachment` → run the returned short-lived
+`curl` into `/tmp/jira-sof/` → view the file with the Read tool.
+
 ## Secrets
 
 - Never print, log or commit: `CLI_API_TOKEN`, passwords, keystore + password,
