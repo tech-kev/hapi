@@ -32,7 +32,7 @@ Upstream: `tiann/hapi`. Basis ist Commit `310bc538` (lokaler Tag `base-upstream`
 ### Stufe 3: Nur noch Claude Code
 - [x] Andere Agenten entfernen (cli, hub, web, shared, android)
 - [x] Alte Sessions entfernter Flavors bleiben lesbar
-- [ ] Gate Stufe 3 (mit G6), Tag `stage-3`
+- [x] Gate Stufe 3 (mit G6), Tag `stage-3`
 
 ### Stufe 4: Flotten-Funktionen entfernen
 - [ ] 4.1 Kartierung
@@ -100,9 +100,14 @@ Baseline-Fehlschläge insgesamt: **hub 1, web 8**. Für G2 zählen nur Fehlschl�
 
 | Stufe | G1 | G2 | G3/G4 | G5 | G6 | G7 |
 |---|---|---|---|---|---|---|
+| 3 | grün | hub 0 (1721 ok), cli 0 (2198 ok), shared 0 (498 ok), web 8 Baseline + 1 Flake (`shiki-loader`, einzeln grün), parity 49/49 (Goldens neu erzeugt) | `3212e8266590, clean`, Health ok | 6/6 | `android` grün (Run 47372007395) | unverändert |
 | 2 | grün | hub 0 (2248 ok), cli 0 (6172 ok), shared 0, web 8 Baseline + 1 Flake (`shiki-loader` nur im Volllauf, einzeln grün, Ursache: Lockfile-Neuauflösung von `@shikijs/*` nach Entfernen der Workspaces), parity 49/49 | `4dd65d5df320, clean`, Health ok (Units ohne `--no-relay`) | 6/6 | n/a | unverändert |
 | 1 | grün | cli 0, hub 0, web 8 (Baseline), shared/relay 0, parity 49/49 | `0.37.1-kev.0 (6cab1bbda962, clean)`, Health ok | 8/8 inkl. **3 Resumes hintereinander** (APFELBAUM jedes Mal), Fork, `/clear` | n/a | unverändert |
 | 0 | grün | keine neuen Fehlschläge: cli 1 Timing-Flake (`sessionScanner` 3,5-s-Fenster unter IO-Last, einzeln grün), hub 0 (Cursor-Flake diesmal grün), web 8 (Baseline), shared/relay 0, parity 49/49 | Build sauber (`0.37.1-kev.0`, `91ae5354` und Folgecommits), Health ok (erster Start brauchte 180 s wegen IO) | a–c ok (Lauf 1), e (Fork nach dem ersten Turn) und d (`/clear` → UNBEKANNT) ok (Lauf 2 mit `--session`) | n/a | unverändert |
+
+**`ci`-Workflow:** war seit Stufe 0 rot (fehlendes PowerShell-Image für `windowsProcessTree.pwsh.test.ts`, ab `stage-2` zusätzlich der Tag-Fehler unten). Seit `66941cb3` zieht `ci.yml` das Image vor den Tests, `ci` ist damit grün (Run 47373027999).
+
+**Hinweis zum Tag `stage-2`:** Er zeigt auf `6c11a164` („record gate 2“). Dieser Commit enthält versehentlich 474 schon gestagte Löschungen aus der begonnenen Stufe 3 (ohne die zugehörigen Code-Änderungen). Aus Git gebaut ist `stage-2` deshalb nicht konsistent (`ci` dort rot: fehlende Shared-Module). Gate 2 lief gegen `4dd65d5d` (Build `4dd65d5df320`, clean), das ist der Bezugspunkt für Stufe 2. Ein Umschreiben des Tags ist ein Force-Push und daher ausgeschlossen. Ab `stage-3` ist der Stand wieder konsistent. Vor Doku-Commits prüfe ich jetzt `git diff --cached --stat`.
 
 **Umgebung:** Die Root-Platte der VM hängt zeitweise (IO-Pressure ca. 95 %, `jbd2`/Flush-Worker blockiert). Builds, Tests und Commits dauern dann ein Vielfaches. Zeitkritische Tests (feste Timeouts) können deshalb flaky sein.
 
