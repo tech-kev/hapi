@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 // Attribution and the session summary are user opt-ins, not part of the default prompt.
-vi.mock('@/claude/utils/claudeSettings', () => ({ shouldIncludeCoAuthoredBy: () => false }))
 
 /**
  * Every session pays for this text. If a change needs more room, put the

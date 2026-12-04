@@ -8,7 +8,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { existsSync, writeFileSync, unlinkSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { readClaudeSettings, resolveClaudeLaunchModel, shouldIncludeCoAuthoredBy } from './claudeSettings';
+import { readClaudeSettings, resolveClaudeLaunchModel } from './claudeSettings';
 
 describe('Claude Settings', () => {
   let testClaudeDir: string;
@@ -59,37 +59,6 @@ describe('Claude Settings', () => {
 
       const settings = readClaudeSettings();
       expect(settings).toBe(null);
-    });
-  });
-
-  describe('shouldIncludeCoAuthoredBy', () => {
-    it('returns true when no settings file exists (default behavior)', () => {
-      const result = shouldIncludeCoAuthoredBy();
-      expect(result).toBe(true);
-    });
-
-    it('returns true when includeCoAuthoredBy is not set (default behavior)', () => {
-      const settingsPath = join(testClaudeDir, 'settings.json');
-      writeFileSync(settingsPath, JSON.stringify({ otherSetting: 'value' }));
-
-      const result = shouldIncludeCoAuthoredBy();
-      expect(result).toBe(true);
-    });
-
-    it('returns false when includeCoAuthoredBy is explicitly set to false', () => {
-      const settingsPath = join(testClaudeDir, 'settings.json');
-      writeFileSync(settingsPath, JSON.stringify({ includeCoAuthoredBy: false }));
-
-      const result = shouldIncludeCoAuthoredBy();
-      expect(result).toBe(false);
-    });
-
-    it('returns true when includeCoAuthoredBy is explicitly set to true', () => {
-      const settingsPath = join(testClaudeDir, 'settings.json');
-      writeFileSync(settingsPath, JSON.stringify({ includeCoAuthoredBy: true }));
-
-      const result = shouldIncludeCoAuthoredBy();
-      expect(result).toBe(true);
     });
   });
 

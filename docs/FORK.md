@@ -19,7 +19,7 @@ Upstream: `tiann/hapi`. Basis ist Commit `310bc538` (lokaler Tag `base-upstream`
 - [x] Gate Stufe 0, Tag `stage-0`
 
 ### Stufe 1: Fixes
-- [ ] 1.1 Co-Authored-By/hapi.run-Auftrag aus dem System-Prompt entfernen
+- [x] 1.1 Co-Authored-By/hapi.run-Auftrag aus dem System-Prompt entfernen
 - [ ] 1.2 Ausgehende Verbindungen standardmäßig aus
 - [ ] 1.3 Absicherung gegen Kontextverlust beim Resume (#1933)
 - [ ] 1.4 `hapi doctor` maskiert Secrets generisch
@@ -121,6 +121,19 @@ Baseline-Fehlschläge insgesamt: **hub 1, web 8**. Für G2 zählen nur Fehlschl�
 - **Asset-Namen** (stabil, für Obtainium): `hapi-linux-x64`, `hapi-linux-x64.sha256`, `hapi-linux-x64.build-info.json`, `hapi-android.apk`, `hapi-android-dev.apk`.
 - **shellcheck** v0.10.0 liegt portabel unter `~/.local/bin/shellcheck` (ohne sudo).
 - **E2E (G5):** `scripts/e2e/dev-e2e.ts` läuft gegen `http://127.0.0.1:3007`. Die Sessions arbeiten in `~/projekte-dev/e2e/<lauf>`.
+
+## 1.1 Texte, die HAPI an Claude anhängt
+
+Der Auftrag „Co-Authored-By: HAPI / via [HAPI](https://hapi.run)“ und `shouldIncludeCoAuthoredBy` sind entfernt. Für Attributionen gilt damit allein Claudes eigene Einstellung `includeCoAuthoredBy`. Die Parity-Goldens sind angepasst (15 Dateien, 17 Vorkommen).
+
+Was HAPI weiterhin anhängt (`--append-system-prompt`, `cli/src/claude/utils/systemPrompt.ts`):
+1. **Titel** (`modules/common/titleInstruction.ts`): Den Chat-Titel einmal mit `mcp__hapi__change_title` setzen und nur umbenennen, wenn sich das Ziel wesentlich ändert.
+2. **Session-Zitate/Peers** (`@hapi/protocol/sessionCitation`): Steuerhinweis für `mcp__hapi__inspect_peer`, bei `HAPI_DISABLE_PEER_TOOLS` die Variante „disabled“. Entfällt in Stufe 4.
+3. **Session-Jobs** (`modules/common/sessionJobInstruction.ts`): `hapi job run` standardmäßig nicht nutzen, nur für Prozesse, die den Turn überleben müssen.
+4. **Session-Zusammenfassung** (`modules/common/sessionSummaryInstruction.ts`): nur bei aktivem Opt-in (`HAPI_SESSION_SUMMARY_CONTRACT` bzw. Hub-Einstellung), Default aus. Verlangt eine `AGENT_NOTIFY_SUMMARY`-Schlusszeile für Push-Texte.
+5. Pro Nachricht kann `meta.appendSystemPrompt` den Text ersetzen (`runClaude.ts`). Das ist ein Mechanismus, kein fester Text.
+
+Zusätzlich gibt es die Tool-Beschreibungen der HAPI-MCP-Tools (`startHappyServer.ts`), zum Beispiel `change_title`, `session_job`, Peer-Tools (entfallen in Stufe 4) und `link_pr` (nur mit GitHub-PR-Awareness).
 
 ## Analyse 0.5: Zugriffe des Hubs außerhalb von HAPI_HOME
 

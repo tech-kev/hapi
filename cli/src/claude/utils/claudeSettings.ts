@@ -85,21 +85,3 @@ export function readClaudeSettings(): ClaudeSettings | null {
     return null;
   }
 }
-
-/**
- * Check if Co-Authored-By lines should be included in commit messages
- * based on Claude's settings
- * 
- * @returns true if Co-Authored-By should be included, false otherwise
- */
-export function shouldIncludeCoAuthoredBy(): boolean {
-  const settings = readClaudeSettings();
-  
-  // If no settings file or includeCoAuthoredBy is not explicitly set,
-  // default to true to maintain backward compatibility
-  if (!settings || settings.includeCoAuthoredBy === undefined) {
-    return true;
-  }
-  
-  return settings.includeCoAuthoredBy;
-}
