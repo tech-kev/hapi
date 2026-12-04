@@ -52,6 +52,8 @@ export interface Settings {
     systemPrompt?: string
     /** Folder path → instructions for sessions in that folder or below it. */
     folderPrompts?: Record<string, string>
+    /** Folders moved into the sidebar archive (SOF-20). */
+    archivedFolders?: string[]
     /** Web UI settings synced across browsers (localStorage key → value). */
     webSettings?: Record<string, string>
     /** Bumped on every webSettings write so clients can skip unchanged pulls. */

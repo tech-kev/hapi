@@ -528,17 +528,18 @@ export function SessionActionMenu(props: SessionActionMenuProps) {
                                 <MenuHint id={`${resolvedMenuId}-reopen-hint`} text={reopenDisabledReason ?? reopenHint} />
                             </>
                         ) : null}
-                        <button
-                            type="button"
-                            role="menuitem"
-                            className={`${baseItemClassName} text-red-500 hover:bg-red-500/10`}
-                            onClick={handleDelete}
-                        >
-                            <TrashIcon className="text-red-500" />
-                            {t('session.action.delete')}
-                        </button>
                     </>
                 )}
+                {/* A running session is archived (stopped) by the hub before it is deleted. */}
+                <button
+                    type="button"
+                    role="menuitem"
+                    className={`${baseItemClassName} text-red-500 hover:bg-red-500/10`}
+                    onClick={handleDelete}
+                >
+                    <TrashIcon className="text-red-500" />
+                    {t('session.action.delete')}
+                </button>
             </div>
         </div>
     )

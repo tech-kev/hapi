@@ -26,6 +26,7 @@ import { getInvokedCwd } from '@/utils/invokedCwd'
 import { RpcHandlerManager } from './rpc/RpcHandlerManager'
 import { registerCommonHandlers } from '../modules/common/registerCommonHandlers'
 import { registerWorkspaceFileHandlers } from '../modules/common/workspaceFileHandlers'
+import { deleteMachineDirectory, type DeleteMachineDirectoryRequest, type DeleteMachineDirectoryResponse } from '../modules/common/deleteDirectory'
 import type { SpawnSessionOptions, SpawnSessionResult } from '../modules/common/rpcTypes'
 import { applyVersionedAck } from './versionedUpdate'
 import { registerLocalSessionHandlers } from '../modules/common/localSessions/rpcHandlers'
@@ -287,6 +288,11 @@ export class ApiMachineClient {
                 return { success: false, error: error instanceof Error ? error.message : 'Failed to list directory' }
             }
         })
+
+        this.rpcHandlerManager.registerHandler<DeleteMachineDirectoryRequest, DeleteMachineDirectoryResponse>(
+            RPC_METHODS.DeleteMachineDirectory,
+            async (params) => await deleteMachineDirectory(this.pathPolicy, params)
+        )
 
         registerLocalSessionSource(claudeLocalSessionSource)
         registerLocalSessionHandlers({

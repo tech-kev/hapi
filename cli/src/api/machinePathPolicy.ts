@@ -63,6 +63,19 @@ export class MachinePathPolicy {
         return this.isWithinSpawnRoots(path)
     }
 
+    /**
+     * Whether a resolved directory may be deleted from the browse dialog:
+     * strictly inside a workspace root (never a root itself), or without
+     * roots strictly inside the home directory.
+     */
+    isDeletableDirectory(path: string, home: string): boolean {
+        const roots = this.hasWorkspaceRoots() ? this.workspaceRoots : normalizeRoots([home])
+        if (roots.includes(path) || path === normalizeWindowsDriveRoot(resolve(home)) || path === dirname(path)) {
+            return false
+        }
+        return isPathWithinRoots(path, roots)
+    }
+
     async resolveForCheck(path: string): Promise<string> {
         const absolute = resolve(path)
         try {

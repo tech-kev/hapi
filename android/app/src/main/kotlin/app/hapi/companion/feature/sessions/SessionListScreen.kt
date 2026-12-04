@@ -126,7 +126,7 @@ import kotlinx.coroutines.delay
  * - long-press → actions sheet: mark read (unread rows), pin
  *   (none/project/global), rename (dialog),
  *   reopen (inactive rows; navigates into the possibly-superseding id),
- *   archive, delete (confirm; 409 while active) — optimistic store updates;
+ *   archive, delete (confirm; the hub stops a live session first) — optimistic store updates;
  *   failures land in a snackbar (B-M2b + B-M3ce).
  *
  * The host (`HomeScreen` via Navigation) constructs the ViewModel from the

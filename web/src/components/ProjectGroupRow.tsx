@@ -34,6 +34,8 @@ export function ProjectGroupRow(props: {
     onClick?: () => void
     expanded?: boolean
     onNewSession?: () => void
+    /** Folder sits in the sidebar archive (SOF-20): the menu offers to restore it. */
+    archived?: boolean
     children: ReactNode
 }) {
     const { directory, displayName, api, onClick, onNewSession } = props
@@ -61,6 +63,13 @@ export function ProjectGroupRow(props: {
         }
     })
 
+    const setFolderArchived = async (archived: boolean) => {
+        if (!api) return
+        const updated = await api.updateHubSettings({ archivedFolder: { path: directory, archived } })
+        queryClient.setQueryData(queryKeys.hubSettings, updated)
+    }
+    const restoreFolder = useMutation({ mutationFn: () => setFolderArchived(false) })
+
     const archiveAll = useMutation({
         mutationFn: async () => {
             if (!api) return
@@ -76,6 +85,8 @@ export function ProjectGroupRow(props: {
             }))
             void queryClient.invalidateQueries({ queryKey: queryKeys.sessions })
             const failed = results.filter((r) => r.status === 'rejected').length
+            // The folder moves to the archive once nothing in it runs any more.
+            if (failed === 0) await setFolderArchived(true)
             if (failed > 0) {
                 addToast({
                     title: t('dialog.archive.error'),
@@ -177,10 +188,20 @@ export function ProjectGroupRow(props: {
                             {t('folderSettings.instructions.menu')}
                         </button>
                     ) : null}
-                    {api && liveSessions.length > 0 ? (
-                        <button type="button" role="menuitem" className={itemClassName} onClick={run(() => setConfirmOpen(true))}>
+                    {api && props.archived ? (
+                        <button type="button" role="menuitem" className={itemClassName} onClick={run(() => restoreFolder.mutate())}>
                             <ArchiveIcon className={iconClassName} />
-                            {t('sessions.group.archiveAll')}
+                            {t('sessions.group.restoreFolder')}
+                        </button>
+                    ) : api ? (
+                        <button
+                            type="button"
+                            role="menuitem"
+                            className={itemClassName}
+                            onClick={run(() => liveSessions.length > 0 ? setConfirmOpen(true) : archiveAll.mutate())}
+                        >
+                            <ArchiveIcon className={iconClassName} />
+                            {t('sessions.group.archiveFolder')}
                         </button>
                     ) : null}
                 </div>
@@ -199,7 +220,7 @@ export function ProjectGroupRow(props: {
                 <ConfirmDialog
                     isOpen
                     onClose={() => setConfirmOpen(false)}
-                    title={t('sessions.group.archiveAll')}
+                    title={t('sessions.group.archiveFolder')}
                     description={t('dialog.archiveAll.description', { n: liveSessions.length, name: displayName })}
                     confirmLabel={t('dialog.archive.confirm')}
                     confirmingLabel={t('dialog.archive.confirming')}

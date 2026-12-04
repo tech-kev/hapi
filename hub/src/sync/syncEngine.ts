@@ -4372,6 +4372,42 @@ export class SyncEngine {
         return await this.rpcGateway.getAgentQuotas(machineId, options)
     }
 
+    /**
+     * Deletes a folder on a machine together with the HAPI sessions in it
+     * (SOF-20): running sessions are archived first, the runner deletes the
+     * folder, then the sessions go. A session that cannot be deleted (e.g.
+     * a running attached job) is reported and kept.
+     */
+    async deleteMachineDirectoryWithSessions(
+        machineId: string,
+        namespace: string,
+        path: string
+    ): Promise<{ success: true; deletedSessions: number; keptSessions: number } | { success: false; error: string }> {
+        const folder = path.length > 1 ? path.replace(/\/+$/, '') : path
+        const inFolder = this.getSessionsByNamespace(namespace).filter((session) => {
+            const metadata = session.metadata as { path?: unknown; machineId?: unknown } | null
+            if (metadata?.machineId !== machineId || typeof metadata.path !== 'string') return false
+            return metadata.path === folder || metadata.path.startsWith(`${folder}/`)
+        })
+        for (const session of inFolder) {
+            if (session.active) await this.archiveSession(session.id)
+        }
+        const deleted = await this.rpcGateway.deleteMachineDirectory(machineId, folder)
+        if (!deleted.success) {
+            return { success: false, error: deleted.error ?? 'Failed to delete directory' }
+        }
+        let deletedSessions = 0
+        for (const session of inFolder) {
+            try {
+                await this.deleteSession(session.id)
+                deletedSessions += 1
+            } catch {
+                // Kept (e.g. an attached job still runs); the folder is gone either way.
+            }
+        }
+        return { success: true, deletedSessions, keptSessions: inFolder.length - deletedSessions }
+    }
+
     async listMachineDirectory(machineId: string, path: string, includeHidden?: boolean): Promise<RpcListDirectoryResponse> {
         return await this.rpcGateway.listMachineDirectory(machineId, path, includeHidden)
     }

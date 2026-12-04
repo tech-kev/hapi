@@ -63,6 +63,21 @@ describe('GET/PUT /api/hub-settings', () => {
         expect(await cleared.json()).not.toHaveProperty('defaultSessionBaseDir')
     })
 
+    it('archives and restores a folder once', async () => {
+        const { app } = await createApp()
+        const put = (body: unknown) => app.request('/api/hub-settings', {
+            method: 'PUT',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(body)
+        })
+        await put({ archivedFolder: { path: '/srv/a', archived: true } })
+        const twice = await put({ archivedFolder: { path: '/srv/a', archived: true } })
+        expect(((await twice.json()) as { archivedFolders?: string[] }).archivedFolders).toEqual(['/srv/a'])
+
+        const restored = await put({ archivedFolder: { path: '/srv/a', archived: false } })
+        expect(await restored.json()).not.toHaveProperty('archivedFolders')
+    })
+
     it('persists emit toggle for owner without changing display or auto-bridge', async () => {
         const { app } = await createApp()
         const put = await app.request('/api/hub-settings', {

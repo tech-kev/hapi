@@ -16,7 +16,8 @@ import { useLongPress } from '@/hooks/useLongPress'
 import { useLowRateAnimation } from '@/hooks/useLowRateAnimation'
 import { usePlatform } from '@/hooks/usePlatform'
 import { sessionArchiveMutationKey, sessionPinMutationKey, useSessionActions } from '@/hooks/mutations/useSessionActions'
-import { useIsMutating } from '@tanstack/react-query'
+import { useIsMutating, useQuery } from '@tanstack/react-query'
+import { queryKeys } from '@/lib/query-keys'
 import { SessionActionMenu } from '@/components/SessionActionMenu'
 import { SessionExportDialog } from '@/components/SessionExportDialog'
 import { RenameSessionDialog } from '@/components/RenameSessionDialog'
@@ -2720,6 +2721,31 @@ export function SessionList(props: {
         () => new Map(groupSessionsByDirectory(props.sessions).map((group) => [group.key, group.sessions])),
         [props.sessions]
     )
+    // SOF-20: folders the user archived sit in the Archive section at the
+    // bottom while none of their sessions runs.
+    const hubSettingsQuery = useQuery({
+        queryKey: queryKeys.hubSettings,
+        queryFn: async () => {
+            if (!api) throw new Error('API unavailable')
+            return await api.getHubSettings()
+        },
+        enabled: Boolean(api),
+        staleTime: 30_000,
+        retry: false
+    })
+    const archivedFolders = useMemo(
+        () => new Set(hubSettingsQuery.data?.archivedFolders ?? []),
+        [hubSettingsQuery.data]
+    )
+    const [archiveSectionOpen, setArchiveSectionOpen] = useState(false)
+    const { mainGroups, archivedGroups } = useMemo(() => {
+        const isArchived = (group: SessionGroup) => archivedFolders.has(group.directory)
+            && !(projectSessionsByKey.get(group.key) ?? group.sessions).some((session) => session.active)
+        return {
+            mainGroups: groups.filter((group) => !isArchived(group)),
+            archivedGroups: groups.filter(isArchived)
+        }
+    }, [groups, archivedFolders, projectSessionsByKey])
     const actionOnlyGroups = useMemo(() => {
         if (effectivePinInProgressMode === 'off') {
             return []
@@ -3036,6 +3062,7 @@ export function SessionList(props: {
                     sessions={projectSessionsByKey.get(group.key) ?? group.sessions}
                     api={api}
                     onNewSession={getNewSessionInGroup(group)}
+                    archived={archivedFolders.has(group.directory)}
                 >
                     <FolderIcon className="h-3.5 w-3.5 shrink-0 text-[var(--app-hint)]" />
                     <div className="flex min-w-0 flex-1 items-baseline gap-1.5">
@@ -3225,6 +3252,7 @@ export function SessionList(props: {
                     onClick={() => toggleGroup(group.key, isCollapsed)}
                     expanded={!isCollapsed}
                     onNewSession={getNewSessionInGroup(group)}
+                    archived={archivedFolders.has(group.directory)}
                 >
                     <ChevronIcon className="h-3 w-3 shrink-0 text-[var(--app-hint)]/70" collapsed={isCollapsed} />
                     <FolderIcon className="h-3.5 w-3.5 shrink-0 text-[var(--app-hint)]" />
@@ -4043,8 +4071,39 @@ export function SessionList(props: {
                     count: runningSessionTotal,
                     bucketKeys: ['jobs', 'working', 'pending'],
                 })}
-                {groups.map(renderDirectoryGroup)}
+                {mainGroups.map(renderDirectoryGroup)}
                 {actionOnlyGroups.map(renderActionOnlyGroupHeader)}
+                {archivedGroups.length > 0 ? (
+                    <div key="archive-section" className="mt-3 border-t border-[var(--app-divider)] pt-2">
+                        <div
+                            className="flex min-w-0 w-full select-none cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1.5 transition-colors hover:bg-[var(--app-secondary-bg)]"
+                            role="button"
+                            tabIndex={0}
+                            aria-expanded={archiveSectionOpen || isFiltering}
+                            onClick={() => setArchiveSectionOpen((open) => !open)}
+                            onKeyDown={(event) => {
+                                if (event.key === 'Enter' || event.key === ' ') {
+                                    event.preventDefault()
+                                    setArchiveSectionOpen((open) => !open)
+                                }
+                            }}
+                        >
+                            <ChevronIcon className="h-3 w-3 shrink-0 text-[var(--app-hint)]/70" collapsed={!archiveSectionOpen && !isFiltering} />
+                            <ArchiveIcon className="h-3.5 w-3.5 shrink-0 text-[var(--app-hint)]" />
+                            <span className="min-w-0 flex-1 truncate text-xs font-semibold text-[var(--app-hint)]">
+                                {t('sessions.archiveSection')}
+                            </span>
+                            <span className="shrink-0 text-[11px] tabular-nums text-[var(--app-hint)]/80">
+                                {archivedGroups.length}
+                            </span>
+                        </div>
+                        <CollapsiblePanel open={archiveSectionOpen || isFiltering}>
+                            <div className="opacity-80">
+                                {archivedGroups.map(renderDirectoryGroup)}
+                            </div>
+                        </CollapsiblePanel>
+                    </div>
+                ) : null}
             </SessionListScrollAnchor>
             </QuickUnpinFocusContext.Provider>
             </div>

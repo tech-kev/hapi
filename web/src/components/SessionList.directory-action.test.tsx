@@ -134,6 +134,7 @@ describe('SessionList directory action', () => {
 
     it('archives only the live sessions of a project from its context menu', async () => {
         const archiveSession = vi.fn(async () => {})
+        const updateHubSettings = vi.fn(async () => ({ archivedFolders: ['/work/proj'] }))
         const metadata = (name: string, lifecycleState: string) => ({
             path: '/work/proj', machineId: 'machine-1', name, flavor: 'claude', lifecycleState
         })
@@ -150,19 +151,50 @@ describe('SessionList directory action', () => {
                 onRefresh={vi.fn()}
                 isLoading={false}
                 renderHeader={false}
-                api={{ archiveSession } as unknown as ApiClient}
+                api={{
+                    archiveSession,
+                    getHubSettings: async () => ({}),
+                    updateHubSettings
+                } as unknown as ApiClient}
             />
         )
 
         fireEvent.contextMenu(screen.getByTitle('/work/proj'))
         expect(screen.getByRole('menuitem', { name: 'Copy path' })).toBeInTheDocument()
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Archive all' }))
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Archive folder' }))
         expect(screen.getByText('Archive 2 sessions in "proj"?')).toBeInTheDocument()
         fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
 
         await waitFor(() => expect(archiveSession).toHaveBeenCalledTimes(2))
         expect(archiveSession).toHaveBeenCalledWith('live')
         expect(archiveSession).toHaveBeenCalledWith('stale')
+        // The folder itself moves to the archive section once its sessions are archived.
+        await waitFor(() => expect(updateHubSettings).toHaveBeenCalledWith({
+            archivedFolder: { path: '/work/proj', archived: true }
+        }))
+    })
+
+    it('moves an archived folder without running sessions into the collapsed Archive section', async () => {
+        renderWithProviders(
+            <SessionList
+                sessions={[
+                    makeSession({ id: 'old', updatedAt: 1, metadata: { path: '/work/old', machineId: 'machine-1', name: 'Old', flavor: 'claude', lifecycleState: 'archived' } }),
+                    makeSession({ id: 'live', active: true, updatedAt: 2, metadata: { path: '/work/live', machineId: 'machine-1', name: 'Live', flavor: 'claude', lifecycleState: 'running' } }),
+                ]}
+                selectedSessionId={null}
+                onSelect={vi.fn()}
+                onNewSession={vi.fn()}
+                onRefresh={vi.fn()}
+                isLoading={false}
+                renderHeader={false}
+                api={{ getHubSettings: async () => ({ archivedFolders: ['/work/old', '/work/live'] }) } as unknown as ApiClient}
+            />
+        )
+
+        const archiveHeader = await screen.findByRole('button', { name: /Archive/ , expanded: false })
+        expect(archiveHeader).toHaveTextContent('1')
+        // A folder with a running session stays in the main list.
+        expect(screen.getByTitle('/work/live')).toBeInTheDocument()
     })
 
     it('opens the project menu from the keyboard with Shift+F10', () => {

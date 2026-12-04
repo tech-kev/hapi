@@ -341,6 +341,16 @@ export class RpcGateway {
         }
     }
 
+    async deleteMachineDirectory(machineId: string, path: string): Promise<{ success: boolean; error?: string }> {
+        const result = await this.machineRpc(machineId, RPC_METHODS.DeleteMachineDirectory, { path }) as { success?: unknown; error?: unknown } | null
+        if (!result || typeof result !== 'object' || typeof result.success !== 'boolean') {
+            return { success: false, error: 'Unexpected delete-directory result' }
+        }
+        return result.success
+            ? { success: true }
+            : { success: false, error: typeof result.error === 'string' ? result.error : 'Failed to delete directory' }
+    }
+
     async listMachineDirectory(machineId: string, path: string, includeHidden?: boolean): Promise<RpcListDirectoryResponse> {
         const result = await this.machineRpc(machineId, RPC_METHODS.ListMachineDirectory, { path, includeHidden }) as RpcListDirectoryResponse | unknown
         if (!result || typeof result !== 'object') {

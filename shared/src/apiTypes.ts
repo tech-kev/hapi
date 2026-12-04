@@ -99,7 +99,9 @@ export const HubSettingsResponseSchema = z.object({
     /** Instructions every session gets in its system prompt (set in the web UI, not by agents). */
     systemPrompt: z.string().optional(),
     /** Folder path → instructions for sessions in that folder or below it. */
-    folderPrompts: z.record(z.string(), z.string()).optional()
+    folderPrompts: z.record(z.string(), z.string()).optional(),
+    /** Folders the user archived; shown in the sidebar's Archive section while none of their sessions runs. */
+    archivedFolders: z.array(z.string()).optional()
 })
 
 export type HubSettingsResponse = z.infer<typeof HubSettingsResponseSchema>
@@ -117,6 +119,11 @@ export const UpdateHubSettingsRequestSchema = z
             .nullable().optional(),
         /** Empty or null clears. */
         systemPrompt: z.string().max(100_000).nullable().optional(),
+        /** Moves one folder into (or out of) the sidebar archive. */
+        archivedFolder: z.object({
+            path: z.string().trim().min(1).max(4096),
+            archived: z.boolean()
+        }).optional(),
         /** Sets (or with an empty/null prompt clears) the instructions of one folder. */
         folderPrompt: z.object({
             path: z.string().trim().min(1).max(4096).refine((value) => value.startsWith('/'), { message: 'Must be an absolute path' }),
@@ -132,7 +139,8 @@ export const UpdateHubSettingsRequestSchema = z
             || data.peerSpawnDefaults !== undefined
             || data.defaultSessionBaseDir !== undefined
             || data.systemPrompt !== undefined
-            || data.folderPrompt !== undefined,
+            || data.folderPrompt !== undefined
+            || data.archivedFolder !== undefined,
         { message: 'At least one hub setting field is required' }
     )
 

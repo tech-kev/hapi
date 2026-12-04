@@ -5,6 +5,8 @@ import type { Machine, MachineDirectoryEntry } from '@/types/api'
 import { queryKeys } from '@/lib/query-keys'
 import { useTranslation } from '@/lib/use-translation'
 import { SelectControl } from '@/components/ui/select-control'
+import { TrashIcon } from '@/components/icons'
+import { DeleteFolderDialog } from '@/components/DeleteFolderDialog'
 
 function FolderIcon(props: { className?: string }) {
     return (
@@ -293,6 +295,15 @@ export function WorkspaceBrowser(props: {
         if (currentPath) void loadDirectory(currentPath, next)
     }, [showHidden, currentPath, loadDirectory])
 
+    const [deleteTarget, setDeleteTarget] = useState<string | null>(null)
+    const handleDeleteFolder = useCallback(async (path: string) => {
+        if (!machineId) return
+        const result = await api.deleteMachineDirectory(machineId, path)
+        if (!result.success) throw new Error(result.error ?? 'Failed to delete directory')
+        void queryClient.invalidateQueries({ queryKey: queryKeys.sessions })
+        if (currentPath) await loadDirectory(currentPath)
+    }, [api, machineId, queryClient, currentPath, loadDirectory])
+
     const handleStartSession = useCallback(() => {
         if (!machineId || !currentPath) return
         props.onStartSession(machineId, currentPath)
@@ -446,11 +457,11 @@ export function WorkspaceBrowser(props: {
                 ) : (
                     <div className="flex flex-col px-2 py-1">
                         {directories.map(entry => (
+                            <div key={entry.name} className="group/entry flex items-center gap-1 rounded-lg hover:bg-[var(--app-subtle-bg)] transition-colors">
                             <button
-                                key={entry.name}
                                 type="button"
                                 onClick={() => handleEntryClick(entry)}
-                                className="flex items-center gap-2 px-2 py-2 rounded-lg text-left hover:bg-[var(--app-subtle-bg)] transition-colors w-full"
+                                className="flex min-w-0 flex-1 items-center gap-2 px-2 py-2 rounded-lg text-left"
                             >
                                 {entry.isGitRepo ? (
                                     <GitIcon className="h-4 w-4 text-orange-500 shrink-0" />
@@ -462,6 +473,18 @@ export function WorkspaceBrowser(props: {
                                     <span className="text-[10px] px-1.5 py-0.5 rounded bg-orange-500/10 text-orange-500 font-medium shrink-0">git</span>
                                 )}
                             </button>
+                            {currentPath ? (
+                                <button
+                                    type="button"
+                                    onClick={() => setDeleteTarget(joinPath(currentPath, entry.name))}
+                                    className="mr-1 shrink-0 rounded p-1.5 text-[var(--app-hint)] opacity-60 hover:bg-red-500/10 hover:text-red-500 hover:opacity-100 focus-visible:opacity-100 group-hover/entry:opacity-100"
+                                    title={t('folderBrowser.delete')}
+                                    aria-label={`${t('folderBrowser.delete')}: ${entry.name}`}
+                                >
+                                    <TrashIcon className="h-4 w-4" />
+                                </button>
+                            ) : null}
+                            </div>
                         ))}
                     </div>
                 )}
@@ -484,6 +507,15 @@ export function WorkspaceBrowser(props: {
                     </div>
                 </div>
             )}
+            {deleteTarget && machineId ? (
+                <DeleteFolderDialog
+                    path={deleteTarget}
+                    name={deleteTarget.split('/').filter(Boolean).pop() ?? deleteTarget}
+                    machineLabel={selectedMachine?.metadata?.displayName ?? selectedMachine?.metadata?.host ?? machineId}
+                    onClose={() => setDeleteTarget(null)}
+                    onConfirm={() => handleDeleteFolder(deleteTarget)}
+                />
+            ) : null}
         </div>
     )
 }

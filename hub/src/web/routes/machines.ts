@@ -404,6 +404,29 @@ export function createMachinesRoutes(
         }
     })
 
+    app.post('/machines/:id/delete-directory', async (c) => {
+        const engine = getSyncEngine()
+        if (!engine) {
+            return c.json({ success: false, error: 'Not connected' }, 503)
+        }
+        const machineId = c.req.param('id')
+        const machine = requireMachine(c, engine, machineId)
+        if (machine instanceof Response) {
+            return machine
+        }
+        const body = await c.req.json().catch(() => null) as { path?: unknown } | null
+        const path = typeof body?.path === 'string' ? body.path.trim() : ''
+        if (!path.startsWith('/')) {
+            return c.json({ success: false, error: 'An absolute path is required' }, 400)
+        }
+        try {
+            const result = await engine.deleteMachineDirectoryWithSessions(machineId, c.get('namespace'), path)
+            return c.json(result, result.success ? 200 : 409)
+        } catch (error) {
+            return c.json({ success: false, error: error instanceof Error ? error.message : 'Failed to delete directory' }, 500)
+        }
+    })
+
     app.post('/machines/:id/paths/exists', async (c) => {
         const engine = getSyncEngine()
         if (!engine) {

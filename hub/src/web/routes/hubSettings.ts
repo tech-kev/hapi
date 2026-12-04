@@ -24,6 +24,9 @@ function toHubSettings(settings: Settings): HubSettingsResponse {
         ...(settings.systemPrompt ? { systemPrompt: settings.systemPrompt } : {}),
         ...(settings.folderPrompts && Object.keys(settings.folderPrompts).length > 0
             ? { folderPrompts: settings.folderPrompts }
+            : {}),
+        ...(settings.archivedFolders && settings.archivedFolders.length > 0
+            ? { archivedFolders: settings.archivedFolders }
             : {})
     }
 }
@@ -58,7 +61,8 @@ export function createHubSettingsRoutes(
             parsed.data.followUpDefault,
             parsed.data.defaultSessionBaseDir,
             parsed.data.systemPrompt,
-            parsed.data.folderPrompt
+            parsed.data.folderPrompt,
+            parsed.data.archivedFolder
         ].filter((value) => value !== undefined).length
         if (providedFieldCount > 1) {
             return c.json({ error: 'Update one hub setting per request' }, 400)
@@ -90,6 +94,11 @@ export function createHubSettingsRoutes(
                 } else {
                     delete settings.systemPrompt
                 }
+            }
+            if (parsed.data.archivedFolder !== undefined) {
+                const { path, archived } = parsed.data.archivedFolder
+                const others = (current.archivedFolders ?? []).filter((folder) => folder !== path)
+                settings.archivedFolders = archived ? [...others, path] : others
             }
             if (parsed.data.folderPrompt !== undefined) {
                 const path = parsed.data.folderPrompt.path.length > 1

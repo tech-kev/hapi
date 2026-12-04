@@ -398,6 +398,31 @@ describe('session-attached jobs routes (tiann/hapi#1404)', () => {
         expect(clientHeartbeat.status).toBe(400)
     })
 
+    it('archives a running session before deleting it only when asked to', async () => {
+        const session = createSession({ active: true })
+        const calls: string[] = []
+        const engine = {
+            resolveSessionAccess: () => ({ ok: true as const, sessionId: session.id, session }),
+            getPrimaryAttachedJob: () => null,
+            archiveSession: async () => { calls.push('archive') },
+            deleteSession: async () => { calls.push('delete') }
+        } as unknown as SyncEngine
+        const app = new Hono<WebAppEnv>()
+        app.use('*', async (c, next) => {
+            c.set('namespace', 'default')
+            await next()
+        })
+        app.route('/api', createSessionsRoutes(() => engine))
+
+        const refused = await app.request(`http://localhost/api/sessions/${session.id}`, { method: 'DELETE' })
+        expect(refused.status).toBe(409)
+        expect(calls).toEqual([])
+
+        const deleted = await app.request(`http://localhost/api/sessions/${session.id}?archive=1`, { method: 'DELETE' })
+        expect(deleted.status).toBe(200)
+        expect(calls).toEqual(['archive', 'delete'])
+    })
+
     it('refuses DELETE /sessions/:id while a primary attached job is running', async () => {
         const session = createSession({ active: false })
         let deleted = false

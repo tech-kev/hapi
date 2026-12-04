@@ -355,8 +355,9 @@ class HapiApi internal constructor(
     }
 
     /** `DELETE /api/sessions/:id` — 409 while active (archive first). */
+    /** A running session is archived (stopped) by the hub first, then deleted. */
     suspend fun deleteSession(sessionId: String) {
-        request<Unit>("DELETE", url("api", "sessions", sessionId).build())
+        request<Unit>("DELETE", url("api", "sessions", sessionId).addQueryParameter("archive", "1").build())
     }
 
     /** `PATCH /api/sessions/:id` — rename (1–255 chars). */

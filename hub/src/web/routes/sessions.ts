@@ -1450,7 +1450,16 @@ export function createSessionsRoutes(
         }
 
         if (sessionResult.session.active) {
-            return c.json({ code: 'session_active', error: 'Cannot delete active session. Archive it first.' }, 409)
+            // `?archive=1`: stop the session first (delete straight from the menu).
+            if (c.req.query('archive') !== '1') {
+                return c.json({ code: 'session_active', error: 'Cannot delete active session. Archive it first.' }, 409)
+            }
+            try {
+                await engine.archiveSession(sessionResult.sessionId)
+            } catch (error) {
+                const message = error instanceof Error ? error.message : 'Failed to archive session'
+                return c.json({ code: 'archive_failed', error: message }, 409)
+            }
         }
 
         // Attached jobs outlive active=false; CASCADE would erase the live meter and

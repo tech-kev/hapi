@@ -1415,8 +1415,17 @@ export class ApiClient {
         })
     }
 
+    /** Deletes a folder on the machine with the HAPI sessions in it (SOF-20). */
+    async deleteMachineDirectory(machineId: string, path: string): Promise<{ success: boolean; deletedSessions?: number; keptSessions?: number; error?: string }> {
+        return await this.request(`/api/machines/${encodeURIComponent(machineId)}/delete-directory`, {
+            method: 'POST',
+            body: JSON.stringify({ path })
+        })
+    }
+
+    /** A running session is archived (stopped) first, then deleted. */
     async deleteSession(sessionId: string): Promise<void> {
-        await this.request(`/api/sessions/${encodeURIComponent(sessionId)}`, {
+        await this.request(`/api/sessions/${encodeURIComponent(sessionId)}?archive=1`, {
             method: 'DELETE'
         })
     }
