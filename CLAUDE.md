@@ -23,8 +23,9 @@ with the next open item.
   deployed **only** via `scripts/deploy-dev.sh [deploy|build|restart|status|logs]`.
 - Prod updates happen **exclusively by Kevin** via `sudo hapi-promote <release>`
   (see `ops/README.md`). Agents never use sudo.
-- Do not touch the old test install (user units `hapi-hub`/`hapi-runner`,
-  `/usr/local/bin/hapi`, `~/.hapi`, `~/.local/share/hapi`) or Happy (`~/.happy`).
+- `/usr/local/bin/hapi` is the prod CLI symlink (managed by `ops/install-prod.sh`);
+  do not change it. Do not touch Happy (`~/.happy`). The old test install
+  (`hapi-hub`/`hapi-runner`, `~/.hapi`) was removed on 2026-12-04.
 
 ## Secrets
 
@@ -58,7 +59,6 @@ Run test suites **one after another, never in parallel** (they share
 5. E2E against dev via hub API: `bun scripts/e2e/dev-e2e.ts` (YOLO session,
    resume memory, `/clear`, fork)
 6. If `android/` changed: GitHub workflow `android` green on the pushed commit
-7. Old user units `hapi-hub`/`hapi-runner` unchanged vs. the state in docs/FORK.md
 
 Fix rule: max. 3 repair attempts per red check, then `git revert` the task and
 record it under "Offen" in docs/FORK.md.

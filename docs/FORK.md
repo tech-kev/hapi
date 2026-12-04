@@ -65,6 +65,8 @@ Upstream: `tiann/hapi`. Basis ist Commit `310bc538` (lokaler Tag `base-upstream`
 
 G7 vergleicht ActiveState/SubState-Klasse und UnitFileState. Der Runner war schon vor dem Umbau in einer Neustartschleife. Dieser Zustand ist die Referenz.
 
+**Seit 2026-12-04 entfällt G7:** Kevin hat die alte Testinstallation nach der Prod-Einrichtung entfernen lassen (Units `hapi-hub`/`hapi-runner`, `~/.hapi`, `~/.local/share/hapi`, ohne Sicherung). Dabei lief noch ein verwaister Runner (`~/.local/share/hapi/hapi runner start-sync`, außerhalb der Unit gestartet) samt einem Session-Prozess; beide wurden beendet.
+
 **Typecheck:** `bun run typecheck` grün (cli, web, hub, relay).
 
 **Tests**, nacheinander ausgeführt:
