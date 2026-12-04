@@ -1,23 +1,15 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { AuthSource } from './useAuth'
 
-const ACCESS_TOKEN_PREFIX = 'hapi_access_token::'
+const REFRESH_TOKEN_PREFIX = 'hapi_refresh_token::'
+/** Pre-fork browsers stored the hub's CLI access token here; it is no longer accepted. */
+const LEGACY_ACCESS_TOKEN_PREFIX = 'hapi_access_token::'
 
-function getTokenFromUrlParams(): string | null {
-    if (typeof window === 'undefined') return null
-    const hash = new URLSearchParams(window.location.hash.slice(1))
-    if (hash.has('token')) {
-        return hash.get('token') || null
-    }
-    const query = new URLSearchParams(window.location.search)
-    return query.get('token') || null
+function getRefreshTokenKey(baseUrl: string): string {
+    return `${REFRESH_TOKEN_PREFIX}${baseUrl}`
 }
 
-function getAccessTokenKey(baseUrl: string): string {
-    return `${ACCESS_TOKEN_PREFIX}${baseUrl}`
-}
-
-function getStoredAccessToken(key: string): string | null {
+function readStorage(key: string): string | null {
     try {
         return localStorage.getItem(key)
     } catch {
@@ -25,15 +17,15 @@ function getStoredAccessToken(key: string): string | null {
     }
 }
 
-function storeAccessToken(key: string, token: string): void {
+function writeStorage(key: string, value: string): void {
     try {
-        localStorage.setItem(key, token)
+        localStorage.setItem(key, value)
     } catch {
         // Ignore storage errors
     }
 }
 
-function clearStoredAccessToken(key: string): void {
+function removeStorage(key: string): void {
     try {
         localStorage.removeItem(key)
     } catch {
@@ -44,51 +36,39 @@ function clearStoredAccessToken(key: string): void {
 export function useAuthSource(baseUrl: string): {
     authSource: AuthSource | null
     isLoading: boolean
-    setAccessToken: (token: string) => void
+    setRefreshToken: (token: string) => void
     clearAuth: () => void
 } {
     const [authSource, setAuthSource] = useState<AuthSource | null>(null)
     const [isLoading, setIsLoading] = useState(true)
-    const ignoreLaunchCredentialsRef = useRef(false)
-    const accessTokenKey = useMemo(() => getAccessTokenKey(baseUrl), [baseUrl])
+    const refreshTokenKey = useMemo(() => getRefreshTokenKey(baseUrl), [baseUrl])
 
     useEffect(() => {
         setAuthSource(null)
         setIsLoading(true)
-
-        // Check for URL token parameter (for direct access links)
-        const urlToken = ignoreLaunchCredentialsRef.current ? null : getTokenFromUrlParams()
-        if (urlToken) {
-            storeAccessToken(accessTokenKey, urlToken) // Save to localStorage for refresh
-            setAuthSource({ type: 'accessToken', token: urlToken })
-            setIsLoading(false)
-            return
-        }
-
-        const storedToken = getStoredAccessToken(accessTokenKey)
-        if (storedToken) {
-            setAuthSource({ type: 'accessToken', token: storedToken })
+        removeStorage(`${LEGACY_ACCESS_TOKEN_PREFIX}${baseUrl}`)
+        const stored = readStorage(refreshTokenKey)
+        if (stored) {
+            setAuthSource({ type: 'refreshToken', token: stored })
         }
         setIsLoading(false)
-    }, [accessTokenKey])
+    }, [baseUrl, refreshTokenKey])
 
-    const setAccessToken = useCallback((token: string) => {
-        storeAccessToken(accessTokenKey, token)
-        setAuthSource({ type: 'accessToken', token })
-    }, [accessTokenKey])
+    const setRefreshToken = useCallback((token: string) => {
+        writeStorage(refreshTokenKey, token)
+        setAuthSource({ type: 'refreshToken', token })
+    }, [refreshTokenKey])
 
     const clearAuth = useCallback(() => {
-        // An explicit sign-out must not replay a launch credential on a new hub.
-        ignoreLaunchCredentialsRef.current = true
         setIsLoading(false)
-        clearStoredAccessToken(accessTokenKey)
+        removeStorage(refreshTokenKey)
         setAuthSource(null)
-    }, [accessTokenKey])
+    }, [refreshTokenKey])
 
     return {
         authSource,
         isLoading,
-        setAccessToken,
+        setRefreshToken,
         clearAuth
     }
 }

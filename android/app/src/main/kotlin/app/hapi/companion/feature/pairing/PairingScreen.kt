@@ -17,7 +17,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -26,28 +25,40 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import app.hapi.companion.R
-import app.hapi.companion.feature.passkey.passkeyIssueText
 
 /**
- * Pairing landing: explains the self-hosted model, offers Scan QR / Manual
- * entry / passkey sign-in, renders the deep-link confirm card ([prefill]) and the "why am I
- * here" [notice] banner (auth-terminal sign-outs, bad links).
+ * Sign-in screen: hub URL, username and password of the hub's admin account.
+ * The password is sent once and never stored; the app keeps only the refresh
+ * token (encrypted, Android Keystore). [notice] explains why the user landed
+ * here (signed out elsewhere, password changed, …).
  */
 @Composable
 fun PairingScreen(
     state: PairingUiState,
-    prefill: BindPrefill?,
     notice: String?,
+    initialHubUrl: String,
+    initialUsername: String,
     onDismissNotice: () -> Unit,
-    onScanQr: () -> Unit,
-    onManualEntry: () -> Unit,
-    onPasskeySignIn: () -> Unit,
-    onPairPrefill: () -> Unit,
-    onSwitchToPrefilledHub: () -> Unit,
-    onDismissPrefill: () -> Unit,
+    onSignIn: (hubUrl: String, username: String, password: String) -> Unit,
     onDismissError: () -> Unit,
 ) {
+    var hubUrl by rememberSaveable { mutableStateOf(initialHubUrl) }
+    var username by rememberSaveable { mutableStateOf(initialUsername) }
+    // Not saveable on purpose: the password never outlives the screen.
+    var password by remember { mutableStateOf("") }
+    val validating = state is PairingUiState.Validating
+
     Surface(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
@@ -69,59 +80,72 @@ fun PairingScreen(
             )
             Spacer(modifier = Modifier.height(12.dp))
             Text(
-                text = stringResource(R.string.pairing_intro),
-                style = MaterialTheme.typography.bodyLarge,
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = stringResource(R.string.pairing_hint),
+                text = stringResource(R.string.login_intro),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(modifier = Modifier.height(24.dp))
 
-            if (prefill != null) {
-                PrefillConfirmCard(
-                    prefill = prefill,
-                    validating = state is PairingUiState.Validating,
-                    onPair = onPairPrefill,
-                    onSwitch = onSwitchToPrefilledHub,
-                    onDismiss = onDismissPrefill,
-                )
-                Spacer(modifier = Modifier.height(16.dp))
-            }
+            OutlinedTextField(
+                value = hubUrl,
+                onValueChange = { hubUrl = it },
+                label = { Text(stringResource(R.string.pairing_hub_url_label)) },
+                placeholder = { Text(stringResource(R.string.pairing_hub_url_placeholder)) },
+                singleLine = true,
+                enabled = !validating,
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.None,
+                    autoCorrectEnabled = false,
+                    keyboardType = KeyboardType.Uri,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            OutlinedTextField(
+                value = username,
+                onValueChange = { username = it },
+                label = { Text(stringResource(R.string.login_username_label)) },
+                singleLine = true,
+                enabled = !validating,
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.None,
+                    autoCorrectEnabled = false,
+                    keyboardType = KeyboardType.Ascii,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            OutlinedTextField(
+                value = password,
+                onValueChange = { password = it },
+                label = { Text(stringResource(R.string.login_password_label)) },
+                singleLine = true,
+                enabled = !validating,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.None,
+                    autoCorrectEnabled = false,
+                    keyboardType = KeyboardType.Password,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(modifier = Modifier.height(24.dp))
 
             PairingStatus(state = state, onDismissError = onDismissError)
 
             Button(
-                onClick = onScanQr,
-                enabled = state !is PairingUiState.Validating,
+                onClick = { onSignIn(hubUrl, username, password) },
+                enabled = !validating && hubUrl.isNotBlank() && username.isNotBlank() && password.isNotEmpty(),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(stringResource(R.string.pairing_scan_qr))
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-            OutlinedButton(
-                onClick = onManualEntry,
-                enabled = state !is PairingUiState.Validating,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(stringResource(R.string.pairing_manual_entry))
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-            TextButton(
-                onClick = onPasskeySignIn,
-                enabled = state !is PairingUiState.Validating,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(stringResource(R.string.pairing_passkey_entry))
+                Text(stringResource(R.string.login_sign_in_button))
             }
             app.hapi.companion.ui.components.PrivacyPolicyLink()
         }
     }
 }
 
-/** Shared "validating…" / error block used by all three pairing screens. */
+/** Shared "validating…" / error block of the sign-in screen. */
 @Composable
 internal fun PairingStatus(
     state: PairingUiState,
@@ -184,62 +208,14 @@ private fun NoticeCard(text: String, onDismiss: () -> Unit) {
     }
 }
 
-@Composable
-private fun PrefillConfirmCard(
-    prefill: BindPrefill,
-    validating: Boolean,
-    onPair: () -> Unit,
-    onSwitch: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                text = stringResource(R.string.pairing_confirm_title),
-                style = MaterialTheme.typography.titleMedium,
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = prefill.hubUrl,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            if (prefill.alreadyPaired) {
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = stringResource(R.string.pairing_confirm_already),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Spacer(modifier = Modifier.height(16.dp))
-            if (prefill.alreadyPaired) {
-                Button(onClick = onSwitch, enabled = !validating, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.pairing_confirm_switch))
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-                OutlinedButton(onClick = onPair, enabled = !validating, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.pairing_confirm_repair))
-                }
-            } else {
-                Button(onClick = onPair, enabled = !validating, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.pairing_confirm_pair))
-                }
-            }
-            TextButton(onClick = onDismiss, enabled = !validating, modifier = Modifier.align(Alignment.End)) {
-                Text(stringResource(R.string.pairing_confirm_cancel))
-            }
-        }
-    }
-}
-
 /** Localize a [PairingError] (B-M5a). */
 @Composable
 internal fun pairingErrorText(error: PairingError): String = when (error) {
     PairingError.InvalidUrl -> stringResource(R.string.pairing_error_invalid_url)
-    PairingError.EmptyToken -> stringResource(R.string.pairing_error_empty_token)
-    PairingError.TokenRejected -> stringResource(R.string.pairing_error_token_rejected)
-    PairingError.HubGone -> stringResource(R.string.pairing_error_hub_gone)
+    PairingError.MissingCredentials -> stringResource(R.string.login_error_missing_credentials)
+    PairingError.InvalidCredentials -> stringResource(R.string.login_error_invalid_credentials)
+    PairingError.SetupRequired -> stringResource(R.string.login_error_setup_required)
+    PairingError.RateLimited -> stringResource(R.string.login_error_rate_limited)
     is PairingError.Unreachable -> stringResource(R.string.pairing_error_unreachable, error.hubUrl)
     is PairingError.NotAHub -> stringResource(R.string.pairing_error_not_a_hub, error.hubUrl)
     is PairingError.ProtocolMismatch -> stringResource(
@@ -252,5 +228,4 @@ internal fun pairingErrorText(error: PairingError): String = when (error) {
         error.supportedVersion,
     )
     is PairingError.AuthFailed -> stringResource(R.string.pairing_error_auth_failed, error.httpStatus)
-    is PairingError.Passkey -> passkeyIssueText(error.issue)
 }

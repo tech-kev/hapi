@@ -21,6 +21,7 @@ Commands:
   hapi hub                   Start the API + web hub
   hapi server                Alias for hapi hub
   hapi runner                Manage the background runner
+  hapi setup                 Create or change the hub admin account
   hapi doctor                Run diagnostics and troubleshooting
   hapi job                   Attach long-running work to a session
   hapi link-pr               Link a GitHub pull request to a session

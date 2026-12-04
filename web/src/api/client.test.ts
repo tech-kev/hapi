@@ -18,7 +18,7 @@ describe('ApiClient error mapping', () => {
             controller.signal.addEventListener('abort', () => stream.error(controller.signal.reason), { once: true })
         } })
         fetchMock.mockResolvedValueOnce(new Response(body, { status }))
-        const pending = new ApiClient('').authenticate({ accessToken: 'fixture' }, { signal: controller.signal })
+        const pending = new ApiClient('').refreshSession('fixture', { signal: controller.signal })
         controller.abort()
         await expect(pending).rejects.toHaveProperty('name', 'AbortError')
     })
@@ -26,7 +26,7 @@ describe('ApiClient error mapping', () => {
     it.each([404, 408, 429, 503])('retains HTTP %s when a transient auth response body is interrupted', async status => {
         const body = new ReadableStream({ start(stream) { stream.error(new TypeError('connection lost')) } })
         fetchMock.mockResolvedValueOnce(new Response(body, { status }))
-        await expect(new ApiClient('').authenticate({ accessToken: 'fixture' })).rejects.toMatchObject({ status })
+        await expect(new ApiClient('').refreshSession('fixture')).rejects.toMatchObject({ status })
     })
 
     it('apiErrorMessage unwraps the hub error string and falls back cleanly', () => {
@@ -594,7 +594,7 @@ describe('ApiClient auth proxy redirect', () => {
     // Every hub call site must classify an auth-proxy redirect instead of
     // surfacing the browser's opaque `Failed to fetch`.
     const callSites: Array<{ name: string; run: (api: ApiClient) => Promise<unknown> }> = [
-        { name: 'authenticate', run: (api) => api.authenticate({ accessToken: 'token' }) },
+        { name: 'refreshSession', run: (api) => api.refreshSession('token') },
         { name: 'getSessions', run: (api) => api.getSessions() },
         {
             name: 'getGeneratedImageBlob',
@@ -668,7 +668,7 @@ it('passes an authentication cancellation signal through the auth proxy transpor
     const controller = new AbortController()
     const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ token: 'fixture', user: { id: 'u1' } })))
     try {
-        await new ApiClient('', { baseUrl: 'https://hub.test' }).authenticate({ accessToken: 'fixture' }, { signal: controller.signal })
+        await new ApiClient('', { baseUrl: 'https://hub.test' }).refreshSession('fixture', { signal: controller.signal })
         expect(fetch.mock.calls[0]?.[1]?.signal).toBe(controller.signal)
     } finally { fetch.mockRestore() }
 })

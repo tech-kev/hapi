@@ -16,22 +16,24 @@ import kotlinx.serialization.json.JsonElement
  */
 
 /**
- * `POST /api/auth` (`AuthRequestSchema`). Natives send exactly one of
- * [accessToken] (pairing secret) or [passkeySession] (refresh credential from
- * `POST /api/passkey/login/verify`); never `initData`. Null fields are
- * omitted on the wire ([HapiJson] skips defaults).
+ * `POST /api/auth/login` (`LoginRequestSchema`): the hub's single admin
+ * account. The password is sent once and never stored by the app.
  */
 @Serializable
-data class AuthRequest(
-    val accessToken: String? = null,
-    val passkeySession: String? = null,
-) {
-    init {
-        require((accessToken == null) != (passkeySession == null)) {
-            "AuthRequest needs exactly one of accessToken / passkeySession"
-        }
-    }
-}
+data class LoginRequest(
+    val username: String,
+    val password: String,
+    val client: String? = null,
+)
+
+/**
+ * `POST /api/auth/refresh` and `POST /api/auth/logout`
+ * (`RefreshRequestSchema`): the stored refresh token.
+ */
+@Serializable
+data class RefreshRequest(
+    val refreshToken: String,
+)
 
 /**
  * `POST /api/sessions/:id/messages` (`SendMessageRequestSchema`).

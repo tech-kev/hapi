@@ -86,7 +86,7 @@ export const SESSION_JOB_SET_STALE_WARNING =
 
 const AUTH_RECOVERY_HINT =
     'On a remote runner, set HAPI_API_URL to the runner hub, and set CLI_API_TOKEN ' +
-    'or run `hapi auth login`. Prefer `hapi job` over raw JWT+curl.'
+    'or run `hapi auth login`.'
 
 function resolveApiUrl(apiUrl?: string): string {
     const raw = (apiUrl ?? configuration.apiUrl).trim().replace(/\/+$/, '')
@@ -112,39 +112,16 @@ function resolveAccessToken(accessToken?: string): string {
     return token
 }
 
+/**
+ * The hub's `/cli` job routes take CLI_API_TOKEN directly (the web API no
+ * longer accepts it), so the "JWT" of a resolved client is the CLI token.
+ */
 async function exchangeJwt(
-    apiUrl: string,
+    _apiUrl: string,
     accessToken: string,
-    http: AxiosInstance
+    _http: AxiosInstance
 ): Promise<string> {
-    try {
-        const response = await http.post(
-            `${apiUrl}/api/auth`,
-            { accessToken },
-            {
-                headers: buildHubRequestHeaders({ 'Content-Type': 'application/json' }),
-                timeout: 10_000,
-                validateStatus: () => true
-            }
-        )
-        const token = typeof response.data?.token === 'string' ? response.data.token : ''
-        if (response.status < 200 || response.status >= 300 || !token) {
-            const detail = typeof response.data?.error === 'string'
-                ? response.data.error
-                : `HTTP ${response.status}`
-            throw new SessionJobError(
-                'auth_failed',
-                `failed to exchange access token for JWT (${detail}). Hub URL: ${apiUrl}. ${AUTH_RECOVERY_HINT}`
-            )
-        }
-        return token
-    } catch (error) {
-        if (error instanceof SessionJobError) throw error
-        throw new SessionJobError(
-            'auth_failed',
-            `failed to exchange access token for JWT (${error instanceof Error ? error.message : String(error)}). Hub URL: ${apiUrl}. ${AUTH_RECOVERY_HINT}`
-        )
-    }
+    return accessToken
 }
 
 function authHeaders(jwt: string): Record<string, string> {
@@ -209,7 +186,7 @@ async function resolveSessionId(
     http: AxiosInstance,
     sessionIdPrefix: string
 ): Promise<string> {
-    const response = await http.get(`${apiUrl}/api/sessions`, {
+    const response = await http.get(`${apiUrl}/cli/sessions`, {
         headers: authHeaders(jwt),
         params: { limit: 500, order: 'updatedAt' },
         timeout: 15_000,
@@ -337,7 +314,7 @@ export async function listSessionJobs(
 ): Promise<{ sessionId: string; jobs: ListedSessionJob[]; primary: AttachedJob | null }> {
     return withAuthedRequest(
         options,
-        ({ apiUrl, jwt, sessionId, http }) => http.get(`${apiUrl}/api/sessions/${sessionId}/jobs`, {
+        ({ apiUrl, jwt, sessionId, http }) => http.get(`${apiUrl}/cli/sessions/${sessionId}/jobs`, {
             headers: authHeaders(jwt),
             timeout: 15_000,
             validateStatus: () => true
@@ -362,7 +339,7 @@ export async function setSessionJob(
     return withAuthedRequest(
         options,
         ({ apiUrl, jwt, sessionId, http }) => http.put(
-            `${apiUrl}/api/sessions/${sessionId}/jobs/${encodeURIComponent(options.jobKey)}`,
+            `${apiUrl}/cli/sessions/${sessionId}/jobs/${encodeURIComponent(options.jobKey)}`,
             options.body,
             {
                 headers: authHeaders(jwt),
@@ -397,7 +374,7 @@ export async function updateSessionJob(
     return withAuthedRequest(
         options,
         ({ apiUrl, jwt, sessionId, http }) => http.patch(
-            `${apiUrl}/api/sessions/${sessionId}/jobs/${encodeURIComponent(options.jobKey)}`,
+            `${apiUrl}/cli/sessions/${sessionId}/jobs/${encodeURIComponent(options.jobKey)}`,
             options.body,
             {
                 headers: authHeaders(jwt),
@@ -436,7 +413,7 @@ export async function clearSessionJob(
                 ? `?expectedRunId=${encodeURIComponent(options.expectedRunId)}`
                 : ''
             return http.delete(
-                `${apiUrl}/api/sessions/${sessionId}/jobs/${encodeURIComponent(options.jobKey)}${qs}`,
+                `${apiUrl}/cli/sessions/${sessionId}/jobs/${encodeURIComponent(options.jobKey)}${qs}`,
                 {
                     headers: authHeaders(jwt),
                     timeout: 15_000,

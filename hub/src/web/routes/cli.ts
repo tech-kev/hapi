@@ -21,6 +21,10 @@ import { acceptsGzip } from '../sseCompression'
 import type { Machine, Session, SyncEngine } from '../../sync/syncEngine'
 import { SessionIdentityConflictError, SessionNotAdoptableError } from '../../store/sessions'
 import { FLAVOR_REMOVED_CODE, removedFlavorMessage } from '../../sync/flavorGate'
+import type { Store } from '../../store'
+import type { WebAppEnv } from '../middleware/auth'
+import { registerSessionJobRoutes } from './sessions'
+import { createActivityRoutes } from './activity'
 
 const bearerSchema = z.string().regex(/^Bearer\s+(.+)$/i)
 
@@ -67,7 +71,7 @@ function resolveMachineForNamespace(
     return { ok: false, status: 404, error: 'Machine not found' }
 }
 
-export function createCliRoutes(getSyncEngine: () => SyncEngine | null): Hono<CliEnv> {
+export function createCliRoutes(getSyncEngine: () => SyncEngine | null, store?: Store): Hono<CliEnv> {
     const app = new Hono<CliEnv>()
 
     app.use('*', async (c, next) => {
@@ -194,6 +198,27 @@ export function createCliRoutes(getSyncEngine: () => SyncEngine | null): Hono<Cl
             throw error
         }
     })
+
+    // CLI-token access for `hapi job` / MCP `session_job` and `hapi usage`.
+    // CLI_API_TOKEN is not accepted on /api; these are the CLI's own copies.
+    app.get('/sessions', (c) => {
+        const engine = getSyncEngine()
+        if (!engine) {
+            return c.json({ error: 'Not ready' }, 503)
+        }
+        const sessions = engine.getSessionsByNamespace(c.get('namespace'))
+            .slice()
+            .sort((a, b) => b.updatedAt - a.updatedAt)
+            .slice(0, 500)
+            .map((session) => ({ id: session.id, active: session.active }))
+        return c.json({ sessions })
+    })
+    const bridge = new Hono<WebAppEnv>()
+    registerSessionJobRoutes(bridge, getSyncEngine)
+    if (store) {
+        bridge.route('/', createActivityRoutes(store))
+    }
+    app.route('/', bridge as unknown as Hono<CliEnv>)
 
     app.get('/sessions/resumable', (c) => {
         const engine = getSyncEngine()

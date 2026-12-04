@@ -14,12 +14,13 @@ const jwtPayloadSchema = z.object({
     ns: z.string()
 })
 
+/** Login flow endpoints that run before a JWT exists. */
+const PUBLIC_AUTH_PATHS = new Set(['/api/auth/status', '/api/auth/login', '/api/auth/refresh', '/api/auth/logout'])
+
 export function createAuthMiddleware(jwtSecret: Uint8Array): MiddlewareHandler<WebAppEnv> {
     return async (c, next) => {
         const path = c.req.path
-        if (
-            path === '/api/auth'
-        ) {
+        if (PUBLIC_AUTH_PATHS.has(path)) {
             await next()
             return
         }

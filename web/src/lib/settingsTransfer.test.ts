@@ -11,6 +11,7 @@ import { exportSettings, importSettings, SETTINGS_STORAGE_KEYS } from './setting
  */
 const NOT_SETTINGS_KEYS = new Set([
     // Credentials, hub, device-bound state
+    'hapi_refresh_token::',
     'hapi_access_token::',
     'hapi_passkey_session::',
     'hapi_hub_url',

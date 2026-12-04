@@ -51,6 +51,7 @@ export type {
     MachineListDirectoryResponse,
     MachinePathsExistsResponse,
     AuthResponse,
+    AuthStatusResponse,
     ClaudeModelSummary,
     ClaudeModelsResponse,
     MachinesResponse,

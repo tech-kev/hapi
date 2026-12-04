@@ -16,6 +16,7 @@ import { SessionJobsStore } from './sessionJobsStore'
 import { SessionRedirectStore } from './sessionRedirectStore'
 import { SessionStore } from './sessionStore'
 import { PASSKEY_CREDENTIALS_TABLE_SQL } from './passkeyStore'
+import { ADMIN_AUTH_TABLES_SQL, AdminAccountStore } from './adminAccountStore'
 import { TurnStore } from './turnStore'
 import { UsageStore } from './usageStore'
 import {
@@ -49,7 +50,7 @@ export { TurnStore } from './turnStore'
 export type { SessionTurn, SessionTurnEndReason, SessionTurnTrigger } from './turns'
 export { UsageStore } from './usageStore'
 
-const SCHEMA_VERSION: number = 38
+const SCHEMA_VERSION: number = 39
 const REQUIRED_TABLES = [
     'sessions',
     'machines',
@@ -69,7 +70,9 @@ const REQUIRED_TABLES = [
     'event_links',
     'session_turns',
     'session_redirects',
-    'passkey_credentials'
+    'passkey_credentials',
+    'admin_account',
+    'auth_refresh_tokens'
 ] as const
 
 export class Store {
@@ -86,6 +89,7 @@ export class Store {
     readonly sessionJobs: SessionJobsStore
     readonly sessionRedirects: SessionRedirectStore
     readonly usage: UsageStore
+    readonly adminAccount: AdminAccountStore
     readonly turns: TurnStore
 
     /**
@@ -141,6 +145,7 @@ export class Store {
         this.sessionJobs = new SessionJobsStore(this.db)
         this.sessionRedirects = new SessionRedirectStore(this.db)
         this.usage = new UsageStore(this.db)
+        this.adminAccount = new AdminAccountStore(this.db)
         this.turns = new TurnStore(this.db)
     }
 
@@ -389,7 +394,8 @@ export class Store {
             // #1404 session_jobs at v31→v32 (after upstream FTS v30→v31); run_id fence at v32→v33;
             // #1489 wake-on-terminal at v33→v34; session_redirects at v34→v35;
             // passkey_credentials at v35→v36; null run_id backfill at v36→v37;
-            // per-device push preferences_json at v37→v38
+            // per-device push preferences_json at v37→v38;
+            // fork: admin account + refresh tokens at v38→v39
             // (jobs remapped again after upstream took 28/29/30).
             21: () => this.migrateFromV21ToV22(),
             22: () => this.migrateFromV22ToV23(),
@@ -408,6 +414,7 @@ export class Store {
             35: () => this.migrateFromV35ToV36(),
             36: () => this.migrateFromV36ToV37(),
             37: () => this.migrateFromV37ToV38(),
+            38: () => this.migrateFromV38ToV39(),
         }
 
         if (currentVersion !== 0 && (currentVersion > SCHEMA_VERSION || !stepMigrations[currentVersion])) {
@@ -440,6 +447,7 @@ export class Store {
             this.migrateFromV35ToV36()
             this.migrateFromV36ToV37()
             this.migrateFromV37ToV38()
+            this.migrateFromV38ToV39()
         } else {
             for (let v = currentVersion; v < SCHEMA_VERSION; v++) {
                 const step = stepMigrations[v]
@@ -625,6 +633,8 @@ export class Store {
                 ON session_redirects(namespace, new_id);
 
             ${PASSKEY_CREDENTIALS_TABLE_SQL}
+
+            ${ADMIN_AUTH_TABLES_SQL}
 
             CREATE TABLE IF NOT EXISTS usage_events (
                 session_id TEXT NOT NULL,
@@ -1407,6 +1417,13 @@ export class Store {
         if (!cols.some((c) => c.name === 'preferences_json')) {
             this.db.exec('ALTER TABLE fcm_devices ADD COLUMN preferences_json TEXT')
         }
+    }
+
+    /**
+     * v38→v39 (fork): single admin account and web/app refresh tokens.
+     */
+    private migrateFromV38ToV39(): void {
+        this.db.exec(ADMIN_AUTH_TABLES_SQL)
     }
 
     private ensureUsageScanParserVersion(): void {

@@ -6,6 +6,7 @@ import type {
     AttachmentMetadata,
     AbortChunkedUploadResponse,
     AuthResponse,
+    AuthStatusResponse,
     InitChunkedUploadRequest,
     InitChunkedUploadResponse,
     UploadChunkResponse,
@@ -282,20 +283,18 @@ export class ApiClient {
         return await res.json() as T
     }
 
-    async authenticate(
-        auth: { accessToken: string },
-        options?: { signal?: AbortSignal }
-    ): Promise<AuthResponse> {
-        const res = await fetchThroughAuthProxy(this.buildUrl('/api/auth'), {
+    /** POST to a public `/api/auth/*` endpoint (no bearer) with the auth error mapping. */
+    private async postAuth<T>(path: string, body: unknown, options?: { signal?: AbortSignal }): Promise<T> {
+        const res = await fetchThroughAuthProxy(this.buildUrl(path), {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify(auth),
+            body: JSON.stringify(body),
             ...(options?.signal ? { signal: options.signal } : {})
         })
 
         if (!res.ok) {
-            let body: string
-            try { body = await res.text() }
+            let text: string
+            try { text = await res.text() }
             catch (error) {
                 // Headers already establish a transient server failure. A partial
                 // credential rejection must still remain retryable.
@@ -304,12 +303,47 @@ export class ApiClient {
                 }
                 throw error
             }
-            const code = parseErrorCode(body)
-            const detail = body ? `: ${body}` : ''
-            throw new ApiError(`Auth failed: HTTP ${res.status} ${res.statusText}${detail}`, res.status, code, body || undefined)
+            const code = parseErrorCode(text)
+            let message: string | null = null
+            try {
+                const parsed = JSON.parse(text) as { error?: unknown }
+                if (typeof parsed.error === 'string') message = parsed.error
+            } catch { /* not JSON */ }
+            throw new ApiError(message ?? `Auth failed: HTTP ${res.status} ${res.statusText}`, res.status, code, text || undefined)
         }
 
-        return await res.json() as AuthResponse
+        return await res.json() as T
+    }
+
+    /** Sign in with the hub's admin account; returns a JWT and a refresh token. */
+    async login(username: string, password: string, options?: { signal?: AbortSignal }): Promise<AuthResponse> {
+        return await this.postAuth<AuthResponse>('/api/auth/login', { username, password, client: 'web' }, options)
+    }
+
+    /** Trade a stored refresh token for a fresh JWT. */
+    async refreshSession(refreshToken: string, options?: { signal?: AbortSignal }): Promise<AuthResponse> {
+        return await this.postAuth<AuthResponse>('/api/auth/refresh', { refreshToken }, options)
+    }
+
+    /** Revoke this browser's refresh token on the hub. */
+    async logout(refreshToken: string): Promise<void> {
+        await this.postAuth<{ ok: boolean }>('/api/auth/logout', { refreshToken })
+    }
+
+    async getAuthStatus(): Promise<AuthStatusResponse> {
+        const res = await fetchThroughAuthProxy(this.buildUrl('/api/auth/status'))
+        if (!res.ok) {
+            throw new ApiError(`Auth status failed: HTTP ${res.status}`, res.status)
+        }
+        return await res.json() as AuthStatusResponse
+    }
+
+    /** Change the admin password; every other client is signed out. */
+    async changePassword(currentPassword: string, newPassword: string): Promise<AuthResponse> {
+        return await this.request<AuthResponse>('/api/auth/password', {
+            method: 'POST',
+            body: JSON.stringify({ currentPassword, newPassword, client: 'web' })
+        })
     }
 
     getReadStateScope(): string | null {

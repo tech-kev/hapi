@@ -12,7 +12,7 @@
     <string name="diff_collapse">Collapse</string>
 
     <!-- Pairing (B-M1d) -->
-    <string name="pairing_title">Pair with your hub</string>
+    <string name="pairing_title">Sign in to your hub</string>
     <string name="pairing_intro">HAPI is self-hosted: your coding agents run on your own machines behind a HAPI hub you operate. Pair this app with that hub to watch and steer them from your phone.</string>
     <string name="pairing_hint">Scan the “Companion app” QR code your hub prints on startup (with --relay), or enter the hub URL and access token by hand.</string>
     <string name="pairing_scan_qr">Scan QR code</string>
@@ -652,6 +652,15 @@
     <string name="pairing_error_protocol_update_app">This hub speaks protocol v%1$d but the app supports v%2$d. Update the app and try again.</string>
     <string name="pairing_error_protocol_update_hub">This hub speaks protocol v%1$d but the app supports v%2$d. Update the hub and try again.</string>
     <string name="pairing_error_auth_failed">Pairing failed (HTTP %1$d). Try again in a moment.</string>
+    <string name="login_intro">Enter your hub address and the admin account created with `hapi setup` on the hub host. The app stores only a sign-in token, never your password.</string>
+    <string name="login_username_label">Username</string>
+    <string name="login_password_label">Password</string>
+    <string name="login_sign_in_button">Sign in</string>
+    <string name="login_error_missing_credentials">Enter username and password.</string>
+    <string name="login_error_invalid_credentials">Wrong username or password.</string>
+    <string name="login_error_setup_required">This hub has no admin account yet. Run `hapi setup` on the hub host, then sign in.</string>
+    <string name="login_error_rate_limited">Too many attempts. Wait a moment and try again.</string>
+    <string name="notice_signed_out">You were signed out (password changed or sign-in expired). Please sign in again.</string>
     <string name="pairing_notice_token_revoked">This device’s pairing was revoked — the hub’s access token changed. Pair again to continue.</string>
     <string name="pairing_notice_retry_exhausted">The hub kept rejecting this device’s session. Pair again to continue.</string>
     <string name="pairing_notice_missing_credentials">The stored credentials for this hub went missing. Pair again to continue.</string>

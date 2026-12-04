@@ -19,7 +19,7 @@
     <string name="diff_collapse">折りたたむ</string>
 
     <!-- Pairing (B-M1d) -->
-    <string name="pairing_title">Hub とペアリング</string>
+    <string name="pairing_title">Hub にサインイン</string>
     <string name="pairing_intro">HAPI はセルフホスト型です。コーディングエージェントは、ご自身で運用する HAPI Hub の背後にある自分のマシン上で動作します。このアプリをその Hub とペアリングすると、スマートフォンからエージェントを確認・操作できます。</string>
     <string name="pairing_hint">Hub の起動時（--relay 指定時）に表示される「Companion app」の QR コードをスキャンするか、Hub の URL とアクセストークンを手動で入力してください。</string>
     <string name="pairing_scan_qr">QR コードをスキャン</string>
@@ -652,6 +652,15 @@
     <string name="pairing_error_protocol_update_app">この Hub はプロトコル v%1$d を使用していますが、アプリが対応しているのは v%2$d です。アプリを更新して、もう一度お試しください。</string>
     <string name="pairing_error_protocol_update_hub">この Hub はプロトコル v%1$d を使用していますが、アプリが対応しているのは v%2$d です。Hub を更新して、もう一度お試しください。</string>
     <string name="pairing_error_auth_failed">ペアリングに失敗しました（HTTP %1$d）。しばらくしてからもう一度お試しください。</string>
+    <string name="login_intro">Hub のアドレスと、Hub のホストで `hapi setup` により作成した管理者アカウントを入力してください。アプリが保存するのはサインイン用トークンだけで、パスワードは保存しません。</string>
+    <string name="login_username_label">ユーザー名</string>
+    <string name="login_password_label">パスワード</string>
+    <string name="login_sign_in_button">サインイン</string>
+    <string name="login_error_missing_credentials">ユーザー名とパスワードを入力してください。</string>
+    <string name="login_error_invalid_credentials">ユーザー名またはパスワードが正しくありません。</string>
+    <string name="login_error_setup_required">この Hub には管理者アカウントがまだありません。Hub のホストで `hapi setup` を実行してからサインインしてください。</string>
+    <string name="login_error_rate_limited">試行回数が多すぎます。しばらく待ってからもう一度お試しください。</string>
+    <string name="notice_signed_out">サインアウトされました（パスワード変更またはサインインの期限切れ）。もう一度サインインしてください。</string>
     <string name="pairing_notice_token_revoked">このデバイスのペアリングは取り消されました。Hub のアクセストークンが変更されています。続行するには、もう一度ペアリングしてください。</string>
     <string name="pairing_notice_retry_exhausted">Hub がこのデバイスのセッションを拒否し続けました。続行するには、もう一度ペアリングしてください。</string>
     <string name="pairing_notice_missing_credentials">この Hub の保存済み認証情報が失われました。続行するには、もう一度ペアリングしてください。</string>

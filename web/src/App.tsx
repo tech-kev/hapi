@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { initializeChatSurfaceColors } from '@/hooks/useChatSurfaceColors'
 import { initializeTheme } from '@/hooks/useTheme'
 import { initializeThemeColors } from '@/hooks/useThemeColors'
+import { ApiClient } from '@/api/client'
 import { useAuth } from '@/hooks/useAuth'
 import { useOnlineStatus } from '@/hooks/useOnlineStatus'
 import { authConnectionMessage } from '@/lib/authConnection'
@@ -70,7 +71,7 @@ export function App() {
 function AppInner() {
     const { t } = useTranslation()
     const { serverUrl, baseUrl, setServerUrl, clearServerUrl } = useServerUrl()
-    const { authSource, isLoading: isAuthSourceLoading, setAccessToken, clearAuth } = useAuthSource(baseUrl)
+    const { authSource, isLoading: isAuthSourceLoading, setRefreshToken, clearAuth } = useAuthSource(baseUrl)
     const { token, api, isLoading: isAuthLoading, error: authError, connectionError, retryConnection, cancelRecovery, handleSseClosed } = useAuth(authSource, baseUrl)
     const isOnline = useOnlineStatus()
     const connectionMessage = connectionError ? authConnectionMessage(connectionError, isOnline) : null
@@ -232,6 +233,17 @@ function AppInner() {
     }, [router])
     // Clean up direct access links after success or an explicit abandoned recovery.
     useEffect(() => { if (token && api) clearSignInUrl() }, [token, api, clearSignInUrl])
+    const signOut = useCallback(async () => {
+        const refreshToken = authSource?.token
+        if (refreshToken) {
+            try {
+                await new ApiClient('', { baseUrl }).logout(refreshToken)
+            } catch {
+                // Sign out locally even when the hub cannot be reached.
+            }
+        }
+        clearAuth()
+    }, [authSource, baseUrl, clearAuth])
     const abandonRecovery = useCallback(() => {
         cancelRecovery()
         clearAuth()
@@ -473,7 +485,7 @@ function AppInner() {
     if (!authSource) {
         return withPwaBanner(
             <LoginPrompt
-                onLogin={setAccessToken}
+                onLogin={setRefreshToken}
                 baseUrl={baseUrl}
                 serverUrl={serverUrl}
                 setServerUrl={setServerUrl}
@@ -512,7 +524,7 @@ function AppInner() {
     if (authError || !token || !api) {
         return withPwaBanner(
             <LoginPrompt
-                onLogin={setAccessToken}
+                onLogin={setRefreshToken}
                 baseUrl={baseUrl}
                 serverUrl={serverUrl}
                 setServerUrl={setServerUrl}
@@ -524,7 +536,7 @@ function AppInner() {
     }
 
     return (
-        <AppContextProvider value={{ api, token, baseUrl, titleSuggestionAvailable }}>
+        <AppContextProvider value={{ api, token, baseUrl, titleSuggestionAvailable, signOut, replaceRefreshToken: setRefreshToken }}>
             <>
                 <SyncingBanner isSyncing={revealSyncing} />
                 <ReconnectingBanner

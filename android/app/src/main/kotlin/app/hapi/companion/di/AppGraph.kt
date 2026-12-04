@@ -30,11 +30,9 @@ import app.hapi.data.push.ApiPushDeviceGateway
 import app.hapi.data.push.DeviceRegistrar
 import app.hapi.data.push.PushActionRunner
 import app.hapi.data.push.PushHubAccess
-import app.hapi.protocol.pairing.BindLink
 import app.hapi.protocol.wire.AuthResponse
 import app.hapi.protocol.wire.HapiJson
 import app.hapi.protocol.wire.HubHealthResponse
-import app.hapi.protocol.wire.PasskeyLoginResponse
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -54,7 +52,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
 import okhttp3.OkHttpClient
 
 /** One terminal auth failure, re-emitted off OkHttp threads as a flow. */
@@ -156,13 +153,6 @@ class AppGraph(context: Context) {
     }
 
     /**
-     * The most recent unconsumed `hapicompanion://bind` deep link.
-     * MainActivity posts (cold start + onNewIntent); the pairing screen
-     * consumes and clears.
-     */
-    val pendingBindLink = MutableStateFlow<BindLink?>(null)
-
-    /**
      * Session id from a tapped push notification, waiting for navigation
      * (the internal intent route — no public URI). MainActivity posts;
      * `HapiNavigation` consumes, clears, and opens the chat.
@@ -181,9 +171,9 @@ class AppGraph(context: Context) {
     val pairingNotice = MutableStateFlow<String?>(null)
 
     /**
-     * Bare client for the pre-pairing endpoints (`GET /health`,
-     * `POST /api/auth`, passkey sign-in) — no interceptors: there are no
-     * credentials yet.
+     * Bare client for the sign-in endpoints (`GET /health`,
+     * `POST /api/auth/login`, `POST /api/auth/logout`) — no interceptors:
+     * there are no (or no longer) credentials.
      */
     private val pairingHttpClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
@@ -195,10 +185,8 @@ class AppGraph(context: Context) {
         val api = HapiApi(hubUrl = hubUrl, client = pairingHttpClient)
         object : PairingClient {
             override suspend fun health(): HubHealthResponse = api.health()
-            override suspend fun authenticate(accessToken: String): AuthResponse =
-                api.authenticate(accessToken)
-            override suspend fun passkeyLoginVerify(response: JsonObject): PasskeyLoginResponse =
-                api.passkeyLoginVerify(response)
+            override suspend fun login(username: String, password: String): AuthResponse =
+                api.login(username, password)
         }
     }
 
@@ -282,8 +270,29 @@ class AppGraph(context: Context) {
      */
     suspend fun signOut(hubUrl: String) {
         withTimeoutOrNull(UNREGISTER_TIMEOUT_MS) { deviceRegistrar.unregisterHub(hubUrl) }
+        val credentials = withContext(Dispatchers.IO) { credentialStore.get(hubUrl) }
+        lastSignedOut = credentials?.hubUrl?.let { it to credentials.username }
+        // Revoke the refresh token on the hub (best effort; offline sign-out still clears it locally).
+        credentials?.refreshToken?.let { refreshToken ->
+            withTimeoutOrNull(UNREGISTER_TIMEOUT_MS) {
+                runCatching { HapiApi(hubUrl = hubUrl, client = pairingHttpClient).logout(refreshToken) }
+            }
+        }
         withContext(Dispatchers.IO) { credentialStore.delete(hubUrl) }
         hubRegistry.removeHub(hubUrl)
+    }
+
+    /** Hub and username of the last sign-out, to prefill the login form. */
+    @Volatile
+    private var lastSignedOut: Pair<String, String?>? = null
+
+    /** Login form prefill: the active hub (re-auth) or the one just signed out of. */
+    fun lastHubUrl(): String = hubRegistry.state.value.activeHubUrl ?: lastSignedOut?.first ?: DEFAULT_HUB_URL
+
+    fun lastUsername(): String {
+        val active = hubRegistry.state.value.activeHubUrl
+        val stored = active?.let { credentialStore.get(it)?.username }
+        return stored ?: lastSignedOut?.second.orEmpty()
     }
 
     /** Sequential by construction: only the [start] collector calls this. */
@@ -326,5 +335,8 @@ class AppGraph(context: Context) {
          * (FCM reports the token dead after uninstall / token rotation).
          */
         const val UNREGISTER_TIMEOUT_MS = 5_000L
+
+        /** Prefill for the hub field before any sign-in (set per build flavor in stage 6). */
+        const val DEFAULT_HUB_URL = ""
     }
 }

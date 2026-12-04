@@ -138,6 +138,8 @@ export type ClearOpencodeSessionCallbackRequest = z.infer<typeof ClearOpencodeSe
 
 export type AuthResponse = {
     token: string
+    /** Present on login and password change; refresh keeps the existing one. */
+    refreshToken?: string
     user: {
         id: number
         username?: string
@@ -1075,9 +1077,30 @@ export const UsageQuotasResponseSchema = z.object({
 })
 export type UsageQuotasResponse = z.infer<typeof UsageQuotasResponseSchema>
 
-export const AuthRequestSchema = z.object({ accessToken: z.string() })
+/** `POST /api/auth/login` — the single admin account (fork, stage 5). */
+export const LoginRequestSchema = z.object({
+    username: z.string().min(1).max(64),
+    password: z.string().min(1).max(1024),
+    /** Free-form client label stored with the refresh token (e.g. "web", "android"). */
+    client: z.string().max(120).optional()
+})
+export type LoginRequest = z.infer<typeof LoginRequestSchema>
 
-export type AuthRequest = z.infer<typeof AuthRequestSchema>
+/** `POST /api/auth/refresh` and `POST /api/auth/logout`. */
+export const RefreshRequestSchema = z.object({
+    refreshToken: z.string().min(1).max(200)
+})
+export type RefreshRequest = z.infer<typeof RefreshRequestSchema>
+
+/** `POST /api/auth/password` (authenticated). */
+export const ChangePasswordRequestSchema = z.object({
+    currentPassword: z.string().min(1).max(1024),
+    newPassword: z.string().min(1).max(1024),
+    client: z.string().max(120).optional()
+})
+export type ChangePasswordRequest = z.infer<typeof ChangePasswordRequestSchema>
+
+export type AuthStatusResponse = { setupRequired: boolean }
 
 export type CommandResponse = {
     success: boolean

@@ -10,6 +10,10 @@
         "./startHub": {
             "types": "./src/startHub.d.ts",
             "default": "./src/startHub.ts"
+        },
+        "./adminSetup": {
+            "types": "./src/adminSetup.d.ts",
+            "default": "./src/adminSetup.ts"
         }
     },
     "scripts": {

@@ -1816,6 +1816,116 @@ export function createSessionsRoutes(
         return c.json({ ok: true })
     })
 
+    registerSessionJobRoutes(app, getSyncEngine)
+
+    app.get('/sessions/:id/slash-commands', async (c) => {
+        const engine = requireSyncEngine(c, getSyncEngine)
+        if (engine instanceof Response) {
+            return engine
+        }
+
+        // Session must exist but doesn't need to be active
+        const sessionResult = requireSessionFromParam(c, engine)
+        if (sessionResult instanceof Response) {
+            return sessionResult
+        }
+
+        // Get agent type from session metadata, default to 'claude'
+        const agent = sessionResult.session.metadata?.flavor ?? 'claude'
+
+        const metadataCommands = commandsFromMetadataSlashCommands(
+            sessionResult.session.metadata?.slashCommands
+        )
+
+        try {
+            const result = await engine.listSlashCommands(sessionResult.sessionId, agent)
+            if (result.success && result.commands) {
+                return c.json({
+                    ...result,
+                    commands: mergeSlashCommands(result.commands, metadataCommands)
+                })
+            }
+
+            if (metadataCommands.length > 0) {
+                return c.json({ success: true, commands: metadataCommands })
+            }
+
+            return c.json(result)
+        } catch (error) {
+            if (metadataCommands.length > 0) {
+                return c.json({ success: true, commands: metadataCommands })
+            }
+
+            return c.json({
+                success: false,
+                error: error instanceof Error ? error.message : 'Failed to list slash commands'
+            })
+        }
+    })
+
+    app.get('/sessions/:id/skills', async (c) => {
+        const engine = requireSyncEngine(c, getSyncEngine)
+        if (engine instanceof Response) {
+            return engine
+        }
+
+        // Session must exist but doesn't need to be active
+        const sessionResult = requireSessionFromParam(c, engine)
+        if (sessionResult instanceof Response) {
+            return sessionResult
+        }
+
+        try {
+            const result = await engine.listSkills(
+                sessionResult.sessionId,
+                sessionResult.session.metadata?.flavor ?? 'claude'
+            )
+            return c.json(result)
+        } catch (error) {
+            return c.json({
+                success: false,
+                error: error instanceof Error ? error.message : 'Failed to list skills'
+            })
+        }
+    })
+
+    // Helper: guard + flavor check + error handling for Pi session endpoints
+    async function withPiSession(
+        c: Context<WebAppEnv>,
+        handler: (ctx: { sessionId: string; engine: SyncEngine }) => Promise<Response>
+    ): Promise<Response> {
+        const engine = requireSyncEngine(c, getSyncEngine)
+        if (engine instanceof Response) return engine
+
+        const sessionResult = requireSessionFromParam(c, engine, { requireActive: true })
+        if (sessionResult instanceof Response) return sessionResult
+
+        const flavor = sessionResult.session.metadata?.flavor ?? 'claude'
+        if (flavor !== 'pi') {
+            return c.json({ success: false, error: 'Not a Pi session' }, 400)
+        }
+
+        try {
+            return await handler({ sessionId: sessionResult.sessionId, engine })
+        } catch (error) {
+            return c.json({
+                success: false,
+                error: error instanceof Error ? error.message : 'Internal error'
+            }, 500)
+        }
+    }
+
+    return app
+}
+
+/**
+ * Session-attached job routes. Mounted for the web API (JWT) and for the
+ * CLI (`/cli`, CLI_API_TOKEN) so `hapi job` works without a web login.
+ */
+export function registerSessionJobRoutes(
+    app: Hono<WebAppEnv>,
+    getSyncEngine: () => SyncEngine | null
+): void {
     // tiann/hapi#1404 — session-attached long-running jobs (works while agent idle).
     const JOB_KEY_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/
 
@@ -2034,103 +2144,4 @@ export function createSessionsRoutes(
         }
         return c.json({ ok: true })
     })
-
-    app.get('/sessions/:id/slash-commands', async (c) => {
-        const engine = requireSyncEngine(c, getSyncEngine)
-        if (engine instanceof Response) {
-            return engine
-        }
-
-        // Session must exist but doesn't need to be active
-        const sessionResult = requireSessionFromParam(c, engine)
-        if (sessionResult instanceof Response) {
-            return sessionResult
-        }
-
-        // Get agent type from session metadata, default to 'claude'
-        const agent = sessionResult.session.metadata?.flavor ?? 'claude'
-
-        const metadataCommands = commandsFromMetadataSlashCommands(
-            sessionResult.session.metadata?.slashCommands
-        )
-
-        try {
-            const result = await engine.listSlashCommands(sessionResult.sessionId, agent)
-            if (result.success && result.commands) {
-                return c.json({
-                    ...result,
-                    commands: mergeSlashCommands(result.commands, metadataCommands)
-                })
-            }
-
-            if (metadataCommands.length > 0) {
-                return c.json({ success: true, commands: metadataCommands })
-            }
-
-            return c.json(result)
-        } catch (error) {
-            if (metadataCommands.length > 0) {
-                return c.json({ success: true, commands: metadataCommands })
-            }
-
-            return c.json({
-                success: false,
-                error: error instanceof Error ? error.message : 'Failed to list slash commands'
-            })
-        }
-    })
-
-    app.get('/sessions/:id/skills', async (c) => {
-        const engine = requireSyncEngine(c, getSyncEngine)
-        if (engine instanceof Response) {
-            return engine
-        }
-
-        // Session must exist but doesn't need to be active
-        const sessionResult = requireSessionFromParam(c, engine)
-        if (sessionResult instanceof Response) {
-            return sessionResult
-        }
-
-        try {
-            const result = await engine.listSkills(
-                sessionResult.sessionId,
-                sessionResult.session.metadata?.flavor ?? 'claude'
-            )
-            return c.json(result)
-        } catch (error) {
-            return c.json({
-                success: false,
-                error: error instanceof Error ? error.message : 'Failed to list skills'
-            })
-        }
-    })
-
-    // Helper: guard + flavor check + error handling for Pi session endpoints
-    async function withPiSession(
-        c: Context<WebAppEnv>,
-        handler: (ctx: { sessionId: string; engine: SyncEngine }) => Promise<Response>
-    ): Promise<Response> {
-        const engine = requireSyncEngine(c, getSyncEngine)
-        if (engine instanceof Response) return engine
-
-        const sessionResult = requireSessionFromParam(c, engine, { requireActive: true })
-        if (sessionResult instanceof Response) return sessionResult
-
-        const flavor = sessionResult.session.metadata?.flavor ?? 'claude'
-        if (flavor !== 'pi') {
-            return c.json({ success: false, error: 'Not a Pi session' }, 400)
-        }
-
-        try {
-            return await handler({ sessionId: sessionResult.sessionId, engine })
-        } catch (error) {
-            return c.json({
-                success: false,
-                error: error instanceof Error ? error.message : 'Internal error'
-            }, 500)
-        }
-    }
-
-    return app
 }

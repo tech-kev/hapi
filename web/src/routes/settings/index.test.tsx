@@ -269,8 +269,8 @@ vi.mock('@/hooks/queries/useFeatures', () => ({
     }),
 }))
 
-vi.mock('@/components/settings/CompanionPairing', () => ({
-    CompanionPairing: () => <div>Companion pairing</div>,
+vi.mock('@/components/settings/AccountSettings', () => ({
+    AccountSettings: () => <div>Account settings</div>,
 }))
 
 function renderPage(page: React.ReactElement) {
@@ -386,8 +386,8 @@ describe('responsive settings pages', () => {
 
     it('changes the application language inline', async () => {
         renderPage(<SettingsGeneralPage />)
-        expect(screen.getByText('Companion')).toBeInTheDocument()
-        expect(screen.getByText('Companion pairing')).toBeInTheDocument()
+        expect(screen.getByText('Account')).toBeInTheDocument()
+        expect(screen.getByText('Account settings')).toBeInTheDocument()
         expect(screen.queryByText('Passkeys')).not.toBeInTheDocument()
         expect(await screen.findByRole('checkbox', { name: 'Emit status summaries' })).toBeInTheDocument()
         expect(screen.getByRole('checkbox', { name: 'Show status summaries in chat' })).toBeInTheDocument()
@@ -518,7 +518,7 @@ describe('responsive settings pages', () => {
 
     it('renders About metadata on its own route page', () => {
         renderPage(<SettingsAboutPage />)
-        expect(screen.queryByText('Companion')).not.toBeInTheDocument()
+        expect(screen.queryByText('Account settings')).not.toBeInTheDocument()
         expect(screen.getByText('App Version')).toBeInTheDocument()
         expect(screen.getByText(String(__APP_VERSION__))).toBeInTheDocument()
         expect(screen.getByText('Protocol Version')).toBeInTheDocument()

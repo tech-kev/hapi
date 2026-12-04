@@ -1,38 +1,180 @@
-import { Hono } from 'hono'
-import { AuthRequestSchema } from '@hapi/protocol'
-import { getConfiguration } from '../../configuration'
-import { constantTimeEquals } from '../../utils/crypto'
-import { parseAccessToken } from '../../utils/accessToken'
-import { getOrCreateOwnerId } from '../../config/ownerId'
+import { Hono, type Context } from 'hono'
+import {
+    ChangePasswordRequestSchema,
+    LoginRequestSchema,
+    RefreshRequestSchema
+} from '@hapi/protocol'
+import type { Store } from '../../store'
 import type { WebAppEnv } from '../middleware/auth'
 import { signWebJwt } from '../authTokens'
+import {
+    ADMIN_USER_ID,
+    DEFAULT_NAMESPACE,
+    LoginRateLimiter,
+    SETUP_REQUIRED_CODE,
+    SETUP_REQUIRED_MESSAGE,
+    checkCredentials,
+    hashPassword,
+    hashRefreshToken,
+    issueRefreshToken,
+    redeemRefreshToken,
+    validatePassword
+} from '../../auth/adminAuth'
 
-export function createAuthRoutes(jwtSecret: Uint8Array): Hono<WebAppEnv> {
+/** Generic on purpose: never reveal whether the username or the password was wrong. */
+const INVALID_CREDENTIALS = 'Invalid username or password'
+const GLOBAL_LIMITER_KEY = '*'
+
+export type AuthRouteOptions = {
+    jwtSecret: Uint8Array
+    store: Store
+    limiter?: LoginRateLimiter
+    globalLimiter?: LoginRateLimiter
+    /** Trust X-Forwarded-For for the client address (behind a reverse proxy). */
+    trustProxy?: boolean
+}
+
+type AuthBindings = { requestIP?: string }
+
+export function clientAddress(c: Context, trustProxy: boolean): string {
+    if (trustProxy) {
+        const forwarded = c.req.header('x-forwarded-for')?.split(',')[0]?.trim()
+        if (forwarded) return forwarded
+    }
+    const env = c.env as AuthBindings | undefined
+    return env?.requestIP || 'unknown'
+}
+
+function authUser() {
+    return { id: ADMIN_USER_ID, firstName: 'Admin' }
+}
+
+/**
+ * Public auth endpoints: status, login, refresh, logout. Web and app clients
+ * hold a refresh token and trade it for a short-lived JWT; the password is
+ * never stored client-side. CLI_API_TOKEN is not accepted here.
+ */
+export function createAuthRoutes(options: AuthRouteOptions): Hono<WebAppEnv> {
     const app = new Hono<WebAppEnv>()
+    const limiter = options.limiter ?? new LoginRateLimiter()
+    const globalLimiter = options.globalLimiter ?? new LoginRateLimiter({
+        windowMs: 15 * 60 * 1000,
+        maxAttempts: 300,
+        freeFailures: 20,
+        baseLockMs: 1000,
+        maxLockMs: 5 * 60 * 1000
+    })
+    const accounts = options.store.adminAccount
 
-    app.post('/auth', async (c) => {
-        const json = await c.req.json().catch(() => null)
-        const parsed = AuthRequestSchema.safeParse(json)
+    app.get('/auth/status', (c) => c.json({ setupRequired: !accounts.hasAccount() }))
+
+    app.post('/auth/login', async (c) => {
+        const address = clientAddress(c, options.trustProxy ?? false)
+        for (const [key, current] of [[address, limiter], [GLOBAL_LIMITER_KEY, globalLimiter]] as const) {
+            const decision = current.check(key)
+            if (!decision.allowed) {
+                const retryAfter = Math.max(1, Math.ceil(decision.retryAfterMs / 1000))
+                c.header('Retry-After', String(retryAfter))
+                return c.json({ error: 'Too many login attempts. Try again later.', code: 'rate_limited', retryAfter }, 429)
+            }
+        }
+
+        const parsed = LoginRequestSchema.safeParse(await c.req.json().catch(() => null))
         if (!parsed.success) {
             return c.json({ error: 'Invalid body' }, 400)
         }
-
-        // Access Token authentication (CLI_API_TOKEN)
-        const configuration = getConfiguration()
-        const parsedToken = parseAccessToken(parsed.data.accessToken)
-        if (!parsedToken || !constantTimeEquals(parsedToken.baseToken, configuration.cliApiToken)) {
-            return c.json({ error: 'Invalid access token' }, 401)
+        if (!accounts.hasAccount()) {
+            return c.json({ error: SETUP_REQUIRED_MESSAGE, code: SETUP_REQUIRED_CODE }, 503)
         }
-        const userId = await getOrCreateOwnerId()
-        const token = await signWebJwt(jwtSecret, userId, parsedToken.namespace)
 
-        return c.json({
-            token,
-            user: {
-                id: userId,
-                firstName: 'Web User'
-            }
-        })
+        limiter.recordAttempt(address)
+        globalLimiter.recordAttempt(GLOBAL_LIMITER_KEY)
+        const result = await checkCredentials(accounts, parsed.data.username, parsed.data.password)
+        if (result === SETUP_REQUIRED_CODE) {
+            return c.json({ error: SETUP_REQUIRED_MESSAGE, code: SETUP_REQUIRED_CODE }, 503)
+        }
+        if (result !== 'ok') {
+            limiter.recordFailure(address)
+            globalLimiter.recordFailure(GLOBAL_LIMITER_KEY)
+            return c.json({ error: INVALID_CREDENTIALS }, 401)
+        }
+        limiter.recordSuccess(address)
+        globalLimiter.recordSuccess(GLOBAL_LIMITER_KEY)
+
+        const refreshToken = issueRefreshToken(accounts, parsed.data.client ?? null)
+        const token = await signWebJwt(options.jwtSecret, ADMIN_USER_ID, DEFAULT_NAMESPACE)
+        return c.json({ token, refreshToken, user: authUser() })
+    })
+
+    app.post('/auth/refresh', async (c) => {
+        const parsed = RefreshRequestSchema.safeParse(await c.req.json().catch(() => null))
+        if (!parsed.success) {
+            return c.json({ error: 'Invalid body' }, 400)
+        }
+        if (!accounts.hasAccount()) {
+            return c.json({ error: SETUP_REQUIRED_MESSAGE, code: SETUP_REQUIRED_CODE }, 503)
+        }
+        if (!redeemRefreshToken(accounts, parsed.data.refreshToken)) {
+            return c.json({ error: 'Session expired. Please sign in again.', code: 'invalid_refresh_token' }, 401)
+        }
+        const token = await signWebJwt(options.jwtSecret, ADMIN_USER_ID, DEFAULT_NAMESPACE)
+        return c.json({ token, user: authUser() })
+    })
+
+    app.post('/auth/logout', async (c) => {
+        const parsed = RefreshRequestSchema.safeParse(await c.req.json().catch(() => null))
+        if (!parsed.success) {
+            return c.json({ error: 'Invalid body' }, 400)
+        }
+        accounts.revokeRefreshToken(hashRefreshToken(parsed.data.refreshToken))
+        return c.json({ ok: true })
+    })
+
+    return app
+}
+
+/**
+ * Authenticated account endpoints (mounted behind the JWT middleware).
+ * Changing the password requires the current one and revokes every refresh
+ * token; the caller receives a fresh one so it stays signed in.
+ */
+export function createAccountRoutes(options: AuthRouteOptions): Hono<WebAppEnv> {
+    const app = new Hono<WebAppEnv>()
+    const limiter = options.limiter ?? new LoginRateLimiter()
+    const accounts = options.store.adminAccount
+
+    app.post('/auth/password', async (c) => {
+        const address = clientAddress(c, options.trustProxy ?? false)
+        const decision = limiter.check(address)
+        if (!decision.allowed) {
+            const retryAfter = Math.max(1, Math.ceil(decision.retryAfterMs / 1000))
+            c.header('Retry-After', String(retryAfter))
+            return c.json({ error: 'Too many attempts. Try again later.', code: 'rate_limited', retryAfter }, 429)
+        }
+        const parsed = ChangePasswordRequestSchema.safeParse(await c.req.json().catch(() => null))
+        if (!parsed.success) {
+            return c.json({ error: 'Invalid body' }, 400)
+        }
+        const account = accounts.getAccount()
+        if (!account) {
+            return c.json({ error: SETUP_REQUIRED_MESSAGE, code: SETUP_REQUIRED_CODE }, 503)
+        }
+        const passwordError = validatePassword(parsed.data.newPassword)
+        if (passwordError) {
+            return c.json({ error: passwordError, code: 'weak_password' }, 400)
+        }
+        limiter.recordAttempt(address)
+        const check = await checkCredentials(accounts, account.username, parsed.data.currentPassword)
+        if (check !== 'ok') {
+            limiter.recordFailure(address)
+            return c.json({ error: 'Current password is incorrect', code: 'invalid_current_password' }, 403)
+        }
+        limiter.recordSuccess(address)
+
+        accounts.setAccount(account.username, await hashPassword(parsed.data.newPassword))
+        const refreshToken = issueRefreshToken(accounts, parsed.data.client ?? null)
+        const token = await signWebJwt(options.jwtSecret, ADMIN_USER_ID, DEFAULT_NAMESPACE)
+        return c.json({ token, refreshToken, user: authUser() })
     })
 
     return app

@@ -13,7 +13,7 @@
  *   # explicit other session:
  *   bun scripts/tooling/hapi-display-image.mjs <session-id-prefix> <media-path> [title]
  *
- * Self-resolution (tiann/hapi#1119): $HAPI_SESSION_ID → GET /api/sessions/:id directly.
+ * Self-resolution (tiann/hapi#1119): $HAPI_SESSION_ID → GET /cli/sessions/:id directly.
  * Picks the strict image/video tool when recognized, else display_media.
  * Prefer the MCP tools when available; this script is the shell fallback.
  */
@@ -127,20 +127,11 @@ if (!token) {
     console.error('missing CLI_API_TOKEN env and no cliApiToken in settings')
     process.exit(2)
 }
-const authRes = await fetch(`${HAPI_HOST}/api/auth`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ accessToken: token }),
-})
-if (!authRes.ok) {
-    console.error('auth failed', authRes.status)
-    process.exit(3)
-}
-const { token: jwt } = await authRes.json()
-const authHeaders = { Authorization: `Bearer ${jwt}` }
+// The hub's /cli routes take CLI_API_TOKEN directly (/api only accepts web logins).
+const authHeaders = { Authorization: `Bearer ${token}` }
 
 async function fetchSessionDetail(sessionId) {
-    const detailRes = await fetch(`${HAPI_HOST}/api/sessions/${encodeURIComponent(sessionId)}`, {
+    const detailRes = await fetch(`${HAPI_HOST}/cli/sessions/${encodeURIComponent(sessionId)}`, {
         headers: authHeaders,
     })
     if (!detailRes.ok) {
@@ -151,7 +142,7 @@ async function fetchSessionDetail(sessionId) {
 }
 
 async function listSessions() {
-    const sessionsRes = await fetch(`${HAPI_HOST}/api/sessions?limit=500`, {
+    const sessionsRes = await fetch(`${HAPI_HOST}/cli/sessions`, {
         headers: authHeaders,
     })
     const sessionsBody = await sessionsRes.json()
@@ -170,10 +161,10 @@ if (wantsSelf) {
         )
         process.exit(4)
     }
-    // Preferred path (#1119): direct GET, no /api/sessions list.
+    // Preferred path (#1119): direct GET, no session list.
     session = await fetchSessionDetail(hapiSessionId)
     if (!session) {
-        console.error(`GET /api/sessions/${hapiSessionId} failed (HAPI_SESSION_ID set but hub has no such row)`)
+        console.error(`GET /cli/sessions/${hapiSessionId} failed (HAPI_SESSION_ID set but hub has no such row)`)
         process.exit(4)
     }
 } else {

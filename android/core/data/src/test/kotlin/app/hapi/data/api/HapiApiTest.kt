@@ -43,7 +43,7 @@ class HapiApiTest {
         server.start()
         val hubUrl = server.url("/").toString().removeSuffix("/")
         val store = InMemoryCredentialStore()
-        store.set(HubCredentials(hubUrl = hubUrl, accessToken = "token", jwt = jwt))
+        store.set(HubCredentials(hubUrl = hubUrl, refreshToken = "token", jwt = jwt))
         session = HubSession(server.url("/"), store)
     }
 

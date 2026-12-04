@@ -38,7 +38,8 @@ describe('LoginPrompt', () => {
             />
         )
 
-        fireEvent.change(screen.getByPlaceholderText('Access token'), { target: { value: 'token' } })
+        fireEvent.change(screen.getByPlaceholderText('Username'), { target: { value: 'admin' } })
+        fireEvent.change(screen.getByPlaceholderText('Password'), { target: { value: 'correct-horse-battery' } })
         fireEvent.click(screen.getByRole('button', { name: 'Sign In' }))
 
         const hubInput = await screen.findByPlaceholderText('https://hapi.example.com')
@@ -87,9 +88,10 @@ describe('LoginPrompt redirected hub requests', () => {
 
     function mockRedirectedFetch() {
         // First attempt (redirect: 'manual') sees the redirect; the follow-up is blocked as cross-origin.
-        ;(globalThis as { fetch: unknown }).fetch = vi.fn()
-            .mockResolvedValueOnce({ type: 'opaqueredirect', status: 0, ok: false } as Response)
-            .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+        // The mount-time auth status probe goes through the same proxy path.
+        ;(globalThis as { fetch: unknown }).fetch = vi.fn((_url: unknown, init?: RequestInit) => init?.redirect === 'manual'
+            ? Promise.resolve({ type: 'opaqueredirect', status: 0, ok: false } as Response)
+            : Promise.reject(new TypeError('Failed to fetch')))
     }
 
     function renderPrompt(extra: Partial<React.ComponentProps<typeof LoginPrompt>> = {}) {
@@ -106,7 +108,8 @@ describe('LoginPrompt redirected hub requests', () => {
     }
 
     function submitToken(label = 'Sign In') {
-        fireEvent.change(screen.getByPlaceholderText('Access token'), { target: { value: 'token' } })
+        fireEvent.change(screen.getByPlaceholderText('Username'), { target: { value: 'admin' } })
+        fireEvent.change(screen.getByPlaceholderText('Password'), { target: { value: 'correct-horse-battery' } })
         fireEvent.click(screen.getByRole('button', { name: label }))
     }
 
@@ -167,7 +170,7 @@ describe('LoginPrompt redirected hub requests', () => {
 
         submitToken()
 
-        expect(await screen.findByText(/Auth failed: HTTP 401/)).toBeInTheDocument()
+        expect(await screen.findByText(/Auth failed: HTTP 401|nope/)).toBeInTheDocument()
         expect(screen.queryByRole('button', { name: /^Open / })).not.toBeInTheDocument()
     })
 })

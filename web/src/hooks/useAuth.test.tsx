@@ -18,7 +18,7 @@ const h = vi.hoisted(() => {
             this.options = options
             this.id = ++idSeq
         }
-        async authenticate(_payload?: unknown, options?: { signal?: AbortSignal }): Promise<{ token: string; user: { id: string } }> {
+        async refreshSession(_payload?: unknown, options?: { signal?: AbortSignal }): Promise<{ token: string; user: { id: string } }> {
             authCount += 1
             if (authenticateImpl) {
                 return authenticateImpl(authCount, options?.signal)
@@ -93,7 +93,7 @@ describe('useAuth — api identity stability across token refresh (issue #927)',
     it('keeps the same ApiClient instance when the token refreshes', async () => {
         // Stable authSource reference, exactly like the real caller (useAuthSource holds it in
         // useState). This isolates the bug under test: a *token* refresh, not a source change.
-        const authSource = { type: 'accessToken' as const, token: 'seed' }
+        const authSource = { type: 'refreshToken' as const, token: 'seed' }
         const { result } = renderHook(() => useAuth(authSource, 'http://hub.test'))
 
         // Initial authenticate resolves and sets the first token.
@@ -149,7 +149,7 @@ describe('useAuth — weak-network and JWT expiry resilience', () => {
             return { token: jwt2, user: { id: 'u1' } }
         })
 
-        const authSource = { type: 'accessToken' as const, token: 'seed' }
+        const authSource = { type: 'refreshToken' as const, token: 'seed' }
         const { result } = renderHook(() => useAuth(authSource, 'http://hub.test'))
         await flushMicrotasks()
 
@@ -217,7 +217,7 @@ describe('useAuth — weak-network and JWT expiry resilience', () => {
             throw new h.MockApiError('Auth failed: HTTP 401 Unauthorized', 401)
         })
 
-        const authSource = { type: 'accessToken' as const, token: 'seed' }
+        const authSource = { type: 'refreshToken' as const, token: 'seed' }
         const { result } = renderHook(() => useAuth(authSource, 'http://hub.test'))
         await flushMicrotasks()
 
@@ -254,7 +254,7 @@ describe('useAuth — weak-network and JWT expiry resilience', () => {
             return { token: jwt1, user: { id: 'u1' } }
         })
 
-        const authSource = { type: 'accessToken' as const, token: 'seed' }
+        const authSource = { type: 'refreshToken' as const, token: 'seed' }
         const { result, unmount } = renderHook(() => useAuth(authSource, 'http://hub.test'))
         await flushMicrotasks()
 
@@ -301,7 +301,7 @@ describe('useAuth — weak-network and JWT expiry resilience', () => {
             throw new AuthProxyRedirectError('http://hub.test')
         })
 
-        const authSource = { type: 'accessToken' as const, token: 'seed' }
+        const authSource = { type: 'refreshToken' as const, token: 'seed' }
         const { result } = renderHook(() => useAuth(authSource, 'http://hub.test'))
         await flushMicrotasks()
 
@@ -331,7 +331,7 @@ describe('useAuth — weak-network and JWT expiry resilience', () => {
             return { token: freshJwt, user: { id: 'u1' } }
         })
 
-        const authSource = { type: 'accessToken' as const, token: 'seed' }
+        const authSource = { type: 'refreshToken' as const, token: 'seed' }
         const { result } = renderHook(() => useAuth(authSource, 'http://hub.test'))
         await flushMicrotasks()
         expect(h.getAuthCount()).toBe(1)
@@ -387,12 +387,12 @@ describe('useAuth — weak-network and JWT expiry resilience', () => {
             return Promise.resolve({ token: 'token-hub-c-1', user: { id: 'u-c' } })
         })
 
-        const sourceA = { type: 'accessToken' as const, token: 'seed-a' }
-        const sourceB = { type: 'accessToken' as const, token: 'seed-b' }
-        const sourceC = { type: 'accessToken' as const, token: 'seed-c' }
+        const sourceA = { type: 'refreshToken' as const, token: 'seed-a' }
+        const sourceB = { type: 'refreshToken' as const, token: 'seed-b' }
+        const sourceC = { type: 'refreshToken' as const, token: 'seed-c' }
 
         const { result, rerender } = renderHook(
-            ({ source, hub }: { source: { type: 'accessToken'; token: string }; hub: string }) =>
+            ({ source, hub }: { source: { type: 'refreshToken'; token: string }; hub: string }) =>
                 useAuth(source, hub),
             { initialProps: { source: sourceA, hub: 'http://hub-a.test' } }
         )
@@ -480,7 +480,7 @@ describe('useAuth — weak-network and JWT expiry resilience', () => {
             return { token: freshJwt, user: { id: 'u1' } }
         })
 
-        const authSource = { type: 'accessToken' as const, token: 'seed' }
+        const authSource = { type: 'refreshToken' as const, token: 'seed' }
         const { result } = renderHook(() => useAuth(authSource, 'http://hub.test'))
         await flushMicrotasks()
         expect(h.getAuthCount()).toBe(1)
@@ -535,7 +535,7 @@ describe('useAuth connection failure classification', () => {
     it.each(['network', 'server', 'rejected'])('separates %s failures from invalid saved credentials', async kind => {
         const failure = kind === 'network' ? new TypeError('Failed to fetch') : new h.MockApiError('Unavailable', kind === 'server' ? 503 : 401)
         h.setAuthenticateImpl(async () => { throw failure })
-        const source = { type: 'accessToken' as const, token: 'saved-fixture-credential' }
+        const source = { type: 'refreshToken' as const, token: 'saved-fixture-credential' }
         const { result } = renderHook(() => useAuth(source, 'https://hub.test'))
         await waitFor(() => expect(result.current.isLoading).toBe(false))
         expect(result.current.token).toBeNull()
@@ -549,11 +549,11 @@ describe('useAuth connection failure classification', () => {
     })
     it('does not carry a connection failure to another hub or auth source', async () => {
         h.setAuthenticateImpl(async () => { throw new TypeError('Failed to fetch') })
-        const oldSource = { type: 'accessToken' as const, token: 'old-fixture-credential' }
+        const oldSource = { type: 'refreshToken' as const, token: 'old-fixture-credential' }
         const { result, rerender } = renderHook(({ source, base }) => useAuth(source, base), { initialProps: { source: oldSource, base: 'https://old.test' } })
         await waitFor(() => expect(result.current.connectionError).toEqual({}))
         h.setAuthenticateImpl(() => new Promise(() => {}))
-        rerender({ source: { type: 'accessToken', token: 'new-fixture-credential' }, base: 'https://new.test' })
+        rerender({ source: { type: 'refreshToken', token: 'new-fixture-credential' }, base: 'https://new.test' })
         expect(result.current.connectionError).toBeNull()
         expect(result.current.api).toBeNull()
     })
@@ -566,7 +566,7 @@ it('bounds a stalled authentication attempt and treats its timeout as a connecti
         signal = current
         current?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true })
     }))
-    const source = { type: 'accessToken' as const, token: 'fixture' }
+    const source = { type: 'refreshToken' as const, token: 'fixture' }
     const { result, unmount } = renderHook(() => useAuth(source, 'https://hub.test'))
     await flushMicrotasks()
     expect(result.current.isLoading).toBe(true)
@@ -588,7 +588,7 @@ it('cancels a stalled automatic attempt when Retry now is requested', async () =
         })
         return Promise.resolve({ token: 'recovered-token', user: { id: 'u1' } })
     })
-    const source = { type: 'accessToken' as const, token: 'fixture' }
+    const source = { type: 'refreshToken' as const, token: 'fixture' }
     const { result, unmount } = renderHook(() => useAuth(source, 'https://hub.test'))
     await flushMicrotasks()
     await act(async () => { await vi.advanceTimersByTimeAsync(3_000) })
@@ -607,7 +607,7 @@ it.each([400, 401, 403, 404, 408, 429, 503])('preserves the active session when 
     h.setAuthenticateImpl((count, signal) => count === 1 ? Promise.resolve({ token, user: { id: 'u1' } }) : new Promise((_resolve, reject) => {
         signal?.addEventListener('abort', () => reject(new h.MockApiError('body aborted', status)), { once: true })
     }))
-    const source = { type: 'accessToken' as const, token: 'fixture' }
+    const source = { type: 'refreshToken' as const, token: 'fixture' }
     const { result, unmount } = renderHook(() => useAuth(source, 'https://hub.test'))
     await flushMicrotasks()
     const api = result.current.api as unknown as ApiWithOptions
@@ -630,7 +630,7 @@ it('ignores a rejected result from an authentication attempt canceled by Retry n
         if (count === 2) return new Promise((_resolve, reject) => signal?.addEventListener('abort', () => reject(new h.MockApiError('canceled body', 401)), { once: true }))
         return new Promise(resolve => { finish = resolve })
     })
-    const source = { type: 'accessToken' as const, token: 'fixture' }
+    const source = { type: 'refreshToken' as const, token: 'fixture' }
     const { result, unmount } = renderHook(() => useAuth(source, 'https://hub.test'))
     await flushMicrotasks()
     const api = result.current.api as unknown as ApiWithOptions
@@ -651,7 +651,7 @@ it('aborts an abandoned recovery and ignores its late credential response', asyn
     let finish!: (value: { token: string; user: { id: string } }) => void
     let signal: AbortSignal | undefined
     h.setAuthenticateImpl((_count, value) => { signal = value; return new Promise(resolve => { finish = resolve }) })
-    const source = { type: 'accessToken' as const, token: 'fixture' }
+    const source = { type: 'refreshToken' as const, token: 'fixture' }
     const { result, rerender, unmount } = renderHook(({ enabled }) => useAuth(enabled ? source : null, 'https://hub.test'), { initialProps: { enabled: true } })
     await flushMicrotasks()
     act(() => { result.current.cancelRecovery(); rerender({ enabled: false }) })

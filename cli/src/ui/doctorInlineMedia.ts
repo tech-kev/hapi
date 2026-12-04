@@ -47,22 +47,10 @@ export function shellSingleQuote(value: string): string {
     return `'${value.replaceAll("'", "'\"'\"'")}'`
 }
 
+/** Bearer for the hub's `/cli` routes (CLI_API_TOKEN). */
 async function hubJwt(): Promise<string | null> {
     const settings = await readSettings()
-    const token = process.env.CLI_API_TOKEN ?? settings.cliApiToken
-    if (!token) {
-        return null
-    }
-    const res = await fetch(`${configuration.apiUrl}/api/auth`, {
-        method: 'POST',
-        headers: buildHubRequestHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ accessToken: token }),
-    })
-    if (!res.ok) {
-        return null
-    }
-    const body = (await res.json()) as { token?: string }
-    return body.token ?? null
+    return process.env.CLI_API_TOKEN ?? settings.cliApiToken ?? null
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -86,7 +74,7 @@ export function formatInlineMediaCommand(
 }
 
 export async function collectInlineMediaSessionBridges(jwt: string): Promise<InlineMediaSessionBridge[]> {
-    const listRes = await fetch(`${configuration.apiUrl}/api/sessions?limit=200`, {
+    const listRes = await fetch(`${configuration.apiUrl}/cli/sessions`, {
         headers: buildHubRequestHeaders({ Authorization: `Bearer ${jwt}` }),
     })
     if (!listRes.ok) {
@@ -104,7 +92,7 @@ export async function collectInlineMediaSessionBridges(jwt: string): Promise<Inl
         const listMcp = listMeta && typeof listMeta.hapiMcpUrl === 'string' ? listMeta.hapiMcpUrl : null
 
         const detailRes = await fetch(
-            `${configuration.apiUrl}/api/sessions/${encodeURIComponent(summary.id)}`,
+            `${configuration.apiUrl}/cli/sessions/${encodeURIComponent(summary.id)}`,
             { headers: buildHubRequestHeaders({ Authorization: `Bearer ${jwt}` }) }
         )
         if (!detailRes.ok) continue

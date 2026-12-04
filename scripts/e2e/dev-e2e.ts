@@ -12,8 +12,8 @@
  *   (e) fork from the first message and check the fork answers from the first turn
  *
  * Credentials are read from files and never printed:
- *   - /var/lib/hapi/dev/dev-credentials (username=…, password=…) once it exists (stage 5+)
- *   - otherwise CLI_API_TOKEN from /etc/hapi/dev.env (token login before stage 5)
+ *   - /var/lib/hapi/dev/dev-credentials (username=…, password=…, mode 600)
+ *   - CLI_API_TOKEN from /etc/hapi/dev.env only to check that it is refused on /api
  */
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -49,26 +49,36 @@ function readKeyValueFile(path: string): Record<string, string> {
 let jwt = ''
 
 async function login(): Promise<void> {
-    let res: Response
-    if (existsSync(CRED_FILE)) {
-        const cred = readKeyValueFile(CRED_FILE)
-        res = await fetch(`${HUB}/api/auth/login`, {
+    if (!existsSync(CRED_FILE)) {
+        throw new Error(`missing ${CRED_FILE} (create the dev account with \`hapi setup --password-stdin\`)`)
+    }
+    // Stage 5: the CLI access token must no longer open the web API.
+    const env = readKeyValueFile(ENV_FILE)
+    const legacy = await fetch(`${HUB}/api/auth`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ accessToken: env.CLI_API_TOKEN })
+    })
+    if (legacy.ok) throw new Error('hub still accepts CLI_API_TOKEN on /api/auth')
+
+    const cred = readKeyValueFile(CRED_FILE)
+    const res = await fetch(`${HUB}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ username: cred.username, password: cred.password, client: 'e2e' })
+    })
+    if (!res.ok) throw new Error(`login failed: HTTP ${res.status}`)
+    const body = await res.json() as { token?: string; refreshToken?: string }
+    jwt = body.token ?? ''
+    if (!jwt) throw new Error('login returned no token')
+    // Drop the refresh token again; the E2E run only needs the JWT.
+    if (body.refreshToken) {
+        await fetch(`${HUB}/api/auth/logout`, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ username: cred.username, password: cred.password })
-        })
-    } else {
-        const env = readKeyValueFile(ENV_FILE)
-        res = await fetch(`${HUB}/api/auth`, {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ accessToken: env.CLI_API_TOKEN })
+            body: JSON.stringify({ refreshToken: body.refreshToken })
         })
     }
-    if (!res.ok) throw new Error(`login failed: HTTP ${res.status}`)
-    const body = await res.json() as { token?: string; accessToken?: string }
-    jwt = body.token ?? body.accessToken ?? ''
-    if (!jwt) throw new Error('login returned no token')
 }
 
 async function api<T = any>(method: string, path: string, body?: unknown): Promise<T> {

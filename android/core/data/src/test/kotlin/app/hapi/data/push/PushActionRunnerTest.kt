@@ -43,14 +43,14 @@ class PushActionRunnerTest {
             set(
                 HubCredentials(
                     hubUrl = serverA.url("/").toString().removeSuffix("/"),
-                    accessToken = "token-a",
+                    refreshToken = "token-a",
                     jwt = jwt,
                 )
             )
             set(
                 HubCredentials(
                     hubUrl = serverB.url("/").toString().removeSuffix("/"),
-                    accessToken = "token-b",
+                    refreshToken = "token-b",
                     jwt = jwt,
                 )
             )

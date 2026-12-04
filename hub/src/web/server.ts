@@ -10,7 +10,8 @@ import { FOLLOW_SESSION_REDIRECTS_HEADER, PROTOCOL_VERSION } from '@hapi/protoco
 import { readTitleProviderConfig } from '../sync/titleSuggestion'
 import type { SyncEngine } from '../sync/syncEngine'
 import { createAuthMiddleware, type WebAppEnv } from './middleware/auth'
-import { createAuthRoutes } from './routes/auth'
+import { createAccountRoutes, createAuthRoutes } from './routes/auth'
+import { LoginRateLimiter } from '../auth/adminAuth'
 import { createEventsRoutes } from './routes/events'
 import { createFeaturesRoutes } from './routes/features'
 import { createSessionsRoutes } from './routes/sessions'
@@ -222,11 +223,18 @@ export function createWebApp(options: {
         }
     }))
 
-    app.route('/cli', createCliRoutes(options.getSyncEngine))
+    app.route('/cli', createCliRoutes(options.getSyncEngine, options.store))
 
-    app.route('/api', createAuthRoutes(options.jwtSecret))
+    const authOptions = {
+        jwtSecret: options.jwtSecret,
+        store: options.store,
+        limiter: new LoginRateLimiter(),
+        trustProxy: process.env.HAPI_TRUST_PROXY === '1'
+    }
+    app.route('/api', createAuthRoutes(authOptions))
 
     app.use('/api/*', createAuthMiddleware(options.jwtSecret))
+    app.route('/api', createAccountRoutes(authOptions))
     app.route('/api', createFeaturesRoutes())
     app.route('/api', createEventsRoutes(options.getSseManager, options.getSyncEngine, options.getVisibilityTracker))
     app.route('/api', createSessionsRoutes(options.getSyncEngine))
@@ -416,13 +424,17 @@ export async function startWebServer(options: {
                 originalWsHandler.open?.(ws as never)
             }
         },
-        fetch: async (req: Request, server: { upgrade: (req: Request, opts?: unknown) => boolean }) => {
+        fetch: async (req: Request, server: {
+            upgrade: (req: Request, opts?: unknown) => boolean
+            requestIP?: (req: Request) => { address: string } | null
+        }) => {
             const url = new URL(req.url)
             if (url.pathname.startsWith('/socket.io/')) {
                 return socketHandler.fetch(req, server as never)
             }
 
-            return app.fetch(req)
+            // The client address feeds the login rate limiter.
+            return app.fetch(req, { requestIP: server.requestIP?.(req)?.address })
         }
     })
 

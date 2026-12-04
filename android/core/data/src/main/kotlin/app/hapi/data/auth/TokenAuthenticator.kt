@@ -2,6 +2,7 @@ package app.hapi.data.auth
 
 import app.hapi.protocol.wire.AuthResponse
 import app.hapi.protocol.wire.HapiJson
+import app.hapi.protocol.wire.RefreshRequest
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -22,9 +23,9 @@ import okhttp3.Route
  * Silent re-auth for one hub (`docs/api/client-contract/auth.md#silent-re-auth-401-handling`).
  *
  * The JWT expires every 4 hours, so 401s are routine. As an OkHttp
- * [Authenticator] this reacts to any middleware 401 by re-exchanging the
- * stored credential (`POST /api/auth`) and retrying the request **exactly
- * once**. The refresh is single-flighted through a [Mutex]:
+ * [Authenticator] this reacts to any middleware 401 by trading the stored
+ * refresh token for a new JWT (`POST /api/auth/refresh`) and retrying the
+ * request **exactly once**. The refresh is single-flighted through a [Mutex]:
  *
  * - If, once inside the lock, the current JWT already differs from the one the
  *   failed request carried, another caller refreshed meanwhile — retry with
@@ -33,15 +34,12 @@ import okhttp3.Route
  *   persist the new JWT into the [CredentialStore], and retry.
  * - A response that already has a [Response.priorResponse] is the retry
  *   itself failing again → give up and emit [AuthTerminalReason.RETRY_EXHAUSTED].
- * - The exchange body carries whichever durable secret the entry has — the
- *   access token or, for passkey sign-ins, the passkey session — so the same
- *   loop serves both sign-in paths.
- * - A 401 from `POST /api/auth` means that secret was rotated/revoked →
- *   emit [AuthTerminalReason.ACCESS_TOKEN_REJECTED] (access token) or
- *   [AuthTerminalReason.PASSKEY_SESSION_INVALID] (`passkey_session_invalid`),
- *   both asking the user to sign in again; the rejected secret is remembered
- *   so concurrent/subsequent failures don't storm the endpoint (a new pairing
- *   or passkey sign-in storing a *different* secret clears the block).
+ * - A 401 from `POST /api/auth/refresh` means the refresh token was revoked
+ *   (logout, password change) or expired → emit
+ *   [AuthTerminalReason.REFRESH_TOKEN_REJECTED], asking the user to sign in
+ *   again; the rejected token is remembered so concurrent/subsequent failures
+ *   don't storm the endpoint (a new sign-in storing a *different* token
+ *   clears the block).
  * - Transient exchange failures (I/O, 5xx) fail the call without a terminal
  *   event: the original 401 surfaces and the caller may retry later.
  *
@@ -52,7 +50,7 @@ import okhttp3.Route
 class TokenAuthenticator(
     hubUrl: String,
     private val credentialStore: CredentialStore,
-    /** Undecorated client (no [AuthInterceptor]/authenticator) for `POST /api/auth`. */
+    /** Undecorated client (no [AuthInterceptor]/authenticator) for `POST /api/auth/refresh`. */
     private val authClient: OkHttpClient,
     private val authEvents: AuthEvents? = null,
     private val nowMs: () -> Long = System::currentTimeMillis,
@@ -60,14 +58,14 @@ class TokenAuthenticator(
 
     private val hubUrl: String = HubUrls.normalize(hubUrl) ?: hubUrl
     private val authUrl = this.hubUrl.toHttpUrl().newBuilder()
-        .addPathSegment("api").addPathSegment("auth").build()
+        .addPathSegment("api").addPathSegment("auth").addPathSegment("refresh").build()
 
     private val mutex = Mutex()
 
     @Volatile
     private var cachedJwt: String? = null
 
-    /** Durable secret (access token or passkey session) the hub already refused. */
+    /** Refresh token the hub already refused. */
     @Volatile
     private var rejectedSecret: String? = null
 
@@ -124,19 +122,19 @@ class TokenAuthenticator(
         if (current != null && current != failedJwt) current else exchangeLocked()
     }
 
-    /** Blocking `POST /api/auth`; call only while holding [mutex], off the main thread. */
+    /** Blocking `POST /api/auth/refresh`; call only while holding [mutex], off the main thread. */
     private fun exchangeLocked(): String? {
         val credentials = credentialStore.get(hubUrl) ?: run {
             authEvents?.onAuthTerminal(hubUrl, AuthTerminalReason.MISSING_CREDENTIALS)
             return null
         }
-        val authRequest = credentials.authRequest ?: run {
+        val refreshToken = credentials.refreshToken ?: run {
             authEvents?.onAuthTerminal(hubUrl, AuthTerminalReason.MISSING_CREDENTIALS)
             return null
         }
-        if (credentials.secret == rejectedSecret) return null
+        if (refreshToken == rejectedSecret) return null
 
-        val body = HapiJson.encodeToString(authRequest).toRequestBody(JSON_MEDIA_TYPE)
+        val body = HapiJson.encodeToString(RefreshRequest(refreshToken)).toRequestBody(JSON_MEDIA_TYPE)
         val response = try {
             authClient.newCall(Request.Builder().url(authUrl).post(body).build()).execute()
         } catch (_: IOException) {
@@ -145,8 +143,8 @@ class TokenAuthenticator(
         response.use {
             val text = it.body?.string().orEmpty()
             if (it.code == 401) {
-                rejectedSecret = credentials.secret
-                authEvents?.onAuthTerminal(hubUrl, terminalReason(credentials))
+                rejectedSecret = refreshToken
+                authEvents?.onAuthTerminal(hubUrl, AuthTerminalReason.REFRESH_TOKEN_REJECTED)
                 return null
             }
             if (!it.isSuccessful) return null // transient (5xx): no terminal event
@@ -161,19 +159,6 @@ class TokenAuthenticator(
             return auth.token
         }
     }
-
-    /**
-     * `passkey_session_invalid` (or any `/api/auth` 401 on a passkey-only
-     * entry) means the passkey was deleted, its `CLI_API_TOKEN` rotated, or
-     * the session expired → sign in again; the access-token path keeps its
-     * historical reason (re-pair).
-     */
-    private fun terminalReason(credentials: HubCredentials): AuthTerminalReason =
-        if (credentials.passkeyOnly) {
-            AuthTerminalReason.PASSKEY_SESSION_INVALID
-        } else {
-            AuthTerminalReason.ACCESS_TOKEN_REJECTED
-        }
 
     companion object {
         /** Refresh proactively when less than this much lifetime remains. */

@@ -84,11 +84,16 @@ data class RestartRunnerResponse(
     val message: String,
 )
 
-/** `POST /api/auth` success body (`AuthResponse`, `shared/src/apiTypes.ts`). */
+/**
+ * `POST /api/auth/login` / `refresh` / `password` success body
+ * (`AuthResponse`, `shared/src/apiTypes.ts`).
+ */
 @Serializable
 data class AuthResponse(
     /** The 4-hour JWT — `Authorization: Bearer` on every `/api` request. */
     val token: String,
+    /** Long-lived refresh token; present on login and password change only. */
+    val refreshToken: String? = null,
     val user: AuthUser,
 )
 

@@ -40,7 +40,7 @@ Upstream: `tiann/hapi`. Basis ist Commit `310bc538` (lokaler Tag `base-upstream`
 - [x] Gate Stufe 4 (mit G6), Tag `stage-4`
 
 ### Stufe 5: Login mit Benutzername und Passwort
-- [ ] 5.1 Admin-Konto im Hub · 5.2 `hapi setup` · 5.3 Login-Endpunkt · 5.4 Token-Login raus · 5.5 Web-UI · 5.6 Android · 5.7 Dev-Konto · 5.8 Tests
+- [x] 5.1 Admin-Konto im Hub · 5.2 `hapi setup` · 5.3 Login-Endpunkt · 5.4 Token-Login raus · 5.5 Web-UI · 5.6 Android · 5.7 Dev-Konto · 5.8 Tests
 - [ ] Gate Stufe 5 (mit G6), Tag `stage-5`
 
 ### Stufe 6: Eigene Android-App
@@ -229,6 +229,17 @@ Die Kartierung lief per Subagent, siehe Abschnitt „Kartierung“ unten. Was en
 - **Voice und Diktat:** Hub-Routen `/api/voice/*`, Gemini- und Qwen-WebSocket-Proxys, `providerCredentials` (inkl. Laden aus `settings.json`), `voiceSystemPromptParam`; Shared `voice*.ts`; Web `realtime/**`, Voice-Einstellungsseiten, Diktat-Hooks, Voice-Provider, Composer-Mikrofon, Diktat-Shortcut, Toolbar-Eintrag `voiceMic`, `@elevenlabs/*`; Android `Dictation.kt`, `MediaRecorderDictation.kt`, Mikrofon-Button, `RECORD_AUDIO`, Transkriptions-API. Alte Keys (`providerCredentials`, `elevenLabsMaxDurationSeconds`) in `settings.json` werden ignoriert und bleiben stehen.
 - **Toter Rest (7.1):** Gruppen-Layout in `SessionList` (zeigt nur noch Altbestand), unbenutzte Locale-Keys für Voice/Peers in Web und Android, `connect`/`notify`-Stub-Befehle, `isLinkedGitWorktree`, Parameter `appContext` in `ChatViewModelHolder`.
 
+## Stufe 5: Login mit Benutzername und Passwort
+
+- **Konto (5.1):** genau ein Admin-Konto in der Hub-Datenbank, additive Migration v38→v39 mit den Tabellen `admin_account` (Benutzername, Argon2id-Hash über `Bun.password`) und `auth_refresh_tokens` (nur SHA-256-Hashes der Tokens, gleitende Laufzeit 90 Tage). Ohne Konto antworten Login und Refresh mit 503 `setup_required` und dem Hinweis auf `hapi setup`; `GET /api/auth/status` meldet das vorab (Web und App zeigen den Hinweis). `/health` funktioniert auch ohne Konto, der erste Promote startet also.
+- **`hapi setup` (5.2):** interaktiv (Benutzername, Passwort verdeckt und doppelt, mindestens 12 Zeichen), `--reset-password`, `--username <name> --password-stdin` (erste Zeile von stdin). Arbeitet direkt auf der Datenbank in `HAPI_HOME`/`DB_PATH` (Modul `hapi-hub/adminSetup`), auch bei gestopptem Hub. Jede Konto- oder Passwortänderung widerruft alle Refresh-Tokens.
+- **Endpunkte (5.3):** `POST /api/auth/login` (JWT 4 h wie bisher + Refresh-Token), `POST /api/auth/refresh`, `POST /api/auth/logout`, `POST /api/auth/password` (JWT nötig, altes Passwort nötig, widerruft alle Refresh-Tokens und gibt dem Aufrufer ein neues). Rate-Limit pro Client-IP (30 Versuche/15 min, ab dem 4. Fehlversuch in Folge Sperre 2 s, verdoppelt bis 15 min) plus ein globales, lockereres Limit. Benutzername-Vergleich in konstanter Zeit, bei falschem Benutzernamen wird trotzdem ein Argon2-Hash geprüft; Fehlermeldung immer „Invalid username or password“. Die Client-IP kommt aus dem Socket; hinter einem Reverse-Proxy `HAPI_TRUST_PROXY=1` setzen, dann gilt `X-Forwarded-For`.
+- **Token-Login entfernt (5.4):** `POST /api/auth` mit `accessToken` gibt es nicht mehr; `/api/*` nimmt nur noch JWTs. `CLI_API_TOKEN` gilt nur für `/cli` und den Socket-Namespace `/cli`. Namespace-Suffixe (`CLI_API_TOKEN:<ns>`) werden abgelehnt, es gibt nur `default`. `hapi job`/MCP `session_job`, `hapi usage` und `hapi doctor` nutzen eigene `/cli`-Routen (`/cli/sessions`, `/cli/sessions/:id/jobs…`, `/cli/activity`) statt des JWT-Tauschs. Web: `?token=`-Links, Token-Eingabe und Companion-QR/Pairing entfernt; ein alter gespeicherter Access-Token wird beim Laden gelöscht.
+- **Web (5.5):** Login-Maske mit Benutzername/Passwort (Refresh-Token in `localStorage`, nie das Passwort), Einstellungen → Allgemein → Konto: Passwort ändern (altes nötig, min. 12 Zeichen), Abmelden (widerruft den Refresh-Token). `qrcode` ist als Abhängigkeit raus; `@types/node` ist jetzt explizit Dev-Abhängigkeit (kam vorher nur indirekt über `@types/qrcode`).
+- **Android (5.6):** Login-Bildschirm mit Hub-URL, Benutzername, Passwort. Gespeichert wird nur Refresh-Token + JWT im verschlüsselten `EncryptedPrefsCredentialStore` (Android Keystore), nie das Passwort. Abmelden widerruft den Refresh-Token auf dem Hub. Entfernt: QR-Pairing (zxing, Kamera-Berechtigung), `hapicompanion://bind`-Deep-Links, Passkey-Anmeldung und -Verwaltung (Credential Manager), Token-Eingabe. Alte gespeicherte Einträge (Access-Token) führen zum Login-Bildschirm.
+- **Dev-Konto (5.7):** `dev`, Passwort zufällig, liegt in `/var/lib/hapi/dev/dev-credentials` (600). G5 meldet sich damit an und prüft zusätzlich, dass `CLI_API_TOKEN` auf `/api/auth` abgelehnt wird.
+- **Tests (5.8):** Hub `web/routes/auth.test.ts` (Login, Setup-Hinweis, generische Fehler, Sperre, Refresh/Logout, CLI-Token abgelehnt, Passwortwechsel), `store/migration-v39.test.ts`; Web `AccountSettings.test.tsx`, angepasste Login-/Auth-Tests; CLI `setup.test.ts`; Android `PairingViewModelTest` (Login-Fehlerbilder), `TokenAuthenticatorTest` (Refresh).
+
 ## Analyse 0.5: Zugriffe des Hubs außerhalb von HAPI_HOME
 
 Quelle: Code-Analyse von `hub/src`. Der Hub importiert zur Laufzeit nichts aus `cli/src`, aus `shared` nur reinen Code (plus Lock-Verzeichnis neben `settings.json`).
@@ -259,6 +270,6 @@ Quelle: Code-Analyse von `hub/src`. Der Hub importiert zur Laufzeit nichts aus `
 
 ## Offen
 
-- **Für Stufe 5:** `hapi job` (inkl. MCP `session_job`) und `hapi usage` tauschen heute `CLI_API_TOKEN` per `POST /api/auth` gegen ein JWT und rufen `/api/*` auf. Wenn der Token nur noch für `/cli` gilt, brauchen sie Endpunkte unter `/cli`.
+- **Für Stufe 6:** Die App erzwingt HTTPS (Cleartext-Verbot im Manifest, `HubUrls.normalize`). Für die Dev-Variante mit Standard-Hub `http://127.0.0.1:3007` braucht es eine Ausnahme nur für diesen Flavor.
 
 

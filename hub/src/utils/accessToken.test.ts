@@ -7,9 +7,13 @@ describe('parseAccessToken', () => {
         expect(parsed).toEqual({ baseToken: 'token', namespace: DEFAULT_NAMESPACE })
     })
 
-    it('parses namespace suffix', () => {
-        const parsed = parseAccessToken('token:alice')
-        expect(parsed).toEqual({ baseToken: 'token', namespace: 'alice' })
+    it('accepts an explicit default namespace suffix', () => {
+        const parsed = parseAccessToken('token:default')
+        expect(parsed).toEqual({ baseToken: 'token', namespace: DEFAULT_NAMESPACE })
+    })
+
+    it('refuses any other namespace suffix (single namespace)', () => {
+        expect(parseAccessToken('token:alice')).toBeNull()
     })
 
     it('rejects empty namespace', () => {

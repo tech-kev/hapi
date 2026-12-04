@@ -23,7 +23,6 @@ import app.hapi.companion.feature.settings.ThemeSettings
 import app.hapi.companion.feature.share.parseSharedIntent
 import app.hapi.companion.push.PushBinding
 import app.hapi.companion.ui.theme.HapiTheme
-import app.hapi.protocol.pairing.BindLink
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -33,8 +32,6 @@ import kotlinx.coroutines.launch
  * ([AppGraph.themePrefs], B-M4e) and feeds two intent routes — cold start and
  * [onNewIntent] — into [AppGraph] flows the navigation layer consumes:
  *
- *  - `hapicompanion://bind?hub=…&code=…` pairing deep links (parsing stays in
- *    [BindLink]) → [AppGraph.pendingBindLink];
  *  - the **internal** notification-tap route ([PushNotifications.ACTION_OPEN_SESSION]
  *    + session-id extra, B-M4a — explicit intent, deliberately no public URI)
  *    → [AppGraph.pendingOpenSessionId].
@@ -71,7 +68,6 @@ class MainActivity : AppCompatActivity() {
             // config change / process restore the same (already-consumed)
             // intent is redelivered and must not resurrect the confirm card
             // (or re-trigger a notification navigation).
-            handleBindIntent(intent)
             handleOpenSessionIntent(intent)
             handleShareIntent(intent)
         }
@@ -99,7 +95,6 @@ class MainActivity : AppCompatActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        handleBindIntent(intent)
         handleOpenSessionIntent(intent)
         handleShareIntent(intent)
     }
@@ -115,18 +110,6 @@ class MainActivity : AppCompatActivity() {
             removeExtra(Intent.EXTRA_HTML_TEXT)
             clipData = null
         })
-    }
-
-    private fun handleBindIntent(intent: Intent?) {
-        if (intent?.action != Intent.ACTION_VIEW) return
-        val data = intent.data ?: return
-        val link = BindLink.parse(data.toString())
-        if (link != null) {
-            appGraph.pendingBindLink.value = link
-        } else if (BindLink.SCHEME.equals(data.scheme, ignoreCase = true)) {
-            // Ours but malformed (truncated QR, mangled copy/paste).
-            appGraph.pairingNotice.value = getString(R.string.pairing_invalid_link)
-        }
     }
 
     /** Notification tap: stash the target session for `HapiNavigation`. */

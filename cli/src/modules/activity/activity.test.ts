@@ -74,9 +74,9 @@ describe('fetchActivity', () => {
             sessions: [session]
         })
         const [url, config] = http.get.mock.calls[0]!
-        expect(url).toBe('https://hub.example/api/activity')
+        expect(url).toBe('https://hub.example/cli/activity')
         expect(config?.params).toEqual({ since: 1, until: 2 })
-        expect(config?.headers?.Authorization).toBe('Bearer jwt')
+        expect(config?.headers?.Authorization).toBe('Bearer token')
     })
 
     it('says when the hub is too old, the token is refused, or the request fails', async () => {
@@ -86,7 +86,7 @@ describe('fetchActivity', () => {
         }).catch((error: ActivityError) => error.code)
 
         expect(await run({ status: 404, data: 'Not Found' })).toBe('hub_too_old')
-        expect(await run({ status: 200, data: {} }, { status: 401, data: { error: 'Invalid token' } })).toBe('auth_failed')
+        expect(await run({ status: 401, data: { error: 'Invalid token' } })).toBe('auth_failed')
         expect(await run({ status: 400, data: { error: 'The window can be at most 31 days' } })).toBe('request_failed')
     })
 

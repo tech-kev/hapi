@@ -1,10 +1,8 @@
 /**
- * Hub HTTP helpers for CLI commands that read the hub's REST API
- * (e.g. `hapi usage` activity). They resolve the configured hub URL and
- * exchange the CLI access token for a short-lived JWT.
+ * Hub HTTP helpers for CLI commands that read the hub's `/cli` routes
+ * (e.g. `hapi usage` activity) with CLI_API_TOKEN as bearer.
  */
 
-import type { AxiosInstance } from 'axios'
 import { configuration } from '@/configuration'
 import { getAuthToken } from '@/api/auth'
 import { buildHubRequestHeaders } from '@/api/hubExtraHeaders'
@@ -49,47 +47,9 @@ export function resolveAccessToken(accessToken?: string): string {
     return token
 }
 
-function authFailedMessage(apiUrl: string, detail: string): string {
-    return `failed to exchange access token for JWT (${detail}). Hub URL: ${apiUrl}. ${AUTH_RECOVERY_HINT}`
-}
-
-export async function exchangeJwt(
-    apiUrl: string,
-    accessToken: string,
-    http: AxiosInstance
-): Promise<string> {
-    try {
-        const response = await http.post(
-            `${apiUrl}/api/auth`,
-            { accessToken },
-            {
-                headers: buildHubRequestHeaders({ 'Content-Type': 'application/json' }),
-                timeout: 10_000,
-                validateStatus: () => true
-            }
-        )
-        const token = typeof response.data?.token === 'string' ? response.data.token : ''
-        if (response.status < 200 || response.status >= 300 || !token) {
-            const detail = typeof response.data?.error === 'string'
-                ? response.data.error
-                : `HTTP ${response.status}`
-            throw new HubHttpError('auth_failed', authFailedMessage(apiUrl, detail))
-        }
-        return token
-    } catch (error) {
-        if (error instanceof HubHttpError) {
-            throw error
-        }
-        throw new HubHttpError(
-            'auth_failed',
-            authFailedMessage(apiUrl, error instanceof Error ? error.message : String(error))
-        )
-    }
-}
-
-export function authHeaders(jwt: string): Record<string, string> {
+export function authHeaders(accessToken: string): Record<string, string> {
     return buildHubRequestHeaders({
-        Authorization: `Bearer ${jwt}`,
+        Authorization: `Bearer ${accessToken}`,
         'Content-Type': 'application/json'
     })
 }

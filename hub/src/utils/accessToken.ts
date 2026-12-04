@@ -30,5 +30,11 @@ export function parseAccessToken(raw: string): ParsedAccessToken | null {
         return null
     }
 
+    // This fork serves a single namespace; per-token namespace suffixes
+    // (`CLI_API_TOKEN:<namespace>`) are refused.
+    if (namespace !== DEFAULT_NAMESPACE) {
+        return null
+    }
+
     return { baseToken, namespace }
 }

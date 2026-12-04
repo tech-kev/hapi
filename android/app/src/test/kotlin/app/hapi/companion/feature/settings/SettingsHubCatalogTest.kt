@@ -14,14 +14,13 @@ import kotlin.test.assertTrue
 class SettingsHubCatalogTest {
 
     @Test
-    fun `owners see general passkeys usage and storage in catalog order`() {
+    fun `owners see general usage and storage in catalog order`() {
         val routes = SettingsHubCatalog.visibleEntries(SettingsHubState(isOwner = true))
             .map { it.route }
 
         assertEquals(
             listOf(
                 Routes.SETTINGS_GENERAL,
-                Routes.SETTINGS_PASSKEYS,
                 Routes.SETTINGS_USAGE,
                 Routes.SETTINGS_STORAGE,
             ),
@@ -30,11 +29,11 @@ class SettingsHubCatalogTest {
     }
 
     @Test
-    fun `non-owners see only the ungated general and passkeys categories`() {
+    fun `non-owners see only the ungated general category`() {
         val routes = SettingsHubCatalog.visibleEntries(SettingsHubState(isOwner = false))
             .map { it.route }
 
-        assertEquals(listOf(Routes.SETTINGS_GENERAL, Routes.SETTINGS_PASSKEYS), routes)
+        assertEquals(listOf(Routes.SETTINGS_GENERAL), routes)
     }
 
     @Test

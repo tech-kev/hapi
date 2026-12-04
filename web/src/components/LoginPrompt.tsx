@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ApiClient } from '@/api/client'
+import { ApiClient, ApiError } from '@/api/client'
 import { AUTH_PROXY_REDIRECT_MESSAGE, openAuthProxySignIn } from '@/api/authProxy'
 import { LanguageSwitcher } from '@/components/LanguageSwitcher'
 import { Spinner } from '@/components/Spinner'
@@ -12,7 +12,8 @@ type LoginPromptProps = {
     mode?: 'login' | 'reconnect'
     onReconnect?: () => void
     onChooseHub?: () => void
-    onLogin?: (token: string) => void
+    /** Receives the refresh token from a successful sign-in. */
+    onLogin?: (refreshToken: string) => void
     baseUrl: string
     serverUrl: string | null
     setServerUrl: (input: string) => ServerUrlResult
@@ -24,19 +25,31 @@ type LoginPromptProps = {
 export function LoginPrompt(props: LoginPromptProps) {
     const { t } = useTranslation()
     const isReconnecting = props.mode === 'reconnect'
-    const [accessToken, setAccessToken] = useState('')
+    const [username, setUsername] = useState('')
+    const [password, setPassword] = useState('')
+    const [setupRequired, setSetupRequired] = useState(false)
     const [isLoading, setIsLoading] = useState(false)
     const [error, setError] = useState<string | null>(null)
     const [isServerDialogOpen, setIsServerDialogOpen] = useState(false)
     const [serverInput, setServerInput] = useState(props.serverUrl ?? '')
     const [serverError, setServerError] = useState<string | null>(null)
 
+    // Tell the operator up front when the hub has no admin account yet.
+    useEffect(() => {
+        if (isReconnecting) return
+        let cancelled = false
+        new ApiClient('', { baseUrl: props.baseUrl }).getAuthStatus()
+            .then((status) => { if (!cancelled) setSetupRequired(status.setupRequired) })
+            .catch(() => { /* the login attempt reports reachability */ })
+        return () => { cancelled = true }
+    }, [isReconnecting, props.baseUrl])
+
     const handleSubmit = useCallback(async (e: React.FormEvent) => {
         e.preventDefault()
 
-        const trimmedToken = accessToken.trim()
-        if (!trimmedToken) {
-            setError(t('login.error.enterToken'))
+        const trimmedUsername = username.trim()
+        if (!trimmedUsername || !password) {
+            setError(t('login.error.enterCredentials'))
             return
         }
 
@@ -50,21 +63,25 @@ export function LoginPrompt(props: LoginPromptProps) {
         setError(null)
 
         try {
-            // Validate token by attempting to authenticate
             const client = new ApiClient('', { baseUrl: props.baseUrl })
-            await client.authenticate({ accessToken: trimmedToken })
-            // If successful, pass token to parent
-            if (!props.onLogin) {
+            const auth = await client.login(trimmedUsername, password)
+            if (!props.onLogin || !auth.refreshToken) {
                 setError(t('login.error.loginUnavailable'))
                 return
             }
-            props.onLogin(trimmedToken)
+            setPassword('')
+            props.onLogin(auth.refreshToken)
         } catch (e) {
-            setError(e instanceof Error ? e.message : t('login.error.authFailed'))
+            if (e instanceof ApiError && e.code === 'setup_required') {
+                setSetupRequired(true)
+                setError(null)
+            } else {
+                setError(e instanceof Error ? e.message : t('login.error.authFailed'))
+            }
         } finally {
             setIsLoading(false)
         }
-    }, [accessToken, props, t])
+    }, [username, password, props, t])
 
     useEffect(() => {
         if (!isServerDialogOpen) {
@@ -132,12 +149,32 @@ export function LoginPrompt(props: LoginPromptProps) {
                         {props.onChooseHub ? <Button type="button" variant="secondary" className="w-full" onClick={props.onChooseHub}>Sign out and choose hub</Button> : null}
                     </div>
                 ) : <form onSubmit={handleSubmit} className="space-y-4">
-                    <div>
+                    {setupRequired ? (
+                        <div role="note" className="rounded-lg border border-[var(--app-border)] bg-[var(--app-subtle-bg)] px-3 py-2.5 text-sm">
+                            {t('login.setupRequired')}
+                        </div>
+                    ) : null}
+                    <div className="space-y-3">
+                        <input
+                            type="text"
+                            name="username"
+                            value={username}
+                            onChange={(e) => setUsername(e.target.value)}
+                            placeholder={t('login.username')}
+                            aria-label={t('login.username')}
+                            autoComplete="username"
+                            autoCapitalize="none"
+                            spellCheck={false}
+                            disabled={isLoading}
+                            className="w-full px-3 py-2.5 rounded-lg border border-[var(--app-border)] bg-[var(--app-bg)] text-[var(--app-fg)] placeholder:text-[var(--app-hint)] focus:outline-none focus:ring-2 focus:ring-[var(--app-button)] focus:border-transparent disabled:opacity-50"
+                        />
                         <input
                             type="password"
-                            value={accessToken}
-                            onChange={(e) => setAccessToken(e.target.value)}
-                            placeholder={t('login.placeholder')}
+                            name="password"
+                            value={password}
+                            onChange={(e) => setPassword(e.target.value)}
+                            placeholder={t('login.password')}
+                            aria-label={t('login.password')}
                             autoComplete="current-password"
                             disabled={isLoading}
                             className="w-full px-3 py-2.5 rounded-lg border border-[var(--app-border)] bg-[var(--app-bg)] text-[var(--app-fg)] placeholder:text-[var(--app-hint)] focus:outline-none focus:ring-2 focus:ring-[var(--app-button)] focus:border-transparent disabled:opacity-50"
@@ -163,7 +200,7 @@ export function LoginPrompt(props: LoginPromptProps) {
 
                     <button
                         type="submit"
-                        disabled={isLoading || !accessToken.trim()}
+                        disabled={isLoading || !username.trim() || !password}
                         aria-busy={isLoading}
                         className="w-full py-2.5 rounded-lg bg-[var(--app-button)] text-[var(--app-button-text)] font-medium disabled:opacity-50 hover:opacity-90 transition-opacity inline-flex items-center justify-center gap-2"
                     >

@@ -11,7 +11,7 @@ import type { UpdateHubSettingsRequest } from '@hapi/protocol/apiTypes'
 import type { ResolvedPeerSpawnDefaults } from '@hapi/protocol/peerSpawnDefaults'
 import { useTranslation, type Locale } from '@/lib/use-translation'
 import { useAppContext } from '@/lib/app-context'
-import { CompanionPairing } from '@/components/settings/CompanionPairing'
+import { AccountSettings } from '@/components/settings/AccountSettings'
 import { PushNotificationsControl } from '@/components/settings/PushNotificationsControl'
 import { SettingsChoiceGroup, SettingsPageContent, SettingsRow, SettingsSection, SettingsSwitch } from '@/components/settings/SettingsPrimitives'
 import { useFeatures, usePatchFeatures } from '@/hooks/queries/useFeatures'
@@ -39,7 +39,7 @@ function getNamespace(token: string | null): string | null {
 
 export default function SettingsGeneralPage() {
     const { t, locale, setLocale } = useTranslation()
-    const { api, baseUrl, token } = useAppContext()
+    const { api, token } = useAppContext()
     const queryClient = useQueryClient()
     const isOwner = getNamespace(token) === 'default'
     const { features, isLoading: featuresLoading } = useFeatures(api)
@@ -221,10 +221,8 @@ export default function SettingsGeneralPage() {
                     ) : null}
                 </SettingsSection>
             ) : null}
-            <SettingsSection title={t('settings.companion.title')}>
-                <div className="px-3 py-3">
-                    <CompanionPairing baseUrl={baseUrl} />
-                </div>
+            <SettingsSection title={t('settings.account.title')}>
+                <AccountSettings />
             </SettingsSection>
         </SettingsPageContent>
     )

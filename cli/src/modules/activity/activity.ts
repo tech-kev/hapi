@@ -1,5 +1,5 @@
 /**
- * When agents were working, from the hub's GET /api/activity, for
+ * When agents were working, from the hub's GET /cli/activity, for
  * `hapi usage`. Other tools (e.g. time trackers) read the `--json` output, so
  * its shape is versioned by `ACTIVITY_REPORT_SCHEMA`.
  */
@@ -10,7 +10,6 @@ import { readSettings } from '@/persistence'
 import {
     HubHttpError,
     authHeaders,
-    exchangeJwt,
     resolveAccessToken,
     resolveApiUrl
 } from '@/modules/common/hubHttp'
@@ -84,10 +83,10 @@ export async function fetchActivity(options: FetchActivityOptions): Promise<Acti
     }
     const http = options.http ?? axios
     let apiUrl: string
-    let jwt: string
+    let accessToken: string
     try {
         apiUrl = resolveApiUrl(options.apiUrl)
-        jwt = await exchangeJwt(apiUrl, resolveAccessToken(options.accessToken), http)
+        accessToken = resolveAccessToken(options.accessToken)
     } catch (error) {
         if (error instanceof HubHttpError) {
             throw new ActivityError(error.code === 'auth_failed' ? 'auth_failed' : 'bad_args', error.message)
@@ -97,9 +96,9 @@ export async function fetchActivity(options: FetchActivityOptions): Promise<Acti
 
     let response
     try {
-        response = await http.get(`${apiUrl}/api/activity`, {
+        response = await http.get(`${apiUrl}/cli/activity`, {
             params: { since: options.since, until: options.until },
-            headers: authHeaders(jwt),
+            headers: authHeaders(accessToken),
             timeout: 30_000,
             validateStatus: () => true
         })

@@ -6,6 +6,10 @@ type AppContextValue = {
     token: string
     baseUrl: string
     titleSuggestionAvailable?: boolean
+    /** Revoke this browser's refresh token and return to the login screen. */
+    signOut?: () => Promise<void>
+    /** Store the refresh token issued after a password change. */
+    replaceRefreshToken?: (refreshToken: string) => void
 }
 
 const AppContext = createContext<AppContextValue | null>(null)

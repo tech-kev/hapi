@@ -6,7 +6,8 @@ import { isAuthRejectionStatus, type AuthConnectionFailure } from '@/lib/authCon
 
 const AUTH_REQUEST_TIMEOUT_MS = 15_000
 
-export type AuthSource = { type: 'accessToken'; token: string }
+/** A stored refresh token from `POST /api/auth/login` (never the password). */
+export type AuthSource = { type: 'refreshToken'; token: string }
 
 function decodeJwtExpMs(token: string): number | null {
     const parts = token.split('.')
@@ -26,10 +27,6 @@ function decodeJwtExpMs(token: string): number | null {
     } catch {
         return null
     }
-}
-
-function getAuthPayload(source: AuthSource): { accessToken: string } {
-    return { accessToken: source.token }
 }
 
 type AuthErrorKind = 'rejected' | 'redirected' | 'transient'
@@ -137,7 +134,7 @@ export function useAuth(authSource: AuthSource | null, baseUrl: string): {
             const timeout = setTimeout(() => { timedOut = true; controller.abort() }, AUTH_REQUEST_TIMEOUT_MS)
             try {
                 const client = new ApiClient('', { baseUrl })
-                const auth = await client.authenticate(getAuthPayload(currentSource), { signal: controller.signal })
+                const auth = await client.refreshSession(currentSource.token, { signal: controller.signal })
                 if (controller.signal.aborted) throw controller.signal.reason
                 if (authEpochRef.current !== epoch) {
                     return null
