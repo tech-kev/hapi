@@ -139,12 +139,15 @@ export function MachineSummaryRow(props: { machine: MachineFilterItem }) {
     const hasHealth = Boolean(props.machine.healthPresentation?.metrics.length)
 
     const content = (
+        // Two lines so a narrow sidebar shortens the metrics instead of cutting them off.
         <span
-            className="flex min-w-0 items-center gap-1.5"
+            className="flex min-w-0 max-w-full flex-col"
             aria-describedby={hasHealth ? tooltipId : undefined}
         >
-            <span className="max-w-32 truncate text-[var(--app-fg)]">{props.machine.label}</span>
-            <span className="shrink-0 tabular-nums text-[var(--app-hint)]">({props.machine.sessionCount})</span>
+            <span className="flex min-w-0 items-center gap-1.5">
+                <span className="min-w-0 truncate text-[var(--app-fg)]">{props.machine.label}</span>
+                <span className="shrink-0 tabular-nums text-[var(--app-hint)]">({props.machine.sessionCount})</span>
+            </span>
             {hasHealth ? (
                 <span className="min-w-0 truncate tabular-nums text-[var(--app-hint)]">
                     {formatMachineHealthInline(props.machine.healthPresentation!, t('machine.health.diskInline'))}
@@ -154,13 +157,14 @@ export function MachineSummaryRow(props: { machine: MachineFilterItem }) {
     )
 
     return (
-        <div className="flex items-center px-2 pb-2 text-xs">
+        <div className="flex min-w-0 items-center px-2 pb-2 text-xs">
             {hasHealth ? (
                 // Same popup treatment as the filter chips: hidden below md
                 // (the inline metrics above already cover touch layouts).
                 <HoverTooltip
                     id={tooltipId}
                     target={content}
+                    className="min-w-0 max-w-full"
                     side="bottom"
                     align="start"
                     tooltipClassName="pointer-events-auto before:absolute before:inset-x-0 before:-top-1 before:h-1 before:content-[''] px-3 py-2 min-w-[19rem] max-md:hidden"

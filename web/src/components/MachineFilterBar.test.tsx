@@ -152,7 +152,7 @@ describe('MachineSummaryRow', () => {
     it('keeps full capacity details in a hover popup like the filter chips', () => {
         renderSummary(defaultMachines[1])
 
-        const content = screen.getByText('Teemo').parentElement!
+        const content = screen.getByText('Teemo').closest('[aria-describedby]')!
         const describedBy = content.getAttribute('aria-describedby')
         expect(describedBy).toBeTruthy()
 
