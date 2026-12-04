@@ -56,6 +56,12 @@ scripts/deploy-dev.sh build      # build only (cli/dist-exe/<target>/{hapi,build
    ```bash
    sudo -u hapi bash -c 'set -a; . /etc/hapi/prod.env; exec /opt/hapi/prod/current/hapi setup'
    ```
+5. Make the hub reachable from the LAN if needed. By default it binds to `127.0.0.1` only, so `http://<vm-ip>:3006` is refused. Add to `/etc/hapi/prod.env`, then run `sudo systemctl restart hapi-prod-hub.service`:
+   ```
+   HAPI_LISTEN_HOST=0.0.0.0
+   HAPI_PUBLIC_URL=http://<vm-ip>:3006
+   ```
+   This is plain HTTP. Web Push, PWA install and the release Android app (HTTPS only) need HTTPS, for example through a reverse proxy. `prod.env` survives promotes; this step is one-time.
 
 ## Promote flow (`hapi-promote <release>`)
 
