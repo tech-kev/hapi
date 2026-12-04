@@ -26,7 +26,6 @@ See `src/configuration.ts` for all options.
 
 ### Optional (Voice)
 
-Dictation and voice-assistant provider keys can also be added from **Settings → Voice** (stored in `settings.json` under `providerCredentials`; env vars still win when set at process start).
 
 - `ELEVENLABS_API_KEY` - ElevenLabs API key for voice assistant + dictation.
 - `ELEVENLABS_AGENT_ID` - Custom ElevenLabs agent ID (auto-created if not set).

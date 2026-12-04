@@ -25,7 +25,6 @@ const commandMap = new Map<string, () => Promise<CommandDefinition>>([
     ...REMOVED_AGENT_COMMANDS.map((name) => [name, async () => removedAgentCommand(name)] as const),
     ['auth', async () => (await import('./auth')).authCommand],
     ['claude', async () => (await import('./claude')).claudeCommand],
-    ['connect', async () => (await import('./connect')).connectCommand],
     ['hub', async () => (await import('./hub')).hubCommand],
     ['server', async () => ({ ...(await import('./hub')).hubCommand, name: 'server' })],
     ['hook-forwarder', async () => (await import('./hookForwarder')).hookForwarderCommand],
@@ -33,7 +32,6 @@ const commandMap = new Map<string, () => Promise<CommandDefinition>>([
     ['resume', async () => (await import('./resume')).resumeCommand],
     ['runner', async () => (await import('./runner')).runnerCommand],
     ['setup', async () => (await import('./setup')).setupCommand],
-    ['notify', async () => (await import('./notify')).notifyCommand],
     ['link-pr', async () => (await import('./linkPr')).linkPrCommand],
     ['job', async () => (await import('./job')).jobCommand],
     ['usage', async () => (await import('./usage')).usageCommand]
