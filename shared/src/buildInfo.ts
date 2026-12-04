@@ -1,1 +1,1 @@
-export const APP_VERSION = '0.37.1-kev.0'
+export const APP_VERSION = '0.37.1-kev.1'
