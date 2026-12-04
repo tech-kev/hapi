@@ -1,4 +1,4 @@
-import packageJson from '../../package.json'
+import { formatCliVersion } from '@/buildInfo'
 import { getCliArgs } from '@/utils/cliArgs'
 import { ensureLoopbackProxyBypass } from '@/utils/proxyEnv'
 import { printCliHelp } from './help'
@@ -12,7 +12,7 @@ export async function runCli(): Promise<void> {
     }
 
     if (args[0] === '-v' || args[0] === '--version') {
-        console.log(`hapi version: ${packageJson.version}`)
+        console.log(formatCliVersion())
         return
     }
 

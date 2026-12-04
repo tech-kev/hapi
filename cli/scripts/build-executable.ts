@@ -1,5 +1,7 @@
 import { dirname, isAbsolute, join } from 'node:path';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const DEFAULT_TARGETS = [
@@ -204,7 +206,35 @@ function ensureEmbeddedAssetsManifest(workspaceRoot: string, includeWebAssets: b
     writeStubEmbeddedAssets(workspaceRoot);
 }
 
-async function buildTarget(projectRoot: string, target: string, outdir: string, name: string): Promise<void> {
+type GitBuildState = {
+    gitHash: string;
+    dirty: boolean;
+    tag: string | null;
+};
+
+function git(workspaceRoot: string, args: string[]): string | null {
+    try {
+        return execFileSync('git', args, { cwd: workspaceRoot, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    } catch {
+        return null;
+    }
+}
+
+// Captured before any build step writes generated (ignored) files.
+function readGitBuildState(workspaceRoot: string): GitBuildState {
+    const gitHash = git(workspaceRoot, ['rev-parse', '--short=12', 'HEAD']) ?? 'unknown';
+    const status = git(workspaceRoot, ['status', '--porcelain', '--untracked-files=normal']);
+    const dirty = status === null ? true : status.length > 0;
+    const tags = git(workspaceRoot, ['tag', '--points-at', 'HEAD', '--list', 'v*'])?.split('\n').filter(Boolean) ?? [];
+    const tag = tags.find((t) => /-kev\./.test(t)) ?? tags[0] ?? null;
+    return { gitHash, dirty, tag };
+}
+
+function sha256File(path: string): string {
+    return createHash('sha256').update(readFileSync(path)).digest('hex');
+}
+
+async function buildTarget(projectRoot: string, target: string, outdir: string, name: string, gitState: GitBuildState): Promise<void> {
     const { platform, arch } = parseTarget(target);
     assertArchivesExist(projectRoot, platform, arch);
     const outputName = platform === 'win32' ? `${name}.exe` : name;
@@ -224,6 +254,9 @@ async function buildTarget(projectRoot: string, target: string, outdir: string, 
         '--bytecode',
         '--format=esm',
         `--feature=${featureFlag}`,
+        `--define=HAPI_BUILD_GIT_HASH=${JSON.stringify(gitState.gitHash)}`,
+        `--define=HAPI_BUILD_GIT_DIRTY=${JSON.stringify(String(gitState.dirty))}`,
+        `--define=HAPI_BUILD_GIT_TAG=${JSON.stringify(gitState.tag ?? '')}`,
         `--target=${target}`,
         `--outfile=${outfile}`,
         join(projectRoot, 'src', 'bootstrap.ts')
@@ -243,6 +276,20 @@ async function buildTarget(projectRoot: string, target: string, outdir: string, 
     if (exitCode !== 0) {
         throw new Error(`Build failed for target ${target} (exit ${exitCode})`);
     }
+
+    const pkg = JSON.parse(readFileSync(join(projectRoot, 'package.json'), 'utf-8')) as { version: string };
+    const buildInfo = {
+        version: pkg.version,
+        gitHash: gitState.gitHash,
+        dirty: gitState.dirty,
+        tag: gitState.tag,
+        target,
+        file: outputName,
+        sha256: sha256File(outfile),
+        builtAt: new Date().toISOString()
+    };
+    writeFileSync(join(dirname(outfile), 'build-info.json'), JSON.stringify(buildInfo, null, 2) + '\n');
+    console.log(`[build:exe] build-info: ${JSON.stringify(buildInfo)}`);
 }
 
 async function main(): Promise<void> {
@@ -270,10 +317,11 @@ async function main(): Promise<void> {
     const resolvedTarget = buildAll ? undefined : resolveTarget(target);
     const targets = buildAll ? DEFAULT_TARGETS : [resolvedTarget!];
 
+    const gitState = readGitBuildState(workspaceRoot);
     ensureEmbeddedAssetsManifest(workspaceRoot, includeWebAssets);
 
     for (const targetName of targets) {
-        await buildTarget(projectRoot, targetName, outdir, name);
+        await buildTarget(projectRoot, targetName, outdir, name, gitState);
     }
 }
 
