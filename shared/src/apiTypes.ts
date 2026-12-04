@@ -123,6 +123,25 @@ export const UpdateHubSettingsRequestSchema = z
 
 export type UpdateHubSettingsRequest = z.infer<typeof UpdateHubSettingsRequestSchema>
 
+/** Web UI settings synced across browsers: localStorage key → value. */
+export const WebSettingsResponseSchema = z.object({
+    settings: z.record(z.string(), z.string()),
+    /** 0 until a browser first uploads its settings. */
+    revision: z.number().int().nonnegative()
+})
+
+export type WebSettingsResponse = z.infer<typeof WebSettingsResponseSchema>
+
+/** Patch: a string sets the key, null removes it (back to default). */
+export const UpdateWebSettingsRequestSchema = z.object({
+    settings: z.record(
+        z.string().min(1).max(200).regex(/^hapi/),
+        z.string().max(64 * 1024).nullable()
+    ).refine((patch) => Object.keys(patch).length <= 200, { message: 'Too many keys' })
+})
+
+export type UpdateWebSettingsRequest = z.infer<typeof UpdateWebSettingsRequestSchema>
+
 export const CreateMachineResponseSchema = z.object({
     machine: MachineSchema
 })

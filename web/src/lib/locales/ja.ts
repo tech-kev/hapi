@@ -1422,7 +1422,7 @@ export default {
   'settings.about.appVersion': 'アプリのバージョン',
   'settings.about.protocolVersion': 'プロトコルのバージョン',
   'settings.about.backup.title': '設定',
-  'settings.about.backup.description': 'このブラウザにのみ保存されます。',
+  'settings.about.backup.description': 'Hub を通じてすべてのブラウザーに同期されます（フォントサイズと入力バーは端末ごと）。',
   'settings.about.backup.exportButton': 'エクスポート',
   'settings.about.backup.importButton': 'インポート',
   'settings.about.backup.importError': 'このファイルは HAPI の設定のエクスポートではありません。',

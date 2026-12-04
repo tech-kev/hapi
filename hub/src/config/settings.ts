@@ -48,6 +48,10 @@ export interface Settings {
     followUpDefault?: 'queue' | 'steer'
     /** Directory new sessions start in (the form asks only for the folder below it). */
     defaultSessionBaseDir?: string
+    /** Web UI settings synced across browsers (localStorage key → value). */
+    webSettings?: Record<string, string>
+    /** Bumped on every webSettings write so clients can skip unchanged pulls. */
+    webSettingsRevision?: number
 }
 
 export function getSettingsFile(dataDir: string): string {

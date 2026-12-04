@@ -3,6 +3,7 @@ import { PROTOCOL_VERSION } from '@hapi/protocol'
 import { useTranslation } from '@/lib/use-translation'
 import { downloadBlob } from '@/lib/file-download'
 import { exportSettings, importSettings } from '@/lib/settingsTransfer'
+import { flushPendingSettings } from '@/lib/settingsSync'
 import { SettingsPageContent, SettingsRow, SettingsSection } from '@/components/settings/SettingsPrimitives'
 
 const buttonClassName = 'cursor-pointer rounded-lg bg-[var(--app-button)] px-3 py-2 text-sm font-medium text-[var(--app-button-text)]'
@@ -27,7 +28,9 @@ export default function SettingsAboutPage() {
             setImportError(true)
             return
         }
-        // Hooks cache their values on mount; reload so every setting is re-read.
+        // Hooks cache their values on mount; reload so every setting is re-read,
+        // after the imported values reached the hub.
+        await flushPendingSettings()
         window.location.reload()
     }
 

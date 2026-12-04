@@ -28,6 +28,7 @@ import { CLAUDE_LOCAL_SESSION_SOURCE } from './routes/localSessions/sources'
 import { createPushRoutes } from './routes/push'
 import { createDevicesRoutes } from './routes/devices'
 import { createHubSettingsRoutes } from './routes/hubSettings'
+import { createWebSettingsRoutes } from './routes/webSettings'
 import type { SSEManager } from '../sse/sseManager'
 import type { VisibilityTracker } from '../visibility/visibilityTracker'
 import type { Server as BunServer, ServerWebSocket } from 'bun'
@@ -244,6 +245,7 @@ export function createWebApp(options: {
     app.route('/api', createMachinesRoutes(options.getSyncEngine, { dataDir: configuration.dataDir }))
     app.route('/api', createStorageRoutes(configuration.dbPath))
     app.route('/api', createHubSettingsRoutes(configuration.dataDir, options.getSyncEngine))
+    app.route('/api', createWebSettingsRoutes(configuration.dataDir))
     app.route('/api', createUsageRoutes(options.store, options.getSyncEngine))
     app.route('/api', createActivityRoutes(options.store))
     app.route('/api', createGitRoutes(options.getSyncEngine))

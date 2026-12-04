@@ -1490,7 +1490,7 @@ export default {
   'settings.about.appVersion': '应用版本',
   'settings.about.protocolVersion': '协议版本',
   'settings.about.backup.title': '设置',
-  'settings.about.backup.description': '仅保存在当前浏览器。',
+  'settings.about.backup.description': '通过 Hub 同步到所有浏览器（字体大小和输入栏布局按设备保存）。',
   'settings.about.backup.exportButton': '导出',
   'settings.about.backup.importButton': '导入',
   'settings.about.backup.importError': '此文件不是 HAPI 设置导出文件。',

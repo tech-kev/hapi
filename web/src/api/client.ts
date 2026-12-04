@@ -81,6 +81,8 @@ import type {
     SqliteStorageUsageResponse,
     HubSettingsResponse,
     UpdateHubSettingsRequest,
+    UpdateWebSettingsRequest,
+    WebSettingsResponse,
     UsageQuotasResponse,
     UsageSummaryResponse,
     UploadFileResponse
@@ -1067,6 +1069,17 @@ export class ApiClient {
         return await this.request<HubSettingsResponse>('/api/hub-settings', {
             method: 'PUT',
             body: JSON.stringify(settings)
+        })
+    }
+
+    async getWebSettings(): Promise<WebSettingsResponse> {
+        return await this.request<WebSettingsResponse>('/api/web-settings')
+    }
+
+    async updateWebSettings(patch: UpdateWebSettingsRequest): Promise<WebSettingsResponse> {
+        return await this.request<WebSettingsResponse>('/api/web-settings', {
+            method: 'PUT',
+            body: JSON.stringify(patch)
         })
     }
 

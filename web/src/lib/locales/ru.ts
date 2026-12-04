@@ -1315,7 +1315,7 @@ export default {
   'settings.about.appVersion': 'Версия приложения',
   'settings.about.protocolVersion': 'Версия протокола',
   'settings.about.backup.title': 'Настройки',
-  'settings.about.backup.description': 'Хранятся только в этом браузере.',
+  'settings.about.backup.description': 'Синхронизируются через хаб со всеми браузерами (размеры шрифта и панель ввода — отдельно для каждого устройства).',
   'settings.about.backup.exportButton': 'Экспорт',
   'settings.about.backup.importButton': 'Импорт',
   'settings.about.backup.importError': 'Этот файл не является экспортом настроек HAPI.',

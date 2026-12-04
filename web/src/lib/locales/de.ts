@@ -1139,7 +1139,7 @@ export default {
   'settings.about.appVersion': 'App-Version',
   'settings.about.protocolVersion': 'Protokollversion',
   'settings.about.backup.title': 'Einstellungen',
-  'settings.about.backup.description': 'Nur in diesem Browser gespeichert.',
+  'settings.about.backup.description': 'Werden über den Hub mit allen Browsern synchronisiert (Schriftgrößen und Composer-Leiste bleiben pro Gerät).',
   'settings.about.backup.exportButton': 'Exportieren',
   'settings.about.backup.importButton': 'Importieren',
   'settings.about.backup.importError': 'Diese Datei ist kein HAPI-Einstellungsexport.',

@@ -27,6 +27,7 @@ import { translateInputRequestTitle } from '@/lib/input-request-toast'
 import { requireHubUrlForLogin } from '@/lib/runtime-config'
 import { getAppGlobalSseSubscription, getAppSessionSseSubscription } from '@/lib/appSseSubscriptions'
 import { canUseAppBadging, useAppBadge } from '@/hooks/useAppBadge'
+import { useSettingsSync } from '@/hooks/useSettingsSync'
 import { useAppBadgePreference } from '@/hooks/useAppBadgePreference'
 import { reconcileQueuedStateAfterConnect } from '@/lib/queued-state-reconciliation'
 import { LoginPrompt } from '@/components/LoginPrompt'
@@ -201,6 +202,7 @@ function AppInner() {
         hasError: Boolean(appBadgeSessionsError),
     })
     const { isSupported: isPushSupported, permission: pushPermission, subscribe } = usePushNotifications(api)
+    useSettingsSync(api)
 
     useEffect(() => {
         if (baseUrlRef.current === baseUrl) {
