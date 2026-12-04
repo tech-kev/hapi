@@ -1,0 +1,14 @@
+[Unit]
+Description=HAPI Dev Hub (fork, port 3007)
+After=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/hapi/dev.env
+Environment=PATH=%h/.npm-global/bin:%h/.bun/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/opt/hapi/dev/current/hapi hub --no-relay
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,20 @@
+[Unit]
+Description=HAPI Dev Runner (fork, workspace ~/projekte-dev)
+After=hapi-dev-hub.service
+Requires=hapi-dev-hub.service
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/hapi/dev.env
+Environment=PATH=%h/.npm-global/bin:%h/.bun/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=HAPI_RUNNER_SUPERVISED=1
+# deploy-dev.sh restarts the runner explicitly; no mtime-based self-handoff under systemd.
+Environment=HAPI_DISABLE_VERSION_HANDOFF=1
+ExecStart=/opt/hapi/dev/current/hapi runner start-sync --workspace-root %h/projekte-dev
+# Sessions spawned by the runner outlive runner restarts.
+KillMode=process
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

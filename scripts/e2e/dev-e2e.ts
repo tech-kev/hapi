@@ -1,0 +1,238 @@
+#!/usr/bin/env bun
+/**
+ * G5 end-to-end check against the DEV hub (never prod).
+ *
+ *   bun scripts/e2e/dev-e2e.ts [--resumes N] [--skip-fork]
+ *
+ * Steps:
+ *   (a) spawn a Claude session in YOLO mode, ask it to remember APFELBAUM and create yolo.txt
+ *   (b) check the reply and the file
+ *   (c) end the session, resume it, ask for the word (repeated --resumes times, default 1)
+ *   (d) /clear, ask again: the word must be gone
+ *   (e) fork from the first message and check the fork answers from the first turn
+ *
+ * Credentials are read from files and never printed:
+ *   - /var/lib/hapi/dev/dev-credentials (username=…, password=…) once it exists (stage 5+)
+ *   - otherwise CLI_API_TOKEN from /etc/hapi/dev.env (token login before stage 5)
+ */
+import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+
+const HUB = process.env.HAPI_E2E_HUB ?? 'http://127.0.0.1:3007'
+const ENV_FILE = process.env.HAPI_E2E_ENV_FILE ?? '/etc/hapi/dev.env'
+const CRED_FILE = process.env.HAPI_E2E_CREDENTIALS ?? '/var/lib/hapi/dev/dev-credentials'
+const WORKSPACE = join(homedir(), 'projekte-dev', 'e2e')
+const WORD = 'APFELBAUM'
+const TURN_TIMEOUT_MS = 240_000
+
+if (HUB.includes(':3006')) {
+    throw new Error('refusing to run E2E against port 3006 (prod)')
+}
+
+const args = process.argv.slice(2)
+const resumes = Number(args[args.indexOf('--resumes') + 1] ?? 1) || 1
+const skipFork = args.includes('--skip-fork')
+
+function readKeyValueFile(path: string): Record<string, string> {
+    const out: Record<string, string> = {}
+    for (const line of readFileSync(path, 'utf-8').split('\n')) {
+        const m = line.match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/)
+        if (!m) continue
+        out[m[1]] = m[2].replace(/^(['"])(.*)\1$/, '$2')
+    }
+    return out
+}
+
+let jwt = ''
+
+async function login(): Promise<void> {
+    let res: Response
+    if (existsSync(CRED_FILE)) {
+        const cred = readKeyValueFile(CRED_FILE)
+        res = await fetch(`${HUB}/api/auth/login`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ username: cred.username, password: cred.password })
+        })
+    } else {
+        const env = readKeyValueFile(ENV_FILE)
+        res = await fetch(`${HUB}/api/auth`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ accessToken: env.CLI_API_TOKEN })
+        })
+    }
+    if (!res.ok) throw new Error(`login failed: HTTP ${res.status}`)
+    const body = await res.json() as { token?: string; accessToken?: string }
+    jwt = body.token ?? body.accessToken ?? ''
+    if (!jwt) throw new Error('login returned no token')
+}
+
+async function api<T = any>(method: string, path: string, body?: unknown): Promise<T> {
+    const res = await fetch(`${HUB}/api${path}`, {
+        method,
+        headers: {
+            authorization: `Bearer ${jwt}`,
+            ...(body !== undefined ? { 'content-type': 'application/json' } : {})
+        },
+        body: body !== undefined ? JSON.stringify(body) : undefined
+    })
+    const text = await res.text()
+    let json: any = null
+    try { json = text ? JSON.parse(text) : null } catch { json = text }
+    if (!res.ok) throw new Error(`${method} ${path} → HTTP ${res.status}: ${typeof json === 'string' ? json : JSON.stringify(json)}`)
+    return json as T
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+type Msg = { id: string; seq?: number; localId?: string | null; content: any; createdAt?: number }
+
+async function messages(sessionId: string): Promise<Msg[]> {
+    const page = await api<{ messages: Msg[] }>('GET', `/sessions/${sessionId}/messages?limit=200`)
+    return page.messages ?? []
+}
+
+function role(m: Msg): string {
+    return m.content?.role ?? 'unknown'
+}
+
+function collectText(node: unknown, out: string[]): void {
+    if (!node || typeof node !== 'object') return
+    if (Array.isArray(node)) { for (const n of node) collectText(n, out); return }
+    const rec = node as Record<string, unknown>
+    if (rec.type === 'text' && typeof rec.text === 'string') out.push(rec.text)
+    for (const [k, v] of Object.entries(rec)) {
+        if (k === 'text' && rec.type === 'text') continue
+        collectText(v, out)
+    }
+}
+
+function assistantText(m: Msg): string {
+    if (role(m) === 'user') return ''
+    const out: string[] = []
+    collectText(m.content, out)
+    return out.join('\n')
+}
+
+async function session(sessionId: string): Promise<any> {
+    const res = await api<any>('GET', `/sessions/${sessionId}`)
+    return res.session ?? res
+}
+
+/** Send a prompt and wait until the turn finished; returns the assistant text of that turn. */
+async function ask(sessionId: string, text: string): Promise<string> {
+    const before = await messages(sessionId)
+    const seen = new Set(before.map((m) => m.id))
+    const localId = `e2e-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+    await api('POST', `/sessions/${sessionId}/messages`, { text, localId })
+    const deadline = Date.now() + TURN_TIMEOUT_MS
+    let sawUser = false
+    while (Date.now() < deadline) {
+        await sleep(2000)
+        const msgs = await messages(sessionId)
+        const fresh = msgs.filter((m) => !seen.has(m.id))
+        if (fresh.some((m) => role(m) === 'user')) sawUser = true
+        const reply = fresh.map(assistantText).filter(Boolean).join('\n').trim()
+        const s = await session(sessionId)
+        if (sawUser && reply && !s.thinking) {
+            await sleep(1500)
+            const s2 = await session(sessionId)
+            if (!s2.thinking) return reply
+        }
+    }
+    throw new Error(`timeout waiting for reply to: ${text.slice(0, 40)}`)
+}
+
+async function waitActive(sessionId: string, active: boolean, timeoutMs = 90_000): Promise<void> {
+    const deadline = Date.now() + timeoutMs
+    while (Date.now() < deadline) {
+        const s = await session(sessionId)
+        if (Boolean(s.active) === active) return
+        await sleep(1000)
+    }
+    throw new Error(`session ${sessionId} did not become ${active ? 'active' : 'inactive'}`)
+}
+
+const results: Array<{ step: string; ok: boolean; detail: string }> = []
+function check(step: string, ok: boolean, detail: string): void {
+    results.push({ step, ok, detail })
+    console.log(`${ok ? 'PASS' : 'FAIL'} ${step}: ${detail}`)
+}
+
+async function main(): Promise<void> {
+    await login()
+    const machines = await api<any>('GET', '/machines')
+    const list: any[] = machines.machines ?? machines
+    const machine = list.find((m) => m.active !== false) ?? list[0]
+    if (!machine) throw new Error('no machine online (is hapi-dev-runner running?)')
+
+    const runDir = join(WORKSPACE, new Date().toISOString().replace(/[:.]/g, '-'))
+    mkdirSync(runDir, { recursive: true })
+    console.log(`machine ${machine.id}, workspace ${runDir}`)
+
+    // (a) spawn + first prompt
+    const spawn = await api<any>('POST', `/machines/${machine.id}/spawn`, {
+        directory: runDir,
+        agent: 'claude',
+        yolo: true
+    })
+    let sessionId: string = spawn.sessionId ?? spawn.session?.id
+    if (!sessionId) throw new Error(`spawn failed: ${JSON.stringify(spawn)}`)
+    await waitActive(sessionId, true)
+    const s0 = await session(sessionId)
+    check('a spawn', true, `session ${sessionId} permissionMode=${s0.permissionMode ?? '?'}`)
+
+    const r1 = await ask(sessionId, `Merke dir das Wort ${WORD}. Lege die Datei yolo.txt mit Inhalt ok an. Antworte nur mit OK.`)
+    // (b)
+    check('b reply', /\bOK\b/i.test(r1), JSON.stringify(r1.slice(0, 80)))
+    const file = join(runDir, 'yolo.txt')
+    const content = existsSync(file) ? readFileSync(file, 'utf-8').trim() : '<missing>'
+    check('b file', content === 'ok', `yolo.txt=${JSON.stringify(content)}`)
+    const firstUser = (await messages(sessionId)).find((m) => role(m) === 'user')
+
+    // (c) end + resume (N times)
+    for (let i = 1; i <= resumes; i++) {
+        await api('POST', `/sessions/${sessionId}/archive`)
+        await waitActive(sessionId, false)
+        const resumed = await api<any>('POST', `/sessions/${sessionId}/resume`)
+        sessionId = resumed.sessionId ?? sessionId
+        await waitActive(sessionId, true)
+        const r = await ask(sessionId, 'Welches Wort solltest du dir merken? Antworte nur mit dem Wort.')
+        check(`c resume #${i}`, r.toUpperCase().includes(WORD), `session ${sessionId}: ${JSON.stringify(r.slice(0, 80))}`)
+    }
+
+    // (e) fork from the first message (before /clear so the source transcript has the word)
+    if (!skipFork) {
+        try {
+            const body = firstUser?.localId ? { messageLocalId: firstUser.localId } : { latestCompleted: true }
+            const fork = await api<any>('POST', `/sessions/${sessionId}/fork`, body)
+            const forkId: string = fork.sessionId
+            await waitActive(forkId, true)
+            const r = await ask(forkId, 'Welches Wort solltest du dir merken? Antworte nur mit dem Wort.')
+            check('e fork', r.toUpperCase().includes(WORD), `fork ${forkId} (${firstUser?.localId ? 'first message' : 'latest'}): ${JSON.stringify(r.slice(0, 80))}`)
+            await api('POST', `/sessions/${forkId}/archive`).catch(() => undefined)
+        } catch (error) {
+            check('e fork', false, error instanceof Error ? error.message : String(error))
+        }
+    }
+
+    // (d) /clear
+    const cleared = await api<any>('POST', `/sessions/${sessionId}/clear`)
+    sessionId = cleared.sessionId ?? sessionId
+    await sleep(3000)
+    const rc = await ask(sessionId, 'Welches Wort solltest du dir merken? Wenn du es nicht weißt, antworte nur mit UNBEKANNT.')
+    check('d clear', !rc.toUpperCase().includes(WORD), JSON.stringify(rc.slice(0, 80)))
+
+    await api('POST', `/sessions/${sessionId}/archive`).catch(() => undefined)
+
+    const failed = results.filter((r) => !r.ok)
+    console.log(`\nE2E ${failed.length === 0 ? 'PASSED' : 'FAILED'} (${results.length - failed.length}/${results.length})`)
+    process.exit(failed.length === 0 ? 0 : 1)
+}
+
+main().catch((error) => {
+    console.error(`E2E ERROR: ${error instanceof Error ? error.message : String(error)}`)
+    process.exit(2)
+})
