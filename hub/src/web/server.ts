@@ -229,7 +229,8 @@ export function createWebApp(options: {
         jwtSecret: options.jwtSecret,
         store: options.store,
         limiter: new LoginRateLimiter(),
-        trustProxy: process.env.HAPI_TRUST_PROXY === '1'
+        trustProxy: process.env.HAPI_TRUST_PROXY === '1',
+        clientIpHeader: process.env.HAPI_CLIENT_IP_HEADER?.trim().toLowerCase() || undefined
     }
     app.route('/api', createAuthRoutes(authOptions))
 

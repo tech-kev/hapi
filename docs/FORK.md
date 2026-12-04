@@ -268,7 +268,7 @@ Die Kartierung lief per Subagent, siehe Abschnitt „Kartierung“ unten. Was en
 - Die übrigen Leitfäden unter `docs/guide/` und der Native-Vertrag unter `docs/api/` beschreiben an einigen Stellen noch Upstream-Funktionen (andere Agenten, Relay). Die Hinweise oben und `authentication.md`/`agents.md` haben Vorrang.
 - Android wird nur in CI gebaut (kein lokales SDK). Die Unit-Tests und Lint laufen dort, ein Test auf echter Hardware (Login, Push, Dev-Variante mit `adb reverse`) steht aus.
 - Toter Rest, der sich nicht ohne größeren Umbau herauslösen ließ (siehe Stufen 3, 4, 6): Gruppen-Layout in der Session-Liste (zeigt nur Altbestand), `prepareSessionStop`-No-op und `killSession`-Prepare-Pfad, agentenspezifische Felder der Android-New-Session-Maske, ungenutzte Locale-Keys.
-- Login-Rate-Limit liegt im Speicher und startet mit dem Hub neu. Hinter einem Proxy muss `HAPI_TRUST_PROXY=1` gesetzt sein, sonst teilen sich alle Clients die Proxy-IP.
+- Login-Rate-Limit liegt im Speicher und startet mit dem Hub neu. Hinter einem Proxy muss `HAPI_TRUST_PROXY=1` gesetzt sein, sonst teilen sich alle Clients die Proxy-IP. Hinter Cloudflare zusätzlich `HAPI_CLIENT_IP_HEADER=cf-connecting-ip`, weil der erste Eintrag von `X-Forwarded-For` vom Client gefälscht werden kann (SOF-26).
 - Der Tag `stage-2` ist aus Git nicht baubar (siehe Gate-Protokoll); Bezugspunkt ist `4dd65d5d`.
 
 ## Analyse 0.5: Zugriffe des Hubs außerhalb von HAPI_HOME

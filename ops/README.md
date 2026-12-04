@@ -118,6 +118,11 @@ scripts/deploy-dev.sh build      # build only (cli/dist-exe/<target>/{hapi,build
    HAPI_PUBLIC_URL=http://<vm-ip>:3006
    ```
    This is plain HTTP. Web Push, PWA install and the release Android app (HTTPS only) need HTTPS, for example through a reverse proxy. `prod.env` survives promotes; this step is one-time.
+6. Behind Cloudflare and NPM, give the login rate limit the real client address; otherwise one attacker locks everyone out of new logins. Add to `prod.env` and restart the hub:
+   ```
+   HAPI_TRUST_PROXY=1
+   HAPI_CLIENT_IP_HEADER=cf-connecting-ip
+   ```
 
 ## Promote flow (`hapi-promote <release>`)
 

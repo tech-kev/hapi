@@ -32,11 +32,21 @@ export type AuthRouteOptions = {
     globalLimiter?: LoginRateLimiter
     /** Trust X-Forwarded-For for the client address (behind a reverse proxy). */
     trustProxy?: boolean
+    /**
+     * Header that carries the real client address, set by the outermost proxy
+     * (e.g. `cf-connecting-ip` behind Cloudflare). Wins over X-Forwarded-For,
+     * whose first entry a client can forge.
+     */
+    clientIpHeader?: string
 }
 
 type AuthBindings = { requestIP?: string }
 
-export function clientAddress(c: Context, trustProxy: boolean): string {
+export function clientAddress(c: Context, trustProxy: boolean, clientIpHeader?: string): string {
+    if (clientIpHeader) {
+        const value = c.req.header(clientIpHeader)?.trim()
+        if (value) return value
+    }
     if (trustProxy) {
         const forwarded = c.req.header('x-forwarded-for')?.split(',')[0]?.trim()
         if (forwarded) return forwarded
@@ -69,7 +79,7 @@ export function createAuthRoutes(options: AuthRouteOptions): Hono<WebAppEnv> {
     app.get('/auth/status', (c) => c.json({ setupRequired: !accounts.hasAccount() }))
 
     app.post('/auth/login', async (c) => {
-        const address = clientAddress(c, options.trustProxy ?? false)
+        const address = clientAddress(c, options.trustProxy ?? false, options.clientIpHeader)
         for (const [key, current] of [[address, limiter], [GLOBAL_LIMITER_KEY, globalLimiter]] as const) {
             const decision = current.check(key)
             if (!decision.allowed) {
@@ -144,7 +154,7 @@ export function createAccountRoutes(options: AuthRouteOptions): Hono<WebAppEnv> 
     const accounts = options.store.adminAccount
 
     app.post('/auth/password', async (c) => {
-        const address = clientAddress(c, options.trustProxy ?? false)
+        const address = clientAddress(c, options.trustProxy ?? false, options.clientIpHeader)
         const decision = limiter.check(address)
         if (!decision.allowed) {
             const retryAfter = Math.max(1, Math.ceil(decision.retryAfterMs / 1000))

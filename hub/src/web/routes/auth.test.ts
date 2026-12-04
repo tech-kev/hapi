@@ -95,6 +95,22 @@ describe('admin login', () => {
         expect(other.status).toBe(200)
     })
 
+    it('keys the lockout on the configured client-IP header, not a forged X-Forwarded-For', async () => {
+        store.adminAccount.setAccount('admin', await hashPassword(PASSWORD))
+        const limiter = new LoginRateLimiter({ windowMs: 60_000, maxAttempts: 100, freeFailures: 1, baseLockMs: 30_000, maxLockMs: 600_000 })
+        const app = new Hono<WebAppEnv>()
+        app.route('/api', createAuthRoutes({ jwtSecret, store, limiter, trustProxy: true, clientIpHeader: 'cf-connecting-ip' }))
+        const attempt = (password: string, forged: string, real: string) => post(app, '/api/auth/login',
+            { username: 'admin', password }, { 'x-forwarded-for': forged, 'cf-connecting-ip': real })
+
+        expect((await attempt('wrong-1', '10.0.0.1', '203.0.113.50')).status).toBe(401)
+        expect((await attempt('wrong-2', '10.0.0.2', '203.0.113.50')).status).toBe(401)
+        // Rotating the forged X-Forwarded-For does not escape the lockout.
+        expect((await attempt(PASSWORD, '10.0.0.3', '203.0.113.50')).status).toBe(429)
+        // The owner at another real address can still sign in.
+        expect((await attempt(PASSWORD, '10.0.0.3', '198.51.100.20')).status).toBe(200)
+    })
+
     it('doubles the lockout with every further failure', () => {
         const limiter = new LoginRateLimiter({ windowMs: 60_000, maxAttempts: 100, freeFailures: 1, baseLockMs: 1000, maxLockMs: 8000 })
         const now = 1_000_000

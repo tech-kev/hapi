@@ -33,6 +33,12 @@ sign-in screens show a hint to run `hapi setup`.
 Login is rate limited per client address (with a doubling lockout after
 repeated failures) and answers wrong usernames and passwords identically.
 Behind a reverse proxy set `HAPI_TRUST_PROXY=1` so `X-Forwarded-For` is used.
+Its first entry comes from the client and can be forged, so if the outermost
+proxy sets a trusted header with the real client address, name it in
+`HAPI_CLIENT_IP_HEADER` (behind Cloudflare: `HAPI_CLIENT_IP_HEADER=cf-connecting-ip`).
+That header wins over `X-Forwarded-For`. Without either setting every client
+shares the proxy's address and one attacker can lock everyone out of new logins
+(already signed-in clients keep working through their refresh tokens).
 
 Refresh tokens are stored hashed in the hub database and expire after 90 days
 without use. The password is never stored by web or app.
