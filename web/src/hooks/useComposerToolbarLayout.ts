@@ -10,7 +10,6 @@ export const COMPOSER_TOOLBAR_ITEM_IDS = [
     'terminal',
     'abort',
     'switch',
-    'voiceMic',
     'scratchlist',
     'schedule',
 ] as const

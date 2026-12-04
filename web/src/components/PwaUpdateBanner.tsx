@@ -2,7 +2,6 @@ import { useOnlineStatus } from '@/hooks/useOnlineStatus'
 import { usePlatform } from '@/hooks/usePlatform'
 import { usePwaUpdateContext } from '@/lib/pwa-update-context'
 import { useTranslation } from '@/lib/use-translation'
-import { useVoiceOptional } from '@/lib/voice-context'
 
 export function PwaUpdateBanner({ topClassName, inStatusStack = false }: { topClassName?: string; inStatusStack?: boolean } = {}) {
     const { t } = useTranslation()
@@ -66,11 +65,7 @@ export function PwaUpdateBannerWithStatusOffset({
     isReconnecting: boolean
     inStatusStack?: boolean
 }) {
-    const voice = useVoiceOptional()
-    const hasTopStatusBanner =
-        isSyncing ||
-        isReconnecting ||
-        Boolean(voice && voice.status === 'error' && voice.errorMessage)
+    const hasTopStatusBanner = isSyncing || isReconnecting
 
     return (
         <PwaUpdateBanner

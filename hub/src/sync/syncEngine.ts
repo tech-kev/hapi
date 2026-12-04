@@ -70,7 +70,6 @@ import { ArchiveCleanupError } from './archiveCleanupError'
 import { AutomaticTitleSuggestionService } from './automaticTitleSuggestion'
 import { extractMessageEventType } from '../notifications/eventParsing'
 import { SessionEnumerationCache } from './sessionEnumerationCache'
-import { ingestNotifySummaryFromMessage } from './workGraphNotifyIngest'
 import { MetadataSchema, type OpenCodeRewindOperation } from '@hapi/protocol/schemas'
 import type { OpenCodeRewindReport } from '@hapi/protocol/apiTypes'
 import { extractTodoWriteTodosFromMessageContent } from './todos'
@@ -252,11 +251,6 @@ export class SyncEngine {
         this.skillsEnumeration.releaseSession(sessionId)
         this.modelListCache.releaseSession(sessionId)
     }
-    /**
-     * Hub owner id for accountable work-graph principals (A2A P1/P3).
-     * Defaults to "1" for unit tests; startHub overwrites with getOrCreateOwnerId().
-     */
-    private hubOwnerUserId: string = '1'
     /** Test-only settings root so settings reads work without full hub boot. */
     private settingsDataDirForTests: string | null = null
 
@@ -314,10 +308,6 @@ export class SyncEngine {
         // Hub start: undelivered opt-in wakes survive process restart as eligible
         // SQLite rows — requeue after caches are warm.
         this.requeuePendingJobTerminalWakes()
-    }
-
-    setHubOwnerUserId(ownerUserId: string | number): void {
-        this.hubOwnerUserId = String(ownerUserId)
     }
 
     stop(): void {
@@ -689,26 +679,6 @@ export class SyncEngine {
                 void this.automaticTitleSuggestionService.onTurnCompleted(event.sessionId)
             } else if (this.titleTurnCompletedIds.has(event.sessionId) && !this.getSession(event.sessionId)?.thinking) {
                 void this.automaticTitleSuggestionService.onTurnCompleted(event.sessionId)
-            }
-
-            // A2A P3: well-formed AGENT_NOTIFY_SUMMARY → work-graph work_ad.
-            // Capture is independent of chat display settings (#1462/#1464).
-            const session = this.getSession(event.sessionId)
-            if (session) {
-                try {
-                    ingestNotifySummaryFromMessage({
-                        store: this.store,
-                        namespace: session.namespace,
-                        sessionId: session.id,
-                        messageId: event.message.id,
-                        content: event.message.content,
-                        ts: event.message.createdAt,
-                        ownerUserId: this.hubOwnerUserId,
-                        flavor: session.metadata?.flavor ?? null
-                    })
-                } catch (error) {
-                    console.error('[work-graph] notify ingest failed', error)
-                }
             }
         }
     }
@@ -3307,9 +3277,7 @@ export class SyncEngine {
         // argv before the first webhook (#1911 Major: unreapable window).
         namespace?: string,
         /** Claude: resume the spawned child truncated to this entry uuid. */
-        resumeSessionAt?: string,
-        /** Leader of the group the new session joins (spawn_peer). */
-        groupLeaderId?: string
+        resumeSessionAt?: string
     ): ReturnType<RpcGateway['spawnSession']> {
         // Only Claude Code sessions can be started by this build.
         if (!isRunnableFlavor(agent)) {
@@ -3335,7 +3303,6 @@ export class SyncEngine {
                     machineId,
                     startedBy: 'runner',
                     startedFromRunner: true,
-                    ...(groupLeaderId ? { groupLeaderId } : {}),
                 },
                 null,
                 namespace,

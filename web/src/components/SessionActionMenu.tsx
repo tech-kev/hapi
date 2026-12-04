@@ -84,7 +84,6 @@ type SessionActionMenuProps = {
     forkDisabledReason?: string
     onArchive: () => void
     /** Present on a group leader whose group still has sessions to archive. */
-    onDissolveGroup?: () => void
     onReopen?: () => void
     reopenDisabledReason?: string
     /** Soft-fail tip when reopen is allowed but chat-store probe could not verify. */
@@ -263,7 +262,6 @@ export function SessionActionMenu(props: SessionActionMenuProps) {
         onForkSession,
         forkDisabledReason,
         onArchive,
-        onDissolveGroup,
         onReopen,
         reopenDisabledReason,
         reopenHint,
@@ -304,11 +302,6 @@ export function SessionActionMenu(props: SessionActionMenuProps) {
     const handleArchive = () => {
         onClose()
         onArchive()
-    }
-
-    const handleDissolveGroup = () => {
-        onClose()
-        onDissolveGroup?.()
     }
 
     const handleReopen = () => {
@@ -500,17 +493,6 @@ export function SessionActionMenu(props: SessionActionMenuProps) {
                     </button>
                 ) : null}
 
-                {onDissolveGroup ? (
-                    <button
-                        type="button"
-                        role="menuitem"
-                        className={`${baseItemClassName} text-red-500 hover:bg-red-500/10`}
-                        onClick={handleDissolveGroup}
-                    >
-                        <ArchiveIcon className="h-[18px] w-[18px] text-red-500" />
-                        {t('sessions.members.dissolve')}
-                    </button>
-                ) : null}
                 {canArchive ? (
                     <button
                         type="button"

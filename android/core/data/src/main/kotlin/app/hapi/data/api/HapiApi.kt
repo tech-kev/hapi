@@ -60,8 +60,6 @@ import app.hapi.protocol.wire.SpawnResponse
 import app.hapi.protocol.wire.SpawnSessionRequest
 import app.hapi.protocol.wire.SqliteStorageUsageResponse
 import app.hapi.protocol.wire.SteerQueuedMessageResponse
-import app.hapi.protocol.wire.TranscriptionProvidersResponse
-import app.hapi.protocol.wire.TranscriptionResponse
 import app.hapi.protocol.wire.UnregisterDeviceRequest
 import app.hapi.protocol.wire.UpdateSessionSummaryRequest
 import app.hapi.protocol.wire.UploadFileRequest
@@ -85,7 +83,6 @@ import okhttp3.Callback
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody
@@ -908,41 +905,6 @@ class HapiApi internal constructor(
             url("api", "devices", "register").build(),
             UnregisterDeviceRequest(token).toJsonBody(),
         )
-    }
-
-    // --------------------------------------------------------------- voice --
-
-    /**
-     * `GET /api/voice/transcription/providers` — providers whose keys are
-     * configured on the hub. Dictation (B-M3ce) picks the first entry
-     * supporting `standard`; an empty list means "no transcription provider
-     * configured on hub".
-     */
-    suspend fun getTranscriptionProviders(): TranscriptionProvidersResponse =
-        request("GET", url("api", "voice", "transcription", "providers").build())
-
-    /**
-     * `POST /api/voice/transcription` — the one `multipart/form-data`
-     * endpoint: `file` (≤ 25 MB audio), `provider`, `mode`, optional
-     * `language` (BCP-47-ish). Dictation lands in M3e; the transport helper
-     * lives here with the rest of the surface.
-     */
-    suspend fun transcribeVoice(
-        audio: ByteArray,
-        filename: String,
-        mimeType: String,
-        provider: String,
-        mode: String = "standard",
-        language: String? = null,
-    ): TranscriptionResponse {
-        val body = MultipartBody.Builder()
-            .setType(MultipartBody.FORM)
-            .addFormDataPart("file", filename, audio.toRequestBody(mimeType.toMediaType()))
-            .addFormDataPart("provider", provider)
-            .addFormDataPart("mode", mode)
-            .apply { language?.let { addFormDataPart("language", it) } }
-            .build()
-        return request("POST", url("api", "voice", "transcription").build(), body)
     }
 
     private companion object {

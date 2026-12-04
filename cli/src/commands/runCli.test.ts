@@ -53,7 +53,7 @@ describe('CLI entrypoint', () => {
         await runCli()
 
         const output = vi.mocked(console.log).mock.calls.flat().join('\n')
-        expect(output).toContain(arg === '-v' || arg === '--version' ? 'hapi version:' : 'HAPI - Coding agents')
+        expect(output).toContain(arg === '-v' || arg === '--version' ? 'hapi version:' : 'HAPI - Claude Code with remote control')
         expect(output).not.toContain('Claude Code Options')
         expect(resolveCommandMock).not.toHaveBeenCalled()
         expect(ensureRuntimeAssetsMock).not.toHaveBeenCalled()
@@ -84,7 +84,7 @@ describe('CLI entrypoint', () => {
     it('finishes loading the command before preparing its runtime and running it', async () => {
         const order: string[] = []
         const originalDev = process.env.DEV
-        const args = ['codex']
+        const args = ['claude']
         getCliArgsMock.mockReturnValue(args)
         process.env.DEV = 'true'
         resolveCommandMock.mockImplementationOnce(async () => {
@@ -92,8 +92,8 @@ describe('CLI entrypoint', () => {
             expect(process.env.DEV).toBe('true')
             order.push('command')
             return {
-                command: { name: 'codex', requiresRuntimeAssets: true, run: runMock },
-                context: { args, subcommand: 'codex', commandArgs: [] }
+                command: { name: 'claude', requiresRuntimeAssets: true, run: runMock },
+                context: { args, subcommand: 'claude', commandArgs: [] }
             }
         })
         ensureLoopbackProxyBypassMock.mockImplementationOnce(() => { order.push('proxy') })

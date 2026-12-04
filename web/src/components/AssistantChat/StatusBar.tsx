@@ -9,7 +9,6 @@ import type { PermissionModeTone } from '@hapi/protocol'
 import * as Popover from '@radix-ui/react-popover'
 import { useMemo, useState } from 'react'
 import type { AgentState, CodexCollaborationMode, PermissionMode } from '@/types/api'
-import type { ConversationStatus } from '@/realtime/types'
 import { getContextBudgetTokens } from '@/chat/modelConfig'
 import {
     formatReasoningLabel,
@@ -61,21 +60,9 @@ function getConnectionStatus(
     active: boolean,
     thinking: boolean,
     pendingRequests: readonly PendingRequestEntry[],
-    voiceStatus: ConversationStatus | undefined,
     backgroundTaskCount: number,
     t: (key: string) => string
 ): { text: string; color: string; dotColor: string; isPulsing: boolean; hasPendingRequests: boolean } {
-    // Voice connecting takes priority
-    if (voiceStatus === 'connecting') {
-        return {
-            text: t('voice.connecting'),
-            color: 'text-[#007AFF]',
-            dotColor: 'bg-[#007AFF]',
-            isPulsing: true,
-            hasPendingRequests: false
-        }
-    }
-
     if (!active) {
         return {
             text: t('misc.offline'),
@@ -276,7 +263,6 @@ export function StatusBar(props: {
     collaborationMode?: CodexCollaborationMode
     copilotAgentMode?: import('@hapi/protocol').CopilotAgentMode
     agentFlavor?: string | null
-    voiceStatus?: ConversationStatus
     onPendingRequestClick?: (requestId: string) => void
 }) {
     const { t } = useTranslation()
@@ -287,8 +273,8 @@ export function StatusBar(props: {
         [props.agentState?.requests]
     )
     const connectionStatus = useMemo(
-        () => getConnectionStatus(props.active, props.thinking, pendingRequests, props.voiceStatus, props.backgroundTaskCount ?? 0, t),
-        [props.active, props.thinking, pendingRequests, props.voiceStatus, props.backgroundTaskCount, t]
+        () => getConnectionStatus(props.active, props.thinking, pendingRequests, props.backgroundTaskCount ?? 0, t),
+        [props.active, props.thinking, pendingRequests, props.backgroundTaskCount, t]
     )
 
     const contextHeuristicModel = props.contextModel ?? props.model

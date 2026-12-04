@@ -1,6 +1,6 @@
 /**
  * MCP surface for session-attached jobs (tiann/hapi#1404).
- * Same discovery class as ping_peer / inspect_peer — tool catalog, not docs-only.
+ * Discovered through the tool catalog, not docs-only.
  *
  * Hard contract: MCP cannot create a long-lived bar (action=set is refused).
  * Create meters with Shell + `hapi job run` (babysitter). MCP is for

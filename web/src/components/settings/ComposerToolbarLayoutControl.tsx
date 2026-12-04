@@ -22,7 +22,6 @@ const ITEM_LABEL_KEYS: Record<ComposerToolbarItemId, string> = {
     terminal: 'settings.chat.composerToolbar.item.terminal',
     abort: 'settings.chat.composerToolbar.item.abort',
     switch: 'settings.chat.composerToolbar.item.switch',
-    voiceMic: 'settings.chat.composerToolbar.item.voiceMic',
     scratchlist: 'settings.chat.composerToolbar.item.scratchlist',
     schedule: 'settings.chat.composerToolbar.item.schedule',
 }

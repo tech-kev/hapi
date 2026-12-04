@@ -41,9 +41,6 @@ import app.hapi.companion.feature.chat.ChatHost
 import app.hapi.companion.feature.chat.ChatViewModel
 import app.hapi.companion.feature.chat.attachments.AttachmentPreparer
 import app.hapi.companion.feature.chat.blocks.fetchGeneratedMediaFile
-import app.hapi.companion.feature.chat.composer.DictationController
-import app.hapi.companion.feature.chat.composer.HapiDictationApi
-import app.hapi.companion.feature.chat.composer.MediaRecorderDictation
 import app.hapi.companion.feature.files.ApiFilesGateway
 import app.hapi.companion.feature.files.FileViewerScreen
 import app.hapi.companion.feature.files.FileViewerStrings
@@ -519,7 +516,6 @@ fun HapiNavigation() {
                         popUpTo(Routes.CHAT) { inclusive = true }
                     }
                 },
-                dictation = holder.dictation,
                 onOpenFiles = { navController.navigate(Routes.files(sessionId)) },
                 onOpenFile = { path, line ->
                     // Chat citations open full mode; the cited line renders as
@@ -876,7 +872,7 @@ private class SessionListViewModelHolder : ViewModel() {
     }
 }
 
-/** Same shell for the per-session [ChatViewModel] (+ its dictation controller). */
+/** Same shell for the per-session [ChatViewModel]. */
 private class ChatViewModelHolder(
     hubGraph: HubGraph,
     sessionId: String,
@@ -898,18 +894,7 @@ private class ChatViewModelHolder(
         scratchlist = hubGraph.scratchlistStore,
     )
 
-    /**
-     * Holder-scoped so a recording survives rotation; [onCleared] discards
-     * any take still open when the screen goes away for good.
-     */
-    val dictation = DictationController(
-        api = HapiDictationApi(hubGraph.session.api),
-        recorder = MediaRecorderDictation(appContext),
-        scope = scope,
-    )
-
     override fun onCleared() {
-        dictation.cancel()
         // Leaving the chat for good (not rotation): un-sent uploaded
         // attachments are discarded after a best-effort hub delete (B-M3f;
         // attachments are not part of drafts v1).

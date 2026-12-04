@@ -64,15 +64,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import app.hapi.companion.R
-import app.hapi.companion.feature.chat.composer.DictationErrorKind
 import app.hapi.companion.feature.chat.attachments.AttachmentPickerSheet
 import app.hapi.companion.feature.chat.attachments.AttachmentPreparer
 import app.hapi.companion.feature.chat.attachments.CameraCapture
 import app.hapi.companion.feature.chat.attachments.PrepareResult
 import app.hapi.companion.feature.chat.composer.ChatComposer
-import app.hapi.companion.feature.chat.composer.DictationController
-import app.hapi.companion.feature.chat.composer.DictationEvent
-import app.hapi.companion.feature.chat.composer.DictationState
 import app.hapi.companion.feature.chat.composer.QueuedMessagesBar
 import app.hapi.companion.feature.files.FolderGlyph
 import app.hapi.companion.feature.sessions.DeleteSessionDialog
@@ -105,8 +101,6 @@ internal fun ChatScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
-    /** null ⇒ mic button hidden (tests / previews without a controller). */
-    dictation: DictationController? = null,
     /** Top-bar folder icon → session files browser (B-M4c). */
     onOpenFiles: () -> Unit = {},
     /** Markdown file citations → file viewer (full mode; optional line hint). */
@@ -146,56 +140,7 @@ internal fun ChatScreen(
     }
 
     val context = LocalContext.current
-    // ------------------------------------------------------------ dictation --
-    val dictationState = dictation?.state?.collectAsState()?.value ?: DictationState.Idle
-    val dictationAvailable = dictation?.isAvailable?.collectAsState()?.value ?: false
-    LaunchedEffect(dictation) {
-        dictation?.refreshAvailability()
-    }
-    LaunchedEffect(dictation, context) {
-        dictation?.events?.collect { event ->
-            when (event) {
-                is DictationEvent.Transcribed -> viewModel.appendDictatedText(event.text)
-                DictationEvent.NoProvider -> snackbarHostState.showSnackbar(
-                    context.getString(R.string.chat_notice_no_transcription),
-                )
-                is DictationEvent.Error -> snackbarHostState.showSnackbar(
-                    event.detail ?: context.getString(
-                        when (event.kind) {
-                            DictationErrorKind.StartFailed -> R.string.chat_dictation_start_failed
-                            DictationErrorKind.HubUnreachable -> R.string.chat_dictation_hub_unreachable
-                            DictationErrorKind.RecordingFailed -> R.string.chat_dictation_recording_failed
-                            DictationErrorKind.NoAudio -> R.string.chat_dictation_no_audio
-                            DictationErrorKind.TranscriptionFailed -> R.string.chat_dictation_failed
-                        },
-                    ),
-                )
-            }
-        }
-    }
     val scope = rememberCoroutineScope()
-    val micPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission(),
-    ) { granted ->
-        if (granted) {
-            dictation?.toggle()
-        } else {
-            scope.launch {
-                snackbarHostState.showSnackbar(context.getString(R.string.chat_notice_mic_permission))
-            }
-        }
-    }
-    val onDictationToggle: () -> Unit = toggle@{
-        val controller = dictation ?: return@toggle
-        // Stopping never needs the permission; starting checks + requests it.
-        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
-            PackageManager.PERMISSION_GRANTED
-        when {
-            dictationState !is DictationState.Idle -> controller.toggle()
-            granted -> controller.toggle()
-            else -> micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-        }
-    }
     val slashSuggestions by viewModel.slashSuggestions.collectAsState()
     val mentionSuggestions by viewModel.mentionSuggestions.collectAsState()
 
@@ -369,9 +314,6 @@ internal fun ChatScreen(
                         pendingSchedule = pendingSchedule,
                         onScheduleSelected = viewModel::setPendingSchedule,
                         onClearSchedule = { viewModel.setPendingSchedule(null) },
-                        dictation = if (dictationAvailable) dictationState else null,
-                        onDictationToggle = onDictationToggle,
-                        onDictationCancel = { dictation?.cancel() },
                     )
                 }
             }

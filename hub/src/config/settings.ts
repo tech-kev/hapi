@@ -32,7 +32,7 @@ export interface Settings {
      * into supported flavor system / developer instructions. Default off.
      */
     sessionSummaryContract?: boolean
-    /** Hub-wide defaults for MCP/CLI spawn_peer (Layer 0 A2A). */
+    /** Defaults for new sessions (permission mode, model); historical key name. */
     peerSpawnDefaults?: import('@hapi/protocol/peerSpawnDefaults').PeerSpawnDefaults
     /**
      * When true, web chat shows a compact AGENT_NOTIFY_SUMMARY row.
@@ -46,16 +46,6 @@ export interface Settings {
     translateInputByDefault?: boolean
     /** Hub-wide delivery for `deliveryMode: 'default'` messages sent during a turn. Default steer. */
     followUpDefault?: 'queue' | 'steer'
-    /**
-     * Hub-side provider API keys / endpoints managed from Settings.
-     * Env vars still win when set at process start (ops override).
-     */
-    providerCredentials?: Partial<Record<string, string>>
-    /**
-     * Cap (seconds) on one ElevenLabs ConvAI conversation. Env
-     * ELEVENLABS_MAX_DURATION_SECONDS still wins when set at process start.
-     */
-    elevenLabsMaxDurationSeconds?: number
 }
 
 export function getSettingsFile(dataDir: string): string {

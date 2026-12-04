@@ -17,7 +17,6 @@ describe('DEFAULT_COMPOSER_TOOLBAR_LAYOUT', () => {
             'effort',
             'terminal',
             'switch',
-            'voiceMic',
             'scratchlist',
             'schedule',
             'abort',
@@ -78,7 +77,7 @@ describe('normalizeComposerToolbarLayout', () => {
         const layout = normalizeComposerToolbarLayout({
             mode: 'right',
             left: ['attachment', 'settings', 'model', 'effort', 'terminal'],
-            right: ['abort', 'switch', 'voiceMic', 'scratchlist', 'schedule'],
+            right: ['abort', 'switch', 'scratchlist', 'schedule'],
         })
         const result = moveComposerToolbarItemInSingleLayout(layout, 'attachment', 7)
 
@@ -92,7 +91,7 @@ describe('normalizeComposerToolbarLayout', () => {
             'abort',
             'attachment',
             'switch',
-            'voiceMic',
+            'scratchlist',
         ])
         expect(result.left).toHaveLength(layout.left.length)
     })

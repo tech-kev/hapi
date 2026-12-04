@@ -8,8 +8,6 @@ import { join } from 'node:path'
 import type { ApiSessionClient } from '@/api/apiSession'
 import { upsertSessionExternalRef } from '@/api/upsertSessionExternalRef'
 import { fetchGithubPrAwarenessEnabled } from '@/api/fetchGithubPrAwareness'
-import * as peerMessages from '@/modules/pingPeer/pingPeer'
-import * as peerSpawn from '@/modules/spawnPeer/spawnPeer'
 import { startHappyServer, toClaudeAllowedHapiMcpTools } from './startHappyServer'
 
 vi.mock('@/api/upsertSessionExternalRef', () => ({
@@ -131,12 +129,8 @@ describe('startHappyServer skill_lookup', () => {
             'display_image',
             'display_media',
             'display_video',
-            'inspect_peer',
-            'list_peers',
-            'ping_peer',
             'session_job',
             'session_waiting',
-            'spawn_peer',
         ])
     })
 
@@ -244,192 +238,6 @@ describe('startHappyServer skill_lookup', () => {
         }
     })
 
-    it.each([
-        [undefined, 'accepted'],
-        [undefined, 'steered'],
-        ['auto', 'accepted'],
-        ['auto', 'steered'],
-        ['auto', 'invoked'],
-        ['queue', 'accepted'],
-        ['steer', 'steered'],
-        ['steer', 'invoked']
-    ] as const)('forwards ping_peer mode %s and reports %s through MCP', async (deliveryMode, delivery) => {
-        const ping = vi.spyOn(peerMessages, 'pingPeer').mockResolvedValue({
-            sessionId: 'peer-id', name: 'Peer', resumed: false,
-            localId: 'ping-peer-test', delivery
-        })
-        try {
-            const mcp = await connect(false)
-            const tools = await mcp.listTools()
-            const tool = tools.tools.find((entry) => entry.name === 'ping_peer')
-            expect(tool?.inputSchema.properties?.deliveryMode).toMatchObject({
-                enum: ['auto', 'queue', 'steer'],
-                description: expect.stringContaining('auto (default)')
-            })
-            expect(tool?.description).not.toContain('auto (default)')
-            const result = await mcp.callTool({
-                name: 'ping_peer',
-                arguments: { sessionIdPrefix: 'peer-id', message: 'hello', ...(deliveryMode ? { deliveryMode } : {}) }
-            }) as ToolResult
-            expect(result.isError).toBe(false)
-            expect(ping).toHaveBeenCalledWith({ sessionIdPrefix: 'peer-id', message: 'hello', deliveryMode, wake: false })
-            expect(result.content?.[0]?.text).toBe(delivery === 'accepted'
-                ? 'Accepted for peer-id (Peer) localId=ping-peer-test — delivery shows in the recipient chat when its runtime consumes it'
-                : `${delivery} to peer-id (Peer) localId=ping-peer-test`)
-        } finally {
-            ping.mockRestore()
-        }
-    })
-
-    it.each([
-        'steer not attempted: target is idle',
-        'steer rejected by hub: Session not found',
-        'steer not confirmed; delivery unresolved: Steer outcome is being reconciled'
-    ])('appends the auto steer note to an accepted ping_peer receipt without claiming nothing was sent: %s', async (steerNote) => {
-        const ping = vi.spyOn(peerMessages, 'pingPeer').mockResolvedValue({
-            sessionId: 'peer-id', name: 'Peer', resumed: false,
-            localId: 'ping-peer-test', delivery: 'accepted', steerNote
-        })
-        try {
-            const mcp = await connect(false)
-            const result = await mcp.callTool({
-                name: 'ping_peer', arguments: { sessionIdPrefix: 'peer-id', message: 'hello' }
-            }) as ToolResult
-            expect(result.isError).toBe(false)
-            expect(result.content?.[0]?.text).toBe(
-                `Accepted for peer-id (Peer) localId=ping-peer-test — delivery shows in the recipient chat when its runtime consumes it (${steerNote})`)
-            expect(result.content?.[0]?.text).not.toMatch(/no message sent/i)
-        } finally {
-            ping.mockRestore()
-        }
-    })
-
-    it('forwards ping_peer wake only when explicitly requested', async () => {
-        const ping = vi.spyOn(peerMessages, 'pingPeer').mockResolvedValue({
-            sessionId: 'peer-id', name: 'Peer', resumed: true,
-            localId: 'ping-peer-test', delivery: 'accepted'
-        })
-        try {
-            const mcp = await connect(false)
-            const tools = await mcp.listTools()
-            const tool = tools.tools.find((entry) => entry.name === 'ping_peer')
-            expect(tool?.inputSchema.properties?.wake).toMatchObject({ type: 'boolean' })
-            expect(tool?.description).toContain('Never broadcast')
-            const result = await mcp.callTool({
-                name: 'ping_peer',
-                arguments: { sessionIdPrefix: 'peer-id', message: 'take over the build', wake: true }
-            }) as ToolResult
-            expect(result.isError).toBe(false)
-            expect(ping).toHaveBeenCalledWith({
-                sessionIdPrefix: 'peer-id', message: 'take over the build', deliveryMode: undefined, wake: true
-            })
-            expect(result.content?.[0]?.text).toContain('(resumed)')
-        } finally {
-            ping.mockRestore()
-        }
-    })
-
-    it('forwards inspect_peer through MCP and returns the formatted report', async () => {
-        const inspect = vi.spyOn(peerMessages, 'inspectPeer').mockResolvedValue({} as Awaited<ReturnType<typeof peerMessages.inspectPeer>>)
-        const format = vi.spyOn(peerMessages, 'formatInspectPeerReport').mockReturnValue('INSPECT REPORT')
-        try {
-            const mcp = await connect(false)
-            const result = await mcp.callTool({
-                name: 'inspect_peer',
-                arguments: { sessionIdPrefix: 'peer-id', messageLimit: 12 },
-            }) as ToolResult
-            expect(inspect).toHaveBeenCalledWith({ sessionIdPrefix: 'peer-id', messageLimit: 12 })
-            expect(format).toHaveBeenCalledOnce()
-            expect(result.isError).toBe(false)
-            expect(result.content?.[0]?.text).toBe('INSPECT REPORT')
-        } finally {
-            inspect.mockRestore()
-            format.mockRestore()
-        }
-    })
-
-    it('lists active peers by default and forwards includeInactive', async () => {
-        const list = vi.spyOn(peerMessages, 'listPeerSessions').mockResolvedValue([])
-        try {
-            const mcp = await connect(false)
-            await mcp.callTool({ name: 'list_peers', arguments: {} })
-            expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ includeInactive: false }))
-            await mcp.callTool({ name: 'list_peers', arguments: { includeInactive: true } })
-            expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ includeInactive: true }))
-        } finally {
-            list.mockRestore()
-        }
-    })
-
-    it('rejects invalid ping_peer delivery modes at the MCP boundary', async () => {
-        const ping = vi.spyOn(peerMessages, 'pingPeer')
-        try {
-            const mcp = await connect(false)
-            const result = await mcp.callTool({
-                name: 'ping_peer', arguments: { sessionIdPrefix: 'peer-id', message: 'hello', deliveryMode: 'interrupt' }
-            }) as ToolResult
-            expect(result.isError).toBe(true)
-            expect(ping).not.toHaveBeenCalled()
-        } finally {
-            ping.mockRestore()
-        }
-    })
-
-    it('forwards the spawned peer\'s reply when waitForReply is set', async () => {
-        const spawn = vi.spyOn(peerSpawn, 'spawnPeer').mockResolvedValue({
-            sessionId: 'child-id', name: 'Worker', localId: 'ping-peer-1', flavor: 'claude'
-        })
-        const forward = vi.spyOn(peerMessages, 'forwardPeerReply').mockResolvedValue()
-        try {
-            const mcp = await connect(false)
-            const result = await mcp.callTool({
-                name: 'spawn_peer',
-                arguments: { directory: '/srv/project', message: 'Run the tests', waitForReply: true },
-            }) as ToolResult
-            expect(result.content?.[0]?.text).toBe('Spawned child-id (Worker); its reply will be posted here')
-            expect(forward).toHaveBeenCalledWith({ peerSessionId: 'child-id', taskLocalId: 'ping-peer-1', callerSessionId: 'parent-id' })
-        } finally {
-            spawn.mockRestore()
-            forward.mockRestore()
-        }
-    })
-
-    it('forwards cross-machine spawn settings with the calling session identity and cwd', async () => {
-        const spawn = vi.spyOn(peerSpawn, 'spawnPeer').mockResolvedValue({
-            sessionId: 'child-id', name: 'Worker', flavor: 'claude'
-        })
-        try {
-            const mcp = await connect(false)
-            const result = await mcp.callTool({
-                name: 'spawn_peer',
-                arguments: {
-                    directory: '/srv/project',
-                    message: 'Run the tests',
-                    machine: 'remote-host',
-                    agent: 'claude',
-                    model: 'opus',
-                    effort: 'high',
-                    permissionMode: 'default',
-                },
-            }) as ToolResult
-            expect(result.isError).toBe(false)
-            expect(spawn).toHaveBeenCalledWith(expect.objectContaining({
-                directory: '/srv/project',
-                cwd: workingDirectory,
-                message: 'Run the tests',
-                machine: 'remote-host',
-                agent: 'claude',
-                model: 'opus',
-                effort: 'high',
-                permissionMode: 'default',
-                parent: { sessionId: 'parent-id', name: 'Parent', agentSessionId: null },
-                requireParent: true,
-            }))
-        } finally {
-            spawn.mockRestore()
-        }
-    })
-
     it('displays audio through display_media and emits a generated media message', async () => {
         const path = join(sandboxDir, 'sample.wav')
         await writeFile(path, Buffer.from('RIFFxxxxWAVE'))
@@ -489,10 +297,6 @@ describe('startHappyServer skill_lookup', () => {
             'display_image',
             'display_video',
             'display_media',
-            'list_peers',
-            'ping_peer',
-            'inspect_peer',
-            'spawn_peer',
             'session_job',
             'session_waiting',
         ])
@@ -500,12 +304,8 @@ describe('startHappyServer skill_lookup', () => {
             'display_image',
             'display_media',
             'display_video',
-            'inspect_peer',
-            'list_peers',
-            'ping_peer',
             'session_job',
             'session_waiting',
-            'spawn_peer',
         ])
     })
 
@@ -822,9 +622,6 @@ describe('startHappyServer dynamic link_pr awareness', () => {
             'display_image',
             'display_video',
             'display_media',
-            'list_peers',
-            'ping_peer',
-            'inspect_peer',
         ]))
     })
 
@@ -1089,155 +886,23 @@ describe('startHappyServer change_title', () => {
     })
 })
 describe('toClaudeAllowedHapiMcpTools', () => {
-    it('keeps local-path and peer tools registered but out of Claude --allowedTools', () => {
+    it('keeps local-path tools registered but out of Claude --allowedTools', () => {
         expect(toClaudeAllowedHapiMcpTools([
             'change_title',
             'display_image',
             'display_video',
             'display_media',
-            'list_peers',
-            'ping_peer',
-            'inspect_peer',
-            'spawn_peer',
             'session_job',
             'session_waiting',
             'skill_lookup'
         ])).toEqual([
             'mcp__hapi__change_title',
             'mcp__hapi__display_image',
-            'mcp__hapi__list_peers',
             'mcp__hapi__session_job',
             'mcp__hapi__session_waiting',
             'mcp__hapi__skill_lookup'
         ])
         expect(toClaudeAllowedHapiMcpTools(['display_video'])).not.toContain('mcp__hapi__display_video')
         expect(toClaudeAllowedHapiMcpTools(['display_media'])).not.toContain('mcp__hapi__display_media')
-    })
-})
-
-describe('resolveMcpSpawnPeerCwd', () => {
-    it('prefers launcher workingDirectory over skillLookup and session path', async () => {
-        const { resolveMcpSpawnPeerCwd } = await import('./startHappyServer')
-        expect(resolveMcpSpawnPeerCwd({
-            workingDirectory: '/launcher/cwd',
-            skillWorkingDirectory: '/skill/cwd',
-            sessionPath: '/session/path',
-        })).toBe('/launcher/cwd')
-    })
-
-    it('prefers skillLookup workingDirectory over session metadata path', async () => {
-        const { resolveMcpSpawnPeerCwd } = await import('./startHappyServer')
-        expect(resolveMcpSpawnPeerCwd({
-            skillWorkingDirectory: '/skill/cwd',
-            sessionPath: '/session/path',
-        })).toBe('/skill/cwd')
-    })
-
-    it('falls back to session metadata.path when skillLookup is absent', async () => {
-        const { resolveMcpSpawnPeerCwd } = await import('./startHappyServer')
-        expect(resolveMcpSpawnPeerCwd({
-            skillWorkingDirectory: undefined,
-            sessionPath: '/session/path',
-        })).toBe('/session/path')
-        expect(resolveMcpSpawnPeerCwd({
-            skillWorkingDirectory: '  ',
-            sessionPath: '  /session/path  ',
-        })).toBe('/session/path')
-    })
-
-    it('returns undefined when neither cwd source is available', async () => {
-        const { resolveMcpSpawnPeerCwd } = await import('./startHappyServer')
-        expect(resolveMcpSpawnPeerCwd({})).toBeUndefined()
-    })
-})
-
-describe('startHappyServer peer tools kill switch', () => {
-    const originalFlag = process.env.HAPI_DISABLE_PEER_TOOLS
-    let client: Client | null
-    let stopServer: (() => void) | null
-
-    afterEach(async () => {
-        await client?.close()
-        stopServer?.()
-        if (originalFlag === undefined) {
-            delete process.env.HAPI_DISABLE_PEER_TOOLS
-        } else {
-            process.env.HAPI_DISABLE_PEER_TOOLS = originalFlag
-        }
-    })
-
-    async function startServer(options: Parameters<typeof startHappyServer>[1] = {}): Promise<{ url: string; toolNames: string[] }> {
-        const sessionClient = {
-            updateMetadata: vi.fn(),
-            sendAgentMessage: vi.fn(),
-            sendClaudeSessionMessage: vi.fn()
-        } as unknown as ApiSessionClient
-        const server = await startHappyServer(sessionClient, options)
-        stopServer = server.stop
-        client = new Client(
-            { name: 'hapi-peer-tools-test', version: '1.0.0' },
-            { capabilities: {} }
-        )
-        await client.connect(new StreamableHTTPClientTransport(new URL(server.url)))
-        return { url: server.url, toolNames: server.toolNames }
-    }
-
-
-    it('supports a peer-only explicit tool allowlist', async () => {
-        delete process.env.HAPI_DISABLE_PEER_TOOLS
-        const { toolNames } = await startServer({
-            enableChangeTitle: false,
-            enabledTools: ['list_peers', 'ping_peer', 'inspect_peer', 'spawn_peer'],
-        })
-        expect(toolNames).toEqual(['list_peers', 'ping_peer', 'inspect_peer', 'spawn_peer'])
-        const tools = await client!.listTools()
-        expect(tools.tools.map((tool) => tool.name)).toEqual(expect.arrayContaining(['list_peers', 'ping_peer', 'inspect_peer', 'spawn_peer']))
-    })
-
-    it('does not let the allowlist bypass HAPI_DISABLE_PEER_TOOLS', async () => {
-        process.env.HAPI_DISABLE_PEER_TOOLS = '1'
-        await expect(startServer({
-            enableChangeTitle: false,
-            enabledTools: ['list_peers', 'ping_peer', 'inspect_peer', 'spawn_peer'],
-        })).rejects.toThrow('startHappyServer requires at least one enabled tool')
-    })
-    it('registers peer tools by default', async () => {
-        delete process.env.HAPI_DISABLE_PEER_TOOLS
-        const { toolNames } = await startServer()
-        expect(toolNames).toEqual(expect.arrayContaining(['list_peers', 'ping_peer', 'inspect_peer', 'spawn_peer']))
-        const tools = await client!.listTools()
-        const names = tools.tools.map((tool) => tool.name)
-        expect(names).toEqual(expect.arrayContaining(['list_peers', 'ping_peer', 'inspect_peer', 'spawn_peer']))
-    })
-
-    it('omits peer tools from registration and toolNames when HAPI_DISABLE_PEER_TOOLS is set', async () => {
-        process.env.HAPI_DISABLE_PEER_TOOLS = '1'
-        mockFetchGithubPrAwarenessEnabled.mockResolvedValue(true)
-        const { toolNames } = await startServer()
-        // link_pr and session_job are own-session (not peer) - they stay available
-        // when peer tools are off.
-        expect(toolNames).toEqual([
-            'change_title',
-            'link_pr',
-            'display_image',
-            'display_video',
-            'display_media',
-            'session_job',
-            'session_waiting',
-        ])
-        const tools = await client!.listTools()
-        const names = tools.tools.map((tool) => tool.name)
-        expect(names).not.toContain('list_peers')
-        expect(names).not.toContain('ping_peer')
-        expect(names).not.toContain('inspect_peer')
-        expect(names).not.toContain('spawn_peer')
-        expect(names).toEqual(expect.arrayContaining([
-            'link_pr',
-            'display_image',
-            'display_video',
-            'display_media',
-            'session_job',
-            'session_waiting',
-        ]))
     })
 })

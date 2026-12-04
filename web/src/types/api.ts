@@ -151,7 +151,6 @@ export type HubHealthResponse = {
     status: string
     protocolVersion: number
     capabilities?: {
-        workGraph?: boolean
         titleSuggestion?: boolean
     }
 }

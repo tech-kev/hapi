@@ -33,14 +33,9 @@ import { getAssistantResponseGroups, hasUnambiguousResponseOwner, responseBlockK
 import { useUnseenBlockCount } from '@/hooks/useUnseenBlockCount'
 import { useCodexExplorationCollapse } from '@/hooks/useCodexExplorationCollapse'
 import { isQueuedForInvocation } from '@/lib/messages'
-import { sendVoiceMessage } from '@/lib/dictationSend'
 import { inactiveSessionBannerKey, inactiveSessionCanResume } from '@/lib/sessionResume'
 import { createSerialAsyncQueue } from '@/lib/serialAsyncQueue'
 import { HappyComposer, type ComposerSendError } from '@/components/AssistantChat/HappyComposer'
-import {
-    isDictateHotkeyBlockedTarget,
-    isDictateToggleHotkey,
-} from '@/lib/composerDictateShortcut'
 import type { PendingSchedule } from '@/components/AssistantChat/ScheduleTimePicker'
 import { resolvePendingSchedule } from '@/components/AssistantChat/ScheduleTimePicker'
 import { HappyThread } from '@/components/AssistantChat/HappyThread'
@@ -106,12 +101,10 @@ import { useConciseChatMode } from '@/hooks/useConciseChatMode'
 import { useSessionActions } from '@/hooks/mutations/useSessionActions'
 import { useClaudeModels } from '@/hooks/queries/useClaudeModels'
 import { queryKeys } from '@/lib/query-keys'
-import { useVoiceOptional } from '@/lib/voice-context'
 import { AgentTerminalView } from '@/components/AgentTerminal/AgentTerminalView'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { ForkPreviewDialog } from '@/components/AssistantChat/ForkPreviewDialog'
 import { useForkFlow } from '@/hooks/useForkFlow'
-import { VoiceBackendSession, registerSessionStore, registerVoiceHooksStore, voiceHooks } from '@/realtime'
 import { isRemoteTerminalSupported } from '@/utils/terminalSupport'
 
 type SessionModelSelection = { provider: string; modelId: string } | string | null
@@ -585,10 +578,6 @@ type SessionChatProps = {
     ) => Promise<SendMessageAcceptance | false>
     resolveSessionIdForUpload?: (sessionId: string) => Promise<string>
     onUploadSessionResolved?: (sessionId: string) => void
-    /** Inactive-session resume for voice dictation direct-sends; see HappyComposer. */
-    resolveSessionIdForVoice?: (sessionId: string) => Promise<{ sessionId: string; resumed: boolean }>
-    /** Navigate/seed after a voice direct-send resumed an inactive session. */
-    onVoiceSessionResolved?: (sessionId: string) => void
     onViewModeChange: (mode: 'tail' | 'history') => void
     onJumpToTail: () => void
     onRetryMessage?: (localId: string) => void
@@ -862,8 +851,7 @@ function SessionChatInner(props: SessionChatProps) {
         if (isScratchlistParking) return
         setScratchlistMode((m) => !m)
     }, [isScratchlistParking])
-    const dictateHotkeyRef = useRef<(() => void) | null>(null)
-    const { scratchlist: scratchlistShortcut, dictation: dictationShortcut } = useChatShortcuts()
+    const { scratchlist: scratchlistShortcut } = useChatShortcuts()
     // Keep the binding active when the drawer is closed and unmounted.
     useEffect(() => {
         const onKeyDown = (e: globalThis.KeyboardEvent) => {
@@ -877,26 +865,6 @@ function SessionChatInner(props: SessionChatProps) {
         window.addEventListener('keydown', onKeyDown)
         return () => window.removeEventListener('keydown', onKeyDown)
     }, [isScratchlistParking, scratchlistShortcut])
-    /**
-     * The voice shortcut toggles composer
-     * dictation (Settings → Voice mode: dictation) or voice assistant,
-     * using the same effective toggle as the mic / dictate buttons in
-     * HappyComposer. Skipped for dialog / single-line input targets;
-     * rich composer input is allowed (see isDictateHotkeyBlockedTarget).
-     */
-    useEffect(() => {
-        const onKeyDown = (e: globalThis.KeyboardEvent) => {
-            if (!isChatShortcutEvent(e) || !isDictateToggleHotkey(e, dictationShortcut)) return
-            if (!isGlobalChatShortcutInScope(e)) return
-            if (isDictateHotkeyBlockedTarget(e.target)) return
-            const invoke = dictateHotkeyRef.current
-            if (!invoke) return
-            e.preventDefault()
-            invoke()
-        }
-        window.addEventListener('keydown', onKeyDown)
-        return () => window.removeEventListener('keydown', onKeyDown)
-    }, [dictationShortcut])
     /**
      * Global select-all takeover: see applyGlobalSelectAll. Bound at
      * window scope because the broken case is focus on the page body /
@@ -1094,119 +1062,6 @@ function SessionChatInner(props: SessionChatProps) {
         props.session.id,
         agentFlavor
     )
-
-    const voice = useVoiceOptional()
-    const [voiceBackendReady, setVoiceBackendReady] = useState(false)
-
-    // Register session store for voice client tools
-    useEffect(() => {
-        registerSessionStore({
-            getSession: async (sessionId: string) => {
-                if (sessionId === props.session.id) {
-                    return props.session as unknown as { agentState?: { requests?: Record<string, unknown> } }
-                }
-                try {
-                    const res = await props.api.getSession(sessionId)
-                    return res.session as unknown as { agentState?: { requests?: Record<string, unknown> } }
-                } catch {
-                    return null
-                }
-            },
-            sendMessage: async (sessionId: string, message: string) => {
-                if (sessionId === props.session.id) {
-                    const accepted = await props.onSend(message)
-                    if (!accepted) {
-                        throw new Error('Message was not accepted')
-                    }
-                } else {
-                    await sendVoiceMessage(props.api, sessionId, message)
-                }
-            },
-            approvePermission: async (sessionId: string, requestId: string) => {
-                await props.api.approvePermission(sessionId, requestId)
-                if (sessionId === props.session.id) {
-                    props.onRefresh()
-                }
-            },
-            denyPermission: async (sessionId: string, requestId: string) => {
-                await props.api.denyPermission(sessionId, requestId)
-                if (sessionId === props.session.id) {
-                    props.onRefresh()
-                }
-            }
-        })
-    }, [props.session, props.api, props.onSend, props.onRefresh])
-
-    useEffect(() => {
-        registerVoiceHooksStore(
-            (sessionId) => (sessionId === props.session.id ? props.session : null),
-            (sessionId) => (sessionId === props.session.id ? props.messages : [])
-        )
-    }, [props.session, props.messages])
-
-    // Track and report new messages to voice assistant
-    // Note: voiceHooks internally checks isVoiceSessionStarted() so we don't need to check voice.status here
-    const prevMessagesRef = useRef<DecryptedMessage[]>([])
-
-    useEffect(() => {
-        const prevIds = new Set(prevMessagesRef.current.map(m => m.id))
-        const newMessages = props.messages.filter(m => !prevIds.has(m.id))
-
-        if (newMessages.length > 0) {
-            voiceHooks.onMessages(props.session.id, newMessages)
-        }
-
-        prevMessagesRef.current = props.messages
-    }, [props.messages, props.session.id])
-
-    // Report ready event when thinking stops
-    // Note: voiceHooks internally checks isVoiceSessionStarted() so we don't need to check voice.status here
-    const prevThinkingRef = useRef(props.session.thinking)
-
-    useEffect(() => {
-        // Detect transition: thinking → not thinking
-        if (prevThinkingRef.current && !props.session.thinking) {
-            voiceHooks.onReady(props.session.id)
-        }
-
-        prevThinkingRef.current = props.session.thinking
-    }, [props.session.thinking, props.session.id])
-
-    // Report permission requests to voice assistant
-    // Note: voiceHooks internally checks isVoiceSessionStarted() so we don't need to check voice.status here
-    const prevRequestIdsRef = useRef<Set<string>>(new Set())
-
-    useEffect(() => {
-        const requests = props.session.agentState?.requests ?? {}
-        const currentIds = new Set(Object.keys(requests))
-
-        for (const [requestId, request] of Object.entries(requests)) {
-            if (!prevRequestIdsRef.current.has(requestId)) {
-                voiceHooks.onPermissionRequested(
-                    props.session.id,
-                    requestId,
-                    (request as { tool?: string }).tool ?? 'unknown',
-                    (request as { arguments?: unknown }).arguments
-                )
-            }
-        }
-
-        prevRequestIdsRef.current = currentIds
-    }, [props.session.agentState?.requests, props.session.id])
-
-    const handleVoiceToggle = useCallback(async () => {
-        if (!voice) return
-        if (voice.status === 'connected' || voice.status === 'connecting') {
-            await voice.stopVoice()
-        } else {
-            await voice.startVoice(props.session.id)
-        }
-    }, [voice, props.session.id])
-
-    const handleVoiceMicToggle = useCallback(() => {
-        if (!voice) return
-        voice.toggleMic()
-    }, [voice])
 
     // Track session id to clear caches when it changes
     const prevSessionIdRef = useRef<string | null>(null)
@@ -1955,8 +1810,6 @@ function SessionChatInner(props: SessionChatProps) {
                         availableEffortOptions={claudeEffortOptions}
                         active={props.session.active}
                         allowSendWhenInactive
-                        resolveSessionIdForVoice={props.resolveSessionIdForVoice}
-                        onVoiceSessionResolved={props.onVoiceSessionResolved}
                         onResumeStoredDraft={() => handleSend('', undefined, null)}
                         thinking={props.session.thinking}
                         agentState={props.session.agentState}
@@ -1974,17 +1827,11 @@ function SessionChatInner(props: SessionChatProps) {
                         onTerminal={props.session.active && terminalSupported ? handleViewTerminal : undefined}
                         terminalUnsupported={props.session.active && !terminalSupported}
                         autocompleteSuggestions={props.autocompleteSuggestions}
-                        voiceStatus={voice?.status}
-                        voiceMicMuted={voice?.micMuted}
-                        onVoiceToggle={voice && voiceBackendReady ? handleVoiceToggle : undefined}
-                        onVoiceMicToggle={voice && voiceBackendReady ? handleVoiceMicToggle : undefined}
-                        voiceTranscriptionApi={props.api}
                         scratchlistMode={scratchlistMode}
                         scratchlistCount={scratchlist.entries.length}
                         onScratchlistToggle={handleScratchlistToggle}
                         onParkScratchlist={onParkScratchlist}
                         onScratchlistParkingChange={setIsScratchlistParking}
-                        dictateHotkeyRef={dictateHotkeyRef}
                         sendError={props.sendError ?? null}
                         onClearSendError={handleClearSendError}
                         onSuppressSendErrorRestore={props.onSuppressSendErrorRestore}
@@ -1995,16 +1842,6 @@ function SessionChatInner(props: SessionChatProps) {
                 </DragDropZone>
             </AssistantRuntimeProvider>
             </div>
-
-            {/* Voice session component - renders nothing but initializes voice backend */}
-            {voice && (
-                <VoiceBackendSession
-                    api={props.api}
-                    micMuted={voice.micMuted}
-                    onStatusChange={voice.setStatus}
-                    onReadyChange={setVoiceBackendReady}
-                />
-            )}
 
             <ConfirmDialog
                 isOpen={rewindForkFallback !== null}

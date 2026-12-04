@@ -1,5 +1,4 @@
 import { ComposerPrimitive, useAui } from '@assistant-ui/react'
-import type { ConversationStatus } from '@/realtime/types'
 import { useTranslation } from '@/lib/use-translation'
 import { ScheduleIcon } from '@/components/icons'
 import { AttachmentPicker } from './AttachmentPicker'
@@ -48,67 +47,12 @@ function ChevronIcon() {
     return <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><path d="M2.5 3.75L5 6.25L7.5 3.75" /></svg>
 }
 
-function VoiceAssistantIcon(props: { size?: number }) {
-    const size = props.size ?? 18
-    return (
-        <svg
-            xmlns="http://www.w3.org/2000/svg"
-            width={size}
-            height={size}
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-        >
-            {/* 三条声波线，代表语音助手的输出 */}
-            <path d="M12 6v12" />
-            <path d="M8 9v6" />
-            <path d="M16 9v6" />
-            <path d="M4 11v2" />
-            <path d="M20 11v2" />
-        </svg>
-    )
-}
-
 /**
  * Primary composer control fills the collapsed card height (Quest / touch).
- * Empty → giant voice/dictate; draft → giant Send. Draft voice stays a
- * compact toolbar circle (no width stolen from the text column).
  * Expanded editor: stay compact — fill-height would become a full-shell strip.
  */
-export function isComposerPrimaryFillHeight(args: {
-    canSend: boolean
-    voiceEnabled: boolean
-    voiceStatus: ConversationStatus
-    routesToScratchlist?: boolean
-    expanded?: boolean
-}): boolean {
-    if (args.expanded) return false
-    if (args.voiceStatus === 'connecting' || args.voiceStatus === 'connected') return true
-    if (args.routesToScratchlist) return true
-    if (args.canSend) return true
-    if (args.voiceEnabled) return true
-    // Disabled grey Send when empty + voice off — still fill so layout does not jump.
-    return true
-}
-
-/**
- * When draft steals the primary for Send, keep voice/dictate reachable via the
- * compact toolbar DictationButton (under the text — does not eat composer width).
- */
-export function shouldShowDraftVoiceButton(args: {
-    canSend: boolean
-    voiceEnabled: boolean
-    voiceStatus: ConversationStatus
-    /** Mirror UnifiedButton: scratchlist routing owns Send; do not start voice. */
-    routesToScratchlist?: boolean
-}): boolean {
-    if (!args.canSend || !args.voiceEnabled) return false
-    if (args.routesToScratchlist) return false
-    if (args.voiceStatus === 'connecting' || args.voiceStatus === 'connected') return false
-    return true
+export function isComposerPrimaryFillHeight(args: { expanded?: boolean }): boolean {
+    return !args.expanded
 }
 
 export function unifiedButtonSizeClass(fillHeight: boolean): string {
@@ -117,52 +61,6 @@ export function unifiedButtonSizeClass(fillHeight: boolean): string {
     return fillHeight
         ? 'h-full min-h-14 w-16 self-stretch rounded-none rounded-r-[20px]'
         : 'h-8 w-8 rounded-full'
-}
-
-export function draftVoiceCompanionSizeClass(): string {
-    return 'h-full min-h-14 w-12 self-stretch rounded-none'
-}
-
-function SpeakerIcon(props: { muted?: boolean }) {
-    if (props.muted) {
-        // Speaker with X (muted)
-        return (
-            <svg
-                xmlns="http://www.w3.org/2000/svg"
-                width="18"
-                height="18"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-            >
-                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-                <line x1="22" y1="9" x2="16" y2="15" />
-                <line x1="16" y1="9" x2="22" y2="15" />
-            </svg>
-        )
-    }
-
-    // Speaker with sound waves
-    return (
-        <svg
-            xmlns="http://www.w3.org/2000/svg"
-            width="18"
-            height="18"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-        >
-            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-            <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
-            <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
-        </svg>
-    )
 }
 
 function SettingsIcon() {
@@ -393,7 +291,6 @@ export function ComposerToolbarItemPreview(props: { item: ComposerToolbarItemId;
             case 'terminal': return <TerminalIcon />
             case 'abort': return <AbortIcon spinning={false} />
             case 'switch': return <SwitchToRemoteIcon />
-            case 'voiceMic': return <SpeakerIcon />
             case 'scratchlist': return <ScratchlistToggleIcon />
             case 'schedule': return <ScheduleIcon className="h-[18px] w-[18px]" />
             case 'fast': return <span className="text-xs font-medium">{props.label}</span>
@@ -557,49 +454,10 @@ function TerminalButton(props: {
     )
 }
 
-function StopIcon() {
-    return (
-        <svg
-            xmlns="http://www.w3.org/2000/svg"
-            width="14"
-            height="14"
-            viewBox="0 0 24 24"
-            fill="currentColor"
-        >
-            <rect x="6" y="6" width="12" height="12" rx="2" />
-        </svg>
-    )
-}
-
-function LoadingIcon() {
-    return (
-        <svg
-            className="animate-spin"
-            xmlns="http://www.w3.org/2000/svg"
-            width="16"
-            height="16"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-        >
-            <circle cx="12" cy="12" r="10" strokeOpacity="0.25" />
-            <path d="M12 2a10 10 0 0 1 10 10" strokeOpacity="0.75" />
-        </svg>
-    )
-}
-
 export function UnifiedButton(props: {
     canSend: boolean
-    voiceStatus: ConversationStatus
-    voiceEnabled: boolean
-    dictationEnabled?: boolean
-    /** When false, the dictation Send button is hidden (direct send not eligible). */
-    dictationCanDirectSend?: boolean
     controlsDisabled: boolean
     onSend: (intent?: ComposerSendIntent) => void
-    onVoiceToggle: () => void
-    voiceLabel?: string
     /**
      * When true, stretch to the composer card height (beside input + toolbar).
      * Default true — Quest / touch need a full-height primary control.
@@ -620,149 +478,38 @@ export function UnifiedButton(props: {
 }) {
     const { t } = useTranslation()
 
-    const isConnecting = props.voiceStatus === 'connecting'
-    const isConnected = props.voiceStatus === 'connected'
-    const isVoiceActive = isConnecting || isConnected
-    const isDictation = props.dictationEnabled ?? false
     const hasText = props.canSend
     const routesToScratchlist = props.routesToScratchlist ?? false
     const fillHeight = props.fillHeight ?? true
-    const iconSize = fillHeight ? 28 : 18
 
-    const handleClick = () => {
-        if (isVoiceActive) {
-            props.onVoiceToggle() // Stop voice
-        } else if (hasText) {
-            props.onSend('default') // Send message (or scratchlist add — wrapper decides)
-        } else if (props.voiceEnabled && !routesToScratchlist) {
-            props.onVoiceToggle() // Start voice (suppressed in scratchlist mode)
-        }
-    }
-
-    let icon: React.ReactNode
     let className: string
     let ariaLabel: string
-
-    if (isConnecting) {
-        icon = <LoadingIcon />
-        className = 'bg-black text-white'
-        ariaLabel = t('voice.connecting')
-    } else if (isConnected) {
-        icon = <StopIcon />
-        className = 'bg-black text-white'
-        ariaLabel = t('composer.stop')
-    } else if (routesToScratchlist) {
+    if (routesToScratchlist) {
         // Amber send button - matches the scratchlist drawer accent.
         // Single visual signal carries the "this goes to the scratchlist"
         // contract; without it, the modal state is invisible to the user.
-        icon = <SendIcon />
         className = 'bg-amber-500 text-white hover:bg-amber-600'
         ariaLabel = t('scratchlist.sendToScratchlist')
     } else if (hasText) {
-        icon = <SendIcon />
         className = 'bg-black text-white'
         ariaLabel = t('composer.send')
-    } else if (props.voiceEnabled) {
-        icon = <VoiceAssistantIcon size={iconSize} />
-        className = 'bg-black text-white'
-        ariaLabel = props.voiceLabel ?? t('composer.voice')
     } else {
-        icon = <SendIcon />
         className = 'bg-[#C0C0C0] text-white'
         ariaLabel = t('composer.send')
     }
 
-    // When the submission routes to scratchlist the send button is the
-    // only path that does anything useful, so it must be enabled whenever
-    // there is text - we deliberately do NOT fall back to voice-toggle-on-
-    // empty-text. (When attachments / schedule force a chat fallback the
-    // normal chat-send disable rules apply.)
-    const isDisabled = props.controlsDisabled || (
-        routesToScratchlist
-            ? !hasText
-            : !hasText && !props.voiceEnabled && !isVoiceActive
-    )
-
-    return (
-        <>
-            <button
-                type="button"
-                onClick={handleClick}
-                disabled={isDisabled}
-                aria-label={ariaLabel}
-                title={ariaLabel}
-                data-testid="composer-unified-button"
-                data-size={fillHeight ? 'fill' : 'compact'}
-                className={`flex ${unifiedButtonSizeClass(fillHeight)} items-center justify-center transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${className}`}
-            >
-                {icon}
-            </button>
-            {isDictation && isConnected && props.dictationCanDirectSend ? (
-                // Explicit send action while dictation is connected: mouse/touch
-                // users must be able to reach the session-bound stopAndSend path
-                // (handleSend's dictation branch) without first stopping the
-                // recording, or the transcript is only sendable via keyboard.
-                <button
-                    type="button"
-                    onClick={() => props.onSend('default')}
-                    disabled={props.controlsDisabled}
-                    aria-label={t('composer.send')}
-                    title={t('composer.send')}
-                    className="ml-1 flex self-center h-8 w-8 items-center justify-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50 bg-black text-white"
-                >
-                    <SendIcon />
-                </button>
-            ) : null}
-        </>
-    )
-}
-
-export function DictationButton(props: {
-    /**
-     * When false, hide. When true/omitted, show whenever a draft steals Send
-     * from the primary (assistant voice and dictation modes).
-     */
-    enabled?: boolean
-    canSend: boolean
-    voiceEnabled: boolean
-    voiceStatus: ConversationStatus
-    controlsDisabled: boolean
-    onVoiceToggle: () => void
-    /** Override aria/title (dictate vs voice assistant). */
-    voiceLabel?: string
-    /** Flush companion beside fill-height Send (HappyComposer omitPrimary). */
-    variant?: 'toolbar' | 'companion'
-    routesToScratchlist?: boolean
-}) {
-    const { t } = useTranslation()
-    if (props.enabled === false) return null
-    if (!shouldShowDraftVoiceButton({
-        canSend: props.canSend,
-        voiceEnabled: props.voiceEnabled,
-        voiceStatus: props.voiceStatus,
-        routesToScratchlist: props.routesToScratchlist,
-    })) return null
-
-    const label = props.voiceLabel ?? t('composer.dictate')
-    const companion = props.variant === 'companion'
-    const iconSize = companion ? 24 : 18
-
     return (
         <button
             type="button"
-            onClick={props.onVoiceToggle}
-            disabled={props.controlsDisabled}
-            aria-label={label}
-            title={label}
-            data-testid="composer-draft-voice-button"
-            data-variant={companion ? 'companion' : 'toolbar'}
-            className={
-                companion
-                    ? `flex ${draftVoiceCompanionSizeClass()} items-center justify-center bg-black text-white transition-colors hover:bg-black/90 disabled:cursor-not-allowed disabled:opacity-50`
-                    : 'flex h-8 w-8 items-center justify-center rounded-full text-[var(--app-fg)]/60 transition-colors hover:bg-[var(--app-bg)] hover:text-[var(--app-fg)] disabled:cursor-not-allowed disabled:opacity-50'
-            }
+            onClick={() => { if (hasText) props.onSend('default') }}
+            disabled={props.controlsDisabled || !hasText}
+            aria-label={ariaLabel}
+            title={ariaLabel}
+            data-testid="composer-unified-button"
+            data-size={fillHeight ? 'fill' : 'compact'}
+            className={`flex ${unifiedButtonSizeClass(fillHeight)} items-center justify-center transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${className}`}
         >
-            <VoiceAssistantIcon size={iconSize} />
+            <SendIcon />
         </button>
     )
 }
@@ -805,15 +552,6 @@ export function ComposerButtons(props: {
     switchDisabled: boolean
     isSwitching: boolean
     onSwitch: () => void
-    voiceEnabled: boolean
-    dictationEnabled?: boolean
-    /** When false, the dictation Send button is hidden (direct send not eligible). */
-    dictationCanDirectSend?: boolean
-    voiceStatus: ConversationStatus
-    voiceLabel?: string
-    voiceMicMuted?: boolean
-    onVoiceToggle: () => void
-    onVoiceMicToggle?: () => void
     onSend: (intent?: ComposerSendIntent) => void
     pendingSchedule?: PendingSchedule | null
     onSchedule?: (pending: PendingSchedule) => void
@@ -855,7 +593,6 @@ export function ComposerButtons(props: {
     omitPrimaryButton?: boolean
 }) {
     const { t } = useTranslation()
-    const voiceLabel = props.voiceLabel ?? t(props.dictationEnabled ? 'composer.dictate' : 'composer.voice')
     const { layout } = useComposerToolbarLayout()
     const isNarrowViewport = useNarrowViewport()
     // Narrow viewports collapse the model/effort value buttons into the settings
@@ -869,7 +606,6 @@ export function ComposerButtons(props: {
             left: [...layout.left, 'settings'],
         }
         : layout
-    const isVoiceConnected = props.voiceStatus === 'connected'
     const [showSchedulePicker, setShowSchedulePicker] = useState(false)
     const scheduleButtonRef = useRef<HTMLButtonElement>(null)
 
@@ -1034,23 +770,6 @@ export function ComposerButtons(props: {
                 ) : null}
                 </ToolbarItemSlot>
 
-                <ToolbarItemSlot item="voiceMic">
-                {isVoiceConnected && props.onVoiceMicToggle ? (
-                    <button
-                        type="button"
-                        aria-label={props.voiceMicMuted ? t('voice.unmute') : t('voice.mute')}
-                        title={props.voiceMicMuted ? t('voice.unmute') : t('voice.mute')}
-                        className={`flex h-8 w-8 items-center justify-center rounded-full transition-colors ${
-                            props.voiceMicMuted
-                                ? 'bg-gray-200 text-gray-600 hover:bg-gray-300'
-                                : 'text-[var(--app-fg)]/60 hover:bg-[var(--app-bg)] hover:text-[var(--app-fg)]'
-                        }`}
-                        onClick={props.onVoiceMicToggle}
-                    >
-                        <SpeakerIcon muted={props.voiceMicMuted} />
-                    </button>
-                ) : null}
-                </ToolbarItemSlot>
 
                 {/*
                  * Scratchlist toggle - prototype of the composer-controlled
@@ -1119,36 +838,11 @@ export function ComposerButtons(props: {
                 </OrderedToolbarItems>
             </div>
 
-            {/*
-              Draft voice/dictate: compact circle in the toolbar row (under text).
-              Primary column stays a single fill-height Send/voice control so we
-              do not steal horizontal space from the composer.
-            */}
-            <DictationButton
-                enabled={props.voiceEnabled}
-                canSend={props.canSend}
-                voiceEnabled={props.voiceEnabled}
-                voiceStatus={props.voiceStatus}
-                controlsDisabled={props.controlsDisabled}
-                onVoiceToggle={props.onVoiceToggle}
-                voiceLabel={voiceLabel}
-                routesToScratchlist={
-                    (props.scratchlistMode ?? false)
-                    && props.pendingSchedule == null
-                }
-            />
-
             {props.omitPrimaryButton ? null : (
                 <UnifiedButton
                     canSend={props.canSend}
-                    voiceStatus={props.voiceStatus}
-                    voiceEnabled={props.voiceEnabled}
-                    dictationEnabled={props.dictationEnabled}
-                    dictationCanDirectSend={props.dictationCanDirectSend}
                     controlsDisabled={props.controlsDisabled}
                     onSend={props.onSend}
-                    onVoiceToggle={props.onVoiceToggle}
-                    voiceLabel={voiceLabel}
                     fillHeight={false}
                     /*
                      * Derived, NOT raw scratchlistMode. Mirror SessionChat's

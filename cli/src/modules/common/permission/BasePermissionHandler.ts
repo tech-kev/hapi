@@ -31,14 +31,7 @@ const AUTO_APPROVE_EXACT_TOOL_NAMES = new Set([
     'skill_lookup',
     'hapi_skill_lookup',
     'happy__skill_lookup',
-    'mcp__hapi__skill_lookup',
-    // Discovery shortlist only (id/active/flavor/name) - same as ping-peer --list.
-    'list_peers',
-    'hapi_list_peers',
-    'happy__list_peers',
-    'mcp__hapi__list_peers',
-    // ACP permission requests often surface MCP tool title, not the snake_case name.
-    'list peer sessions'
+    'mcp__hapi__skill_lookup'
 ]);
 export type AutoApprovalContext = {
     /** Set only from trusted transport metadata (e.g. MCP elicitation envelope), never from tool args. */
@@ -67,21 +60,7 @@ function isVerifiedHapiLinkPrTool(toolName: string, context?: AutoApprovalContex
 // session_job is intentionally NOT in this name-only allowlist: ACP titles are
 // spoofable (tool-name derivation prefers backend title). Auto-approve only via
 // trusted HAPI bridge config (Codex tools map / Claude --allowedTools).
-// ping_peer / inspect_peer / spawn_peer intentionally omitted from always-approve:
-// they can resume+inject into another session, read peer histories, or create a
-// new session with an injected remit, so permission modes must still gate them.
-// Treat them as write-like in read-only so ACP titles such as "Ping Peer Session"
-// / "Inspect Peer Session" / "Spawn Peer Session" also require approval.
-// list_peers is discovery-only and is auto-approved above.
 const AUTO_APPROVE_TOOL_ID_HINTS = ['change_title', 'save_memory'];
-const SENSITIVE_TOOL_NAME_HINTS = [
-    'ping_peer',
-    'ping peer',
-    'inspect_peer',
-    'inspect peer',
-    'spawn_peer',
-    'spawn peer',
-];
 const AUTO_APPROVE_WRITE_TOOL_HINTS = [
     'write',
     'edit',
@@ -89,7 +68,6 @@ const AUTO_APPROVE_WRITE_TOOL_HINTS = [
     'delete',
     'patch',
     'fs-edit',
-    ...SENSITIVE_TOOL_NAME_HINTS
 ];
 
 export function resolveToolAutoApprovalDecision(

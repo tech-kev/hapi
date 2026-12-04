@@ -243,7 +243,7 @@ export function createMachinesRoutes(
         const remitField = spawnRemitField(body)
         if (remitField) {
             return c.json({
-                error: `POST /api/machines/:id/spawn does not accept '${remitField}'. Machine spawn creates an empty composer. Use hapi spawn-peer / MCP spawn_peer, or POST /api/sessions/:id/messages after spawn.`,
+                error: `POST /api/machines/:id/spawn does not accept '${remitField}'. Machine spawn creates an empty composer. Use POST /api/sessions/:id/messages after spawn.`,
                 code: 'spawn_remit_not_supported'
             }, 400)
         }
@@ -309,16 +309,6 @@ export function createMachinesRoutes(
                 ? resolved.effort
                 : undefined
 
-        // Groups are two levels. A member's spawn joins the member's own group,
-        // so the stored leader is never itself a member. Grouping is display
-        // only: a parent this namespace cannot see leaves the session ungrouped.
-        const parentSession = parsed.data.parentSessionId
-            ? engine.getSessionByNamespace(parsed.data.parentSessionId, namespace)
-            : undefined
-        const groupLeaderId = parentSession
-            ? parentSession.metadata?.groupLeaderId ?? parentSession.id
-            : undefined
-
         const result = await engine.spawnSession(
             machineId,
             parsed.data.directory,
@@ -334,9 +324,7 @@ export function createMachinesRoutes(
             parsed.data.serviceTier,
             undefined,
             startingMode,
-            namespace,
-            undefined, // resumeSessionAt
-            groupLeaderId
+            namespace
         )
         return c.json(result)
     })

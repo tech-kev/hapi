@@ -1,6 +1,6 @@
 /**
  * Register / update / clear session-attached jobs (tiann/hapi#1404).
- * Same hub JWT flow as ping-peer — works while the agent session is idle.
+ * Uses the hub JWT flow, so it works while the agent session is idle.
  */
 
 import axios, { type AxiosInstance } from 'axios'

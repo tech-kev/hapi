@@ -33,7 +33,6 @@ vi.mock('@/components/AssistantChat/ComposerButtons', () => ({
         </div>
     ),
     UnifiedButton: () => null,
-    DictationButton: () => null,
     isComposerPrimaryFillHeight: () => true,
 }))
 

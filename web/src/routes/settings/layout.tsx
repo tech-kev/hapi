@@ -18,11 +18,7 @@ export default function SettingsLayout() {
     const navigate = useNavigate()
     const pathname = useLocation({ select: (location) => location.pathname })
     const category = getSettingsCategory(pathname)
-    const mobileTitleKey = pathname === '/settings/voice/voices'
-        ? 'settings.voice.voice'
-        : pathname === '/settings/voice/advanced'
-            ? 'settings.voice.advanced.title'
-            : category?.titleKey ?? 'settings.title'
+    const mobileTitleKey = category?.titleKey ?? 'settings.title'
     const mobileTitle = t(mobileTitleKey)
 
     return (

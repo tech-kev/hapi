@@ -66,10 +66,6 @@ sealed interface MentionSuggestion {
  */
 object Mentions {
 
-    /** `SESSION_REFERENCE_STEER_SUFFIX`, `shared/src/sessionCitation.ts`. */
-    const val SESSION_REFERENCE_STEER_SUFFIX =
-        " HAPI hub peer - call inspect_peer with that session id; do not Grep/Glob/Read /sessions/ as a local file."
-
     /** File-mention RPC cap (`router.tsx` passes 50). */
     const val FILE_SEARCH_LIMIT = 50
 
@@ -342,7 +338,7 @@ object Mentions {
     /**
      * Copy-reference prose for citing a session in a chat (textarea-mode
      * insert text, `buildSessionReferenceText`): blank title falls back to the
-     * untitled form. Steer suffix included verbatim.
+     * untitled form.
      */
     fun buildSessionReferenceText(sessionTitle: String, sessionId: String): String {
         val path = buildSessionReferencePath(sessionId)
@@ -352,7 +348,7 @@ object Mentions {
         } else {
             "See HAPI session $path for context"
         }
-        return "$base.$SESSION_REFERENCE_STEER_SUFFIX"
+        return "$base."
     }
 
     /**

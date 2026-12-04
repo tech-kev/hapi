@@ -1,5 +1,3 @@
-import { VOICE_PERSONALITY_STORAGE_KEY } from '@hapi/protocol/voice-personality'
-import { LEGACY_ELEVENLABS_VOICE_STORAGE_KEY, VOICE_BACKEND_PREFERENCE_STORAGE_KEY, VOICE_PICKER_STORAGE_KEYS } from '@hapi/protocol/voicePickerCatalog'
 import { CHAT_SHORTCUTS_STORAGE_KEY } from './chatShortcuts'
 
 /**
@@ -53,16 +51,6 @@ export const SETTINGS_STORAGE_KEYS: readonly string[] = [
     'hapi-machine-labels',
     'hapi-directory-sort',
     'hapi:workspaceBrowserShowHidden',
-    // Voice
-    'hapi-voice-mode',
-    'hapi-voice-lang',
-    'hapi-voice-proactive',
-    'hapi-transcription-provider',
-    'hapi-transcription-mode',
-    VOICE_BACKEND_PREFERENCE_STORAGE_KEY,
-    ...Object.values(VOICE_PICKER_STORAGE_KEYS),
-    LEGACY_ELEVENLABS_VOICE_STORAGE_KEY,
-    VOICE_PERSONALITY_STORAGE_KEY,
 ]
 
 const FORMAT = 'hapi-web-settings'

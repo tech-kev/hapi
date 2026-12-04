@@ -8,12 +8,12 @@ import axios, { type AxiosInstance } from 'axios'
 import type { AgentActivitySession } from '@hapi/protocol/apiTypes'
 import { readSettings } from '@/persistence'
 import {
-    PingPeerError,
+    HubHttpError,
     authHeaders,
     exchangeJwt,
     resolveAccessToken,
     resolveApiUrl
-} from '@/modules/pingPeer/pingPeer'
+} from '@/modules/common/hubHttp'
 
 /** Bump when the JSON output changes incompatibly. */
 export const ACTIVITY_REPORT_SCHEMA = 'hapi.activity.v1'
@@ -89,7 +89,7 @@ export async function fetchActivity(options: FetchActivityOptions): Promise<Acti
         apiUrl = resolveApiUrl(options.apiUrl)
         jwt = await exchangeJwt(apiUrl, resolveAccessToken(options.accessToken), http)
     } catch (error) {
-        if (error instanceof PingPeerError) {
+        if (error instanceof HubHttpError) {
             throw new ActivityError(error.code === 'auth_failed' ? 'auth_failed' : 'bad_args', error.message)
         }
         throw error

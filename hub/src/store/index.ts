@@ -18,7 +18,6 @@ import { SessionStore } from './sessionStore'
 import { PASSKEY_CREDENTIALS_TABLE_SQL } from './passkeyStore'
 import { TurnStore } from './turnStore'
 import { UsageStore } from './usageStore'
-import { WorkGraphStore } from './workGraphStore'
 import {
     backfillMessageContentSearchLookup,
     backfillMessageContentSearchShortIndex,
@@ -49,12 +48,6 @@ export { SessionStore } from './sessionStore'
 export { TurnStore } from './turnStore'
 export type { SessionTurn, SessionTurnEndReason, SessionTurnTrigger } from './turns'
 export { UsageStore } from './usageStore'
-export { WorkGraphStore } from './workGraphStore'
-export {
-    WorkGraphNotFoundError,
-    WorkGraphPrincipalError,
-    WorkGraphValidationError
-} from './workGraph'
 
 const SCHEMA_VERSION: number = 38
 const REQUIRED_TABLES = [
@@ -94,7 +87,6 @@ export class Store {
     readonly sessionRedirects: SessionRedirectStore
     readonly usage: UsageStore
     readonly turns: TurnStore
-    readonly workGraph: WorkGraphStore
 
     /**
      * Filesystem path of the underlying SQLite database, or ':memory:' for
@@ -150,7 +142,6 @@ export class Store {
         this.sessionRedirects = new SessionRedirectStore(this.db)
         this.usage = new UsageStore(this.db)
         this.turns = new TurnStore(this.db)
-        this.workGraph = new WorkGraphStore(this.db)
     }
 
     /**

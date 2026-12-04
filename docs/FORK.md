@@ -36,7 +36,7 @@ Upstream: `tiann/hapi`. Basis ist Commit `310bc538` (lokaler Tag `base-upstream`
 
 ### Stufe 4: Flotten-Funktionen entfernen
 - [x] 4.1 Kartierung
-- [ ] 4.2 Entfernen
+- [x] 4.2 Entfernen
 - [ ] Gate Stufe 4 (mit G6), Tag `stage-4`
 
 ### Stufe 5: Login mit Benutzername und Passwort
@@ -135,12 +135,12 @@ Der Auftrag „Co-Authored-By: HAPI / via [HAPI](https://hapi.run)“ und `shoul
 
 Was HAPI weiterhin anhängt (`--append-system-prompt`, `cli/src/claude/utils/systemPrompt.ts`):
 1. **Titel** (`modules/common/titleInstruction.ts`): Den Chat-Titel einmal mit `mcp__hapi__change_title` setzen und nur umbenennen, wenn sich das Ziel wesentlich ändert.
-2. **Session-Zitate/Peers** (`@hapi/protocol/sessionCitation`): Steuerhinweis für `mcp__hapi__inspect_peer`, bei `HAPI_DISABLE_PEER_TOOLS` die Variante „disabled“. Entfällt in Stufe 4.
+2. ~~Session-Zitate/Peers~~: in Stufe 4 entfernt.
 3. **Session-Jobs** (`modules/common/sessionJobInstruction.ts`): `hapi job run` standardmäßig nicht nutzen, nur für Prozesse, die den Turn überleben müssen.
 4. **Session-Zusammenfassung** (`modules/common/sessionSummaryInstruction.ts`): nur bei aktivem Opt-in (`HAPI_SESSION_SUMMARY_CONTRACT` bzw. Hub-Einstellung), Default aus. Verlangt eine `AGENT_NOTIFY_SUMMARY`-Schlusszeile für Push-Texte.
 5. Pro Nachricht kann `meta.appendSystemPrompt` den Text ersetzen (`runClaude.ts`). Das ist ein Mechanismus, kein fester Text.
 
-Zusätzlich gibt es die Tool-Beschreibungen der HAPI-MCP-Tools (`startHappyServer.ts`), zum Beispiel `change_title`, `session_job`, Peer-Tools (entfallen in Stufe 4) und `link_pr` (nur mit GitHub-PR-Awareness).
+Zusätzlich gibt es die Tool-Beschreibungen der HAPI-MCP-Tools (`startHappyServer.ts`), zum Beispiel `change_title`, `session_job`, `session_waiting`, `display_*` und `link_pr` (nur mit GitHub-PR-Awareness).
 
 ## 1.2 Ausgehende Verbindungen
 
@@ -218,6 +218,16 @@ Die Kartierung lief per Subagent, siehe Abschnitt „Kartierung“ unten. Was en
 
 **Plan 4.2:** Peers samt Citation-Steer, Gruppen, Work-Graph, Voice und Diktat komplett aus CLI, Hub, Web, Shared und Android entfernen. Datenbank-Tabellen und alte `settings.json`-Keys bleiben. Der Hub ignoriert unbekannte Settings-Keys bereits. Toter Rest wird nach dem Entfernen hier ergänzt.
 
+## 4.2 Flotten-Funktionen entfernt
+
+- **Peers:** MCP-Tools `list_peers`, `inspect_peer`, `ping_peer`, `spawn_peer`, die Befehle `hapi ping-peer`, `inspect-peer`, `spawn-peer`, `set-mode`, die Module `pingPeer`/`spawnPeer`/`peerTools`, `HAPI_DISABLE_PEER_TOOLS`, die Peer-Namen in den Auto-Approve-Listen. Die HTTP-Helfer, die `hapi usage` brauchte, liegen jetzt in `cli/src/modules/common/hubHttp.ts`. Der CLI-Hilfetext listet nur noch vorhandene Befehle.
+- **Citation-Steer:** Der Absatz im System-Prompt und der Steer-Zusatz am „Copy reference“-Text sind raus (Web, Android, `shared/src/sessionCitation.ts`, `peerParentStamp.ts`). Der System-Prompt besteht damit nur noch aus dem Titel-Hinweis plus den Opt-in-Teilen (Session-Jobs, Summary). **Entscheidung:** @-Mentions anderer Sessions und „Copy reference“ bleiben als Links für Menschen erhalten; der Text verweist nicht mehr auf ein Tool.
+- **Neue-Session-Standardwerte:** `peerSpawnDefaults` sind zugleich die Standardwerte für neue Sessions (Einstellungen → Allgemein, New-Session-Formular, Maschinen-Spawn). Sie bleiben, nur der Name ist historisch.
+- **Session-Gruppen:** Der Hub schreibt kein `groupLeaderId` mehr (Spawn-Route, `parentSessionId` im Schema, Übertrag beim Merge). „Gruppe auflösen“ ist aus Web entfernt. **Entscheidung:** Alte Gruppen werden weiter verschachtelt angezeigt (nur lesend, Grenze 4); das Feld bleibt in `SessionSummary`, der Schutz gegen CLI-Überschreiben bleibt.
+- **Work-Graph / Work-Ads / A2A:** Routen `/api/work-graph/*`, Store, Notify-Ingest, Capability `workGraph`, `shared/src/workGraph.ts`. Die Tabellen `events` und `event_links` bleiben samt Migration.
+- **Voice und Diktat:** Hub-Routen `/api/voice/*`, Gemini- und Qwen-WebSocket-Proxys, `providerCredentials` (inkl. Laden aus `settings.json`), `voiceSystemPromptParam`; Shared `voice*.ts`; Web `realtime/**`, Voice-Einstellungsseiten, Diktat-Hooks, Voice-Provider, Composer-Mikrofon, Diktat-Shortcut, Toolbar-Eintrag `voiceMic`, `@elevenlabs/*`; Android `Dictation.kt`, `MediaRecorderDictation.kt`, Mikrofon-Button, `RECORD_AUDIO`, Transkriptions-API. Alte Keys (`providerCredentials`, `elevenLabsMaxDurationSeconds`) in `settings.json` werden ignoriert und bleiben stehen.
+- **Toter Rest (7.1):** Gruppen-Layout in `SessionList` (zeigt nur noch Altbestand), unbenutzte Locale-Keys für Voice/Peers in Web und Android, `connect`/`notify`-Stub-Befehle, `isLinkedGitWorktree`, Parameter `appContext` in `ChatViewModelHolder`.
+
 ## Analyse 0.5: Zugriffe des Hubs außerhalb von HAPI_HOME
 
 Quelle: Code-Analyse von `hub/src`. Der Hub importiert zur Laufzeit nichts aus `cli/src`, aus `shared` nur reinen Code (plus Lock-Verzeichnis neben `settings.json`).
@@ -248,4 +258,6 @@ Quelle: Code-Analyse von `hub/src`. Der Hub importiert zur Laufzeit nichts aus `
 
 ## Offen
 
-_(noch nichts)_
+- **Für Stufe 5:** `hapi job` (inkl. MCP `session_job`) und `hapi usage` tauschen heute `CLI_API_TOKEN` per `POST /api/auth` gegen ein JWT und rufen `/api/*` auf. Wenn der Token nur noch für `/cli` gilt, brauchen sie Endpunkte unter `/cli`.
+
+

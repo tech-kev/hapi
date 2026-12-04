@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,7 +32,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -86,7 +84,6 @@ import app.hapi.companion.ui.theme.HapiTheme
 import app.hapi.companion.ui.theme.HapiTypography
 import app.hapi.companion.ui.theme.hapi
 import app.hapi.protocol.wire.SlashCommand
-import kotlinx.coroutines.delay
 
 /**
  * The chat input card (B-M3a, extended in B-M3ce/B-M3f/B-M16b; iOS
@@ -129,10 +126,6 @@ fun ChatComposer(
     pendingSchedule: PendingSchedule? = null,
     onScheduleSelected: (PendingSchedule) -> Unit = {},
     onClearSchedule: () -> Unit = {},
-    /** null ⇒ dictation unavailable (no controller wired) — mic button hidden. */
-    dictation: DictationState? = null,
-    onDictationToggle: () -> Unit = {},
-    onDictationCancel: () -> Unit = {},
 ) {
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -175,10 +168,8 @@ fun ChatComposer(
         }
     }
     val gate = composerSendGate(state, attachments)
-    val recording = dictation as? DictationState.Recording
-    val dictationBusy = dictation is DictationState.Starting || dictation is DictationState.Transcribing
     val collapsed = !focused && state.text.isEmpty() && attachments.isEmpty() && !hasSchedule &&
-        !schedulePickerOpen && recording == null && !dictationBusy && !state.isImportingShare
+        !schedulePickerOpen && !state.isImportingShare
     val composerSurface = MaterialTheme.hapi.composerSurface
 
     // Opaque strip, deliberately not a Surface: Surface clips its content, which
@@ -250,13 +241,6 @@ fun ChatComposer(
                                 schedulePickerOpen = false
                                 onClearSchedule()
                             },
-                            modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp),
-                        )
-                    }
-                    if (recording != null) {
-                        RecordingChip(
-                            startedAtMs = recording.startedAtMs,
-                            onCancel = onDictationCancel,
                             modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp),
                         )
                     }
@@ -356,9 +340,6 @@ fun ChatComposer(
                                 enabled = !state.isSending && attachments.isEmpty(),
                                 tint = if (hasSchedule || schedulePickerOpen) MaterialTheme.colorScheme.primary else null,
                             )
-                            if (dictation != null) {
-                                MicButton(state = dictation, onToggle = onDictationToggle)
-                            }
                             Spacer(modifier = Modifier.weight(1f))
                             PrimaryActionButton(
                                 state = state,
@@ -754,82 +735,6 @@ private fun MentionDropdown(
     }
 }
 
-// ------------------------------------------------------------- dictation --
-
-/** Elapsed-time recording strip with a cancel affordance (discards the take). */
-@Composable
-private fun RecordingChip(
-    startedAtMs: Long,
-    onCancel: () -> Unit,
-    modifier: Modifier = Modifier,
-    /** Injectable clock for previews. */
-    now: () -> Long = System::currentTimeMillis,
-) {
-    var elapsedSec by remember(startedAtMs) {
-        mutableLongStateOf(((now() - startedAtMs) / 1000).coerceAtLeast(0))
-    }
-    LaunchedEffect(startedAtMs) {
-        while (true) {
-            elapsedSec = ((now() - startedAtMs) / 1000).coerceAtLeast(0)
-            delay(250)
-        }
-    }
-    val error = MaterialTheme.colorScheme.error
-    Surface(
-        color = error.copy(alpha = 0.10f),
-        contentColor = error,
-        shape = RoundedCornerShape(12.dp),
-        modifier = modifier.fillMaxWidth(),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = stringResource(R.string.chat_recording, formatElapsed(elapsedSec)),
-                style = HapiTypography.rowSubtitle.copy(fontWeight = FontWeight.Medium),
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(start = 12.dp),
-            )
-            TextButton(
-                onClick = onCancel,
-                contentPadding = PaddingValues(horizontal = 12.dp),
-                modifier = Modifier.heightIn(min = 36.dp).defaultMinSize(minHeight = 36.dp),
-            ) { Text(stringResource(R.string.chat_cancel), color = error, style = HapiTypography.rowSubtitle.copy(fontWeight = FontWeight.Medium)) }
-        }
-    }
-}
-
-/** `m:ss` elapsed-time label for the recording chip. */
-internal fun formatElapsed(totalSeconds: Long): String {
-    val minutes = totalSeconds / 60
-    val seconds = totalSeconds % 60
-    return "%d:%02d".format(minutes, seconds)
-}
-
-/** Press-to-toggle mic: tint-only states (recording = error), spinner while starting/transcribing. */
-@Composable
-private fun MicButton(state: DictationState, onToggle: () -> Unit) {
-    val recording = state is DictationState.Recording
-    val busy = state is DictationState.Starting || state is DictationState.Transcribing
-    if (busy) {
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(48.dp)) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(18.dp),
-                strokeWidth = 2.dp,
-                color = MaterialTheme.hapi.textSecondary,
-            )
-        }
-        return
-    }
-    ComposerToolButton(
-        iconRes = R.drawable.ic_sym_mic,
-        contentDescription = stringResource(
-            if (recording) R.string.chat_composer_stop_recording else R.string.chat_composer_mic,
-        ),
-        onClick = onToggle,
-        tint = if (recording) MaterialTheme.colorScheme.error else null,
-    )
-}
-
 // ---------------------------------------------------------------- actions --
 
 @Composable
@@ -921,13 +826,11 @@ private fun ChatComposerPreview() {
                 ChatComposer(
                     state = ComposerUiState(text = "", isSending = false, canSteer = false),
                     onTextChange = { _, _, _ -> }, onSend = {}, onSendSteer = {}, onAbort = {},
-                    dictation = DictationState.Idle,
                 )
                 ChatComposer(
                     state = ComposerUiState(text = "", isSending = false, canSteer = true),
                     onTextChange = { _, _, _ -> }, onSend = {}, onSendSteer = {}, onAbort = {},
                     onAddAttachment = {},
-                    dictation = DictationState.Idle,
                 )
                 ChatComposer(
                     state = ComposerUiState(
@@ -936,7 +839,6 @@ private fun ChatComposerPreview() {
                         canSteer = true,
                     ),
                     onTextChange = { _, _, _ -> }, onSend = {}, onSendSteer = {}, onAbort = {},
-                    dictation = DictationState.Idle,
                 )
                 ChatComposer(
                     state = ComposerUiState(text = "Sending…", isSending = true, canSteer = false),
@@ -1000,27 +902,12 @@ private fun AttachmentChipsComposerPreview() {
 
 @Preview(showBackground = true)
 @Composable
-private fun RecordingComposerPreview() {
-    HapiTheme {
-        Surface {
-            ChatComposer(
-                state = ComposerUiState(text = "", isSending = false, canSteer = false),
-                onTextChange = { _, _, _ -> }, onSend = {}, onSendSteer = {}, onAbort = {},
-                dictation = DictationState.Recording(startedAtMs = System.currentTimeMillis() - 42_000),
-            )
-        }
-    }
-}
-
-@Preview(showBackground = true)
-@Composable
 private fun SlashDropdownComposerPreview() {
     HapiTheme {
         Surface {
             ChatComposer(
                 state = ComposerUiState(text = "/co", isSending = false, canSteer = false),
                 onTextChange = { _, _, _ -> }, onSend = {}, onSendSteer = {}, onAbort = {},
-                dictation = DictationState.Idle,
                 slashSuggestions = listOf(
                     SlashCommand(
                         name = "compact",
@@ -1047,7 +934,6 @@ private fun MentionDropdownComposerPreview() {
             ChatComposer(
                 state = ComposerUiState(text = "@ref", isSending = false, canSteer = false),
                 onTextChange = { _, _, _ -> }, onSend = {}, onSendSteer = {}, onAbort = {},
-                dictation = DictationState.Idle,
                 mentionSuggestions = listOf(
                     MentionSuggestion.SessionMention(
                         id = "3f9d2c1b8e7a4d60",
@@ -1084,7 +970,6 @@ private fun ScheduledComposerPreview() {
                 pendingSchedule = PendingSchedule.Preset("+30m"),
                 onScheduleSelected = {},
                 onClearSchedule = {},
-                dictation = DictationState.Idle,
             )
         }
     }

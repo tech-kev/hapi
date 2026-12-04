@@ -4,14 +4,9 @@ import { I18nProvider } from '@/lib/i18n-context'
 import { PwaUpdateBanner, PwaUpdateBannerWithStatusOffset } from '@/components/PwaUpdateBanner'
 
 const usePwaUpdateMock = vi.fn()
-const useVoiceOptionalMock = vi.fn()
 
 vi.mock('@/lib/pwa-update-context', () => ({
     usePwaUpdateContext: () => usePwaUpdateMock(),
-}))
-
-vi.mock('@/lib/voice-context', () => ({
-    useVoiceOptional: () => useVoiceOptionalMock(),
 }))
 
 vi.mock('@/hooks/useOnlineStatus', () => ({
@@ -38,7 +33,6 @@ function renderBanner() {
 describe('PwaUpdateBanner', () => {
     beforeEach(() => {
         vi.clearAllMocks()
-        useVoiceOptionalMock.mockReturnValue(null)
         Object.defineProperty(window, 'localStorage', {
             value: {
                 getItem: vi.fn(() => 'en'),
@@ -99,27 +93,6 @@ describe('PwaUpdateBanner', () => {
         )
 
         expect(screen.getByTestId('pwa-update-banner')).toHaveClass('top-12')
-    })
-
-    it('offsets below voice error banners when shown inside the voice provider', () => {
-        usePwaUpdateMock.mockReturnValue({
-            needRefresh: true,
-            reload: vi.fn(),
-        })
-        useVoiceOptionalMock.mockReturnValue({
-            status: 'error',
-            errorMessage: 'Mic failed',
-        })
-
-        render(
-            <I18nProvider>
-                <PwaUpdateBannerWithStatusOffset isSyncing={false} isReconnecting={false} />
-            </I18nProvider>,
-        )
-
-        expect(screen.getByTestId('pwa-update-banner')).toHaveClass(
-            'top-[calc(env(safe-area-inset-top)+3rem)]'
-        )
     })
 
     it('expands the rationale section when the disclosure is opened', () => {

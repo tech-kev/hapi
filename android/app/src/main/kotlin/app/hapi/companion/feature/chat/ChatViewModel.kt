@@ -14,7 +14,6 @@ import app.hapi.companion.feature.chat.composer.Mentions
 import app.hapi.companion.feature.chat.composer.PendingSchedule
 import app.hapi.companion.feature.chat.composer.ScheduleSend
 import app.hapi.companion.feature.chat.composer.SlashCommands
-import app.hapi.companion.feature.chat.composer.appendTranscript
 import app.hapi.companion.ui.markdown.MarkdownRenderCache
 import app.hapi.protocol.chat.AgentTextBlock
 import app.hapi.protocol.chat.AgentReasoningBlock
@@ -337,8 +336,6 @@ sealed interface PermissionAction {
  * - **Slash commands** ([slashSuggestions]/[selectSlashCommand]): `/token`
  *   composer input opens the dropdown; sources = `metadata.slashCommands`
  *   names + the lazily-fetched `GET /slash-commands` list (RPC wins dedupe).
- * - **Dictation hand-off** ([appendDictatedText]): the screen-owned
- *   `DictationController` emits transcripts; they append via `appendTranscript`.
  * - **Session ops** ([renameSession]/[deleteSession]/[reopenSession]):
  *   store-optimistic rename, delete (409-aware) with [ChatEvent.SessionDeleted],
  *   reopen reusing the supersede path (window seed + draft move +
@@ -1116,11 +1113,6 @@ class ChatViewModel(
         } finally {
             importingShare.value = false
         }
-    }
-
-    /** Dictation transcript arrived: append with a space separator (web `appendTranscript`). */
-    fun appendDictatedText(transcript: String) {
-        setComposerText(appendTranscript(composerDraft.value.text, transcript))
     }
 
     /**

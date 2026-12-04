@@ -22,11 +22,10 @@ import {
     useState
 } from 'react'
 import { useNarrowViewport } from '@/hooks/useNarrowViewport'
-import { isDictateHotkeyBlockedTarget, shouldInvokeComposerDictateShortcut } from '@/lib/composerDictateShortcut'
+import { isShortcutBlockedTarget } from '@/lib/shortcutTarget'
 import { useChatShortcuts } from '@/hooks/useChatShortcuts'
 import { formatChatShortcut, isChatShortcutEvent, isGlobalChatShortcutInScope, matchesChatShortcut } from '@/lib/chatShortcuts'
 import { isRichComposerMentionsEnabled, resolveComposerPlaceholderKey } from '@/lib/composerSegments'
-import { dictationDirectSendEligible, sendVoiceMessage } from '@/lib/dictationSend'
 import type { SessionMentionResolveResult } from '@/components/AssistantChat/RichComposerInput'
 import {
     RichComposerInput,
@@ -36,7 +35,6 @@ import { useFue } from '@/lib/use-fue'
 import { FueCallout, FueDot } from '@/components/Fue'
 import type { AgentState, CodexCollaborationMode, PermissionMode, PiModelSummary } from '@/types/api'
 import type { SuggestionHandler, Suggestion } from '@/hooks/useActiveSuggestions'
-import type { ConversationStatus } from '@/realtime/types'
 import { useActiveWord } from '@/hooks/useActiveWord'
 import { useActiveSuggestions } from '@/hooks/useActiveSuggestions'
 import { applySuggestion } from '@/utils/applySuggestion'
@@ -65,8 +63,6 @@ import { getModelOptionsForFlavor, getNextModelForFlavor } from './modelOptions'
 import { getClaudeComposerEffortOptions } from './claudeEffortOptions'
 import { isFastServiceTier } from '@/lib/serviceTier'
 import type { ApiClient } from '@/api/client'
-import { useVoiceInputPreferences } from '@/hooks/useVoiceInputPreferences'
-import { useDictation } from '@/hooks/useDictation'
 import { resolveMessageDeliveryMode, type ComposerSendIntent } from '@/lib/messageDelivery'
 import type { MessageDeliveryMode } from '@hapi/protocol'
 import { moveAttachmentId, orderItemsById, reconcileAttachmentOrder, replaceAttachmentId, type AttachmentDropPosition } from '@/lib/attachmentOrder'
@@ -368,29 +364,6 @@ export function HappyComposer(props: {
     terminalUnsupported?: boolean
     autocompletePrefixes?: string[]
     autocompleteSuggestions?: SuggestionHandler
-    // Voice assistant props
-    voiceStatus?: ConversationStatus
-    voiceMicMuted?: boolean
-    onVoiceToggle?: () => void
-    onVoiceMicToggle?: () => void
-    voiceTranscriptionApi?: ApiClient
-    /**
-     * Resolves the target session for a voice dictation direct-send (same
-     * contract as `useSendMessage`'s `resolveSessionId`): an inactive
-     * session must be resumed before the message POST, otherwise the hub
-     * rejects it with 409 `session_inactive`. Captured at send time and
-     * applied after transcription completes, so the send survives
-     * navigation while the recording is being processed. When provided,
-     * direct voice sends are allowed on inactive sessions (they resume
-     * first instead of being downgraded to a plain stop).
-     */
-    resolveSessionIdForVoice?: (sessionId: string) => Promise<{ sessionId: string; resumed: boolean }>
-    /**
-     * Called when the voice direct-send resumed an inactive session and
-     * the message was delivered to the resumed session id, so the caller
-     * can navigate/seed the live session (mirrors `onSessionResolved`).
-     */
-    onVoiceSessionResolved?: (sessionId: string) => void
     // Schedule props (lifted from internal state when provided)
     pendingSchedule?: PendingSchedule | null
     onSchedule?: (pending: PendingSchedule) => void
@@ -411,8 +384,6 @@ export function HappyComposer(props: {
     ) => Promise<ScratchlistParkResult>
     /** Parent disables DragDropZone / scratchlist promote while park is in flight. */
     onScratchlistParkingChange?: (parking: boolean) => void
-    /** SessionChat binds Ctrl/Cmd+Shift+D; HappyComposer registers the effective voice toggle. */
-    dictateHotkeyRef?: MutableRefObject<(() => void) | null>
     // Set when the most recent send failed (4xx/5xx/network).  The composer
     // restores the original text once per `sendError.id` and renders an
     // inline error affordance until the user dismisses or starts editing.
@@ -483,10 +454,6 @@ export function HappyComposer(props: {
         terminalUnsupported = false,
         autocompletePrefixes = ['@', '/', '$'],
         autocompleteSuggestions = defaultSuggestionHandler,
-        voiceStatus = 'disconnected',
-        voiceMicMuted = false,
-        onVoiceToggle,
-        onVoiceMicToggle,
         pendingSchedule: pendingScheduleProp,
         onSchedule: onScheduleProp,
         onClearSchedule: onClearScheduleProp,
@@ -547,54 +514,6 @@ export function HappyComposer(props: {
     composerTextRef.current = composerText
     const getCurrentComposerText = useCallback(() => composerTextRef.current, [])
     const setComposerText = useCallback((text: string) => api.composer().setText(text), [api])
-    const voiceInput = useVoiceInputPreferences(props.voiceTranscriptionApi ?? null)
-    const dictationConfig = useMemo(() => ({
-        api: props.voiceTranscriptionApi ?? null,
-        provider: voiceInput.provider,
-        mode: voiceInput.transcriptionMode,
-        getCurrentText: getCurrentComposerText,
-        onTextChange: setComposerText,
-        sendMessage: async (sessionId: string, text: string, deliveryMode?: MessageDeliveryMode) => {
-            if (props.voiceTranscriptionApi) {
-                await sendVoiceMessage(props.voiceTranscriptionApi, sessionId, text, deliveryMode)
-            }
-        }
-    }), [
-        props.voiceTranscriptionApi,
-        voiceInput.provider,
-        voiceInput.transcriptionMode,
-        getCurrentComposerText,
-        setComposerText
-    ])
-    const dictation = useDictation(dictationConfig)
-    const dictationActive = voiceInput.voiceMode === 'dictation'
-    let voiceLabel: string | undefined
-    if (dictationActive) {
-        const label = t('composer.dictate')
-        voiceLabel = shortcuts.dictation
-            ? t('composer.labelWithShortcut', { label, shortcut: formatChatShortcut(shortcuts.dictation) })
-            : label
-    }
-    const effectiveVoiceStatus = dictationActive ? dictation.status : voiceStatus
-    const handleDictationToggle = useCallback(async () => {
-        await dictation.toggle()
-    }, [dictation])
-
-
-    const effectiveVoiceToggle = dictationActive
-        ? (dictation.supported ? handleDictationToggle : undefined)
-        : onVoiceToggle
-    const previousVoiceModeRef = useRef(voiceInput.voiceMode)
-    useEffect(() => {
-        if (previousVoiceModeRef.current === voiceInput.voiceMode) return
-        previousVoiceModeRef.current = voiceInput.voiceMode
-        if (dictationActive && (voiceStatus === 'connected' || voiceStatus === 'connecting')) {
-            onVoiceToggle?.()
-        } else if (!dictationActive && (dictation.status === 'connected' || dictation.status === 'connecting')) {
-            void dictation.toggle()
-        }
-    }, [dictationActive, voiceInput.voiceMode, voiceStatus, onVoiceToggle, dictation.status, dictation.toggle])
-
     const [isParkingScratchlist, setIsParkingScratchlist] = useState(false)
     const parkInFlightRef = useRef(false)
     const onScratchlistParkingChange = props.onScratchlistParkingChange
@@ -728,20 +647,6 @@ export function HappyComposer(props: {
     const hasAnyAttachments = hasAttachments || hasHiddenAttachments
     const blocksScheduling =
         hasAttachments || hasHiddenAttachments || hiddenAttachmentStatePending
-    // Mirrors handleSend's dictation branch (see dictationDirectSendEligible):
-    // the dictation Send button must only appear when clicking it will actually
-    // run the session-bound stopAndSend path. With attachments (visible or
-    // hidden persisted) / a pending schedule / scratchlist mode handleSend
-    // falls back to dictation.toggle() (stop + transcribe), so a visible
-    // "Send" control would be misleading.
-    const dictationCanDirectSend = dictationActive
-        && dictationDirectSendEligible({
-            active,
-            resolveSessionIdAvailable: props.resolveSessionIdForVoice !== undefined,
-            blocksScheduling,
-            pendingSchedule,
-            scratchlistMode: props.scratchlistMode ?? false,
-        })
     const canSend = (hasText || hasAnyAttachments) && attachmentsReady && !controlsDisabled
 
     useEffect(() => {
@@ -1148,42 +1053,6 @@ export function HappyComposer(props: {
     }, [pendingSendIntentRef])
 
     const handleSend = useCallback(async (intent: ComposerSendIntent = 'default') => {
-        if (dictationActive && (dictation.status === 'connected' || dictation.status === 'connecting')) {
-            const canDirectSend = dictation.status === 'connected'
-                && dictationDirectSendEligible({
-                    active,
-                    resolveSessionIdAvailable: props.resolveSessionIdForVoice !== undefined,
-                    blocksScheduling,
-                    pendingSchedule,
-                    scratchlistMode: props.scratchlistMode ?? false,
-                })
-                && intent === 'default'
-            if (canDirectSend) {
-                richInputRef.current?.flushSerializedText()
-                const targetSessionId = props.sessionId ?? ''
-                const initialText = api.composer().getState().text
-                const deliveryMode = resolveMessageDeliveryMode({
-                    agentFlavor: props.agentFlavor,
-                    isSessionThinking: props.thinking ?? false,
-                    intent: 'default'
-                })
-                api.composer().setText('')
-                if (targetSessionId && dictation.stopAndSend) {
-                    await dictation.stopAndSend(targetSessionId, initialText, deliveryMode, {
-                        // Inactive sessions cannot accept a message POST until they
-                        // are resumed (hub returns 409 `session_inactive`), so the
-                        // voice send runs the same resume step as the text pipeline.
-                        resolveSessionId: props.resolveSessionIdForVoice,
-                        onSessionResolved: props.onVoiceSessionResolved,
-                    })
-                } else {
-                    await dictation.toggle()
-                }
-            } else {
-                await dictation.toggle()
-            }
-            return
-        }
         // SessionChat preloads the ref only when restoring a rejected send:
         // queue retries remain queue, while an ordinary fresh send always
         // starts from the explicit/default argument. Capture it before the
@@ -1300,16 +1169,10 @@ export function HappyComposer(props: {
         attachmentOrderRef,
         pendingSendIntentRef,
         resetPendingSendIntent,
-        dictationActive,
-        dictation.status,
-        dictation.toggle,
-        dictation.stopAndSend,
         props.sessionId,
         props.agentFlavor,
         props.thinking,
         active,
-        props.resolveSessionIdForVoice,
-        props.onVoiceSessionResolved,
     ])
 
     const flushAndSend = useCallback((intent: ComposerSendIntent = 'default') => {
@@ -1693,46 +1556,8 @@ export function HappyComposer(props: {
         || showFastModeSettings
     )
     const showAbortButton = true
-    const voiceEnabled = Boolean(effectiveVoiceToggle)
     const routesToScratchlist = (props.scratchlistMode ?? false) && pendingSchedule == null
-    const primaryFillHeight = isComposerPrimaryFillHeight({
-        canSend,
-        voiceEnabled,
-        voiceStatus: effectiveVoiceStatus,
-        routesToScratchlist,
-        expanded: isExpanded,
-    })
-
-    const invokeDictateHotkey = useCallback(() => {
-        if (!shouldInvokeComposerDictateShortcut({
-            controlsDisabled,
-            voiceEnabled,
-            dictationActive,
-            voiceStatus: effectiveVoiceStatus,
-            canSend,
-            routesToScratchlist,
-        })) {
-            return
-        }
-        effectiveVoiceToggle?.()
-    }, [
-        controlsDisabled,
-        voiceEnabled,
-        dictationActive,
-        effectiveVoiceStatus,
-        canSend,
-        routesToScratchlist,
-        effectiveVoiceToggle,
-    ])
-
-    useEffect(() => {
-        const ref = props.dictateHotkeyRef
-        if (!ref) return
-        ref.current = invokeDictateHotkey
-        return () => {
-            ref.current = null
-        }
-    }, [props.dictateHotkeyRef, invokeDictateHotkey])
+    const primaryFillHeight = isComposerPrimaryFillHeight({ expanded: isExpanded })
 
     // Generic model/effort value buttons. The current value label doubles as
     // the button caption; clicking opens the settings sheet. Hidden on narrow
@@ -1746,7 +1571,7 @@ export function HappyComposer(props: {
     useEffect(() => {
         const handleGlobalKeyDown = (event: KeyboardEvent) => {
             if (!isChatShortcutEvent(event) || !isGlobalChatShortcutInScope(event)
-                || isDictateHotkeyBlockedTarget(event.target)) return
+                || isShortcutBlockedTarget(event.target)) return
 
             if (matchesChatShortcut(event, shortcuts.planMode)) {
                 if (controlsDisabled) return
@@ -2263,24 +2088,7 @@ export function HappyComposer(props: {
                         collaborationMode={collaborationMode}
                         copilotAgentMode={copilotAgentMode}
                         agentFlavor={agentFlavor}
-                        voiceStatus={effectiveVoiceStatus}
                     />
-
-                    {dictationActive && dictation.partialTranscript ? (
-                        <div
-                            role="status"
-                            aria-live="polite"
-                            className="mb-2 max-h-20 overflow-y-auto rounded-md bg-[var(--app-subtle-bg)] px-3 py-2 text-sm text-[var(--app-fg)]"
-                        >
-                            {dictation.partialTranscript}
-                        </div>
-                    ) : null}
-
-                    {dictationActive && dictation.error ? (
-                        <div role="alert" className="mb-2 rounded-md bg-[var(--app-subtle-bg)] px-3 py-2 text-sm text-red-600">
-                            {dictation.error}
-                        </div>
-                    ) : null}
 
                     {sendError ? (
                         <div
@@ -2440,14 +2248,6 @@ export function HappyComposer(props: {
                                 switchDisabled={switchDisabled}
                                 isSwitching={isSwitching}
                                 onSwitch={handleSwitch}
-                                voiceEnabled={voiceEnabled}
-                                dictationEnabled={dictationActive}
-                                dictationCanDirectSend={dictationCanDirectSend}
-                                voiceStatus={effectiveVoiceStatus}
-                                voiceLabel={voiceLabel}
-                                voiceMicMuted={dictationActive ? false : voiceMicMuted}
-                                onVoiceToggle={effectiveVoiceToggle ?? (() => {})}
-                                onVoiceMicToggle={dictationActive ? undefined : onVoiceMicToggle}
                                 onSend={handleSend}
                                 pendingSchedule={pendingSchedule}
                                 onSchedule={handleUserSchedule}
@@ -2473,7 +2273,7 @@ export function HappyComposer(props: {
                                 omitPrimaryButton
                             />
                         </div>
-                        {/* Collapsed card: fill-height primary (empty → voice; draft → Send). Expanded: compact. */}
+                        {/* Collapsed card: fill-height Send. Expanded: compact. */}
                         <div
                             className={
                                 primaryFillHeight
@@ -2483,14 +2283,8 @@ export function HappyComposer(props: {
                         >
                             <UnifiedButton
                                 canSend={canSend}
-                                voiceStatus={effectiveVoiceStatus}
-                                voiceEnabled={voiceEnabled}
-                                dictationEnabled={dictationActive}
-                                dictationCanDirectSend={dictationCanDirectSend}
                                 controlsDisabled={controlsDisabled}
                                 onSend={handleSend}
-                                onVoiceToggle={effectiveVoiceToggle ?? (() => {})}
-                                voiceLabel={voiceLabel}
                                 fillHeight={primaryFillHeight}
                                 routesToScratchlist={routesToScratchlist}
                             />

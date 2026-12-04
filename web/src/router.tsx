@@ -60,7 +60,6 @@ import { transferComposerDraftThenNavigate } from '@/lib/composer-draft-transfer
 import { getDraftAttachments } from '@/lib/composer-attachment-drafts'
 import { refreshSessionDetailPreservingActive } from '@/lib/session-detail-optimistic'
 import { inactiveSessionCanResume } from '@/lib/sessionResume'
-import { isOnSessionPage, resolveVoiceSession } from '@/lib/dictationSend'
 import { configureSessionReadState, observeSessionReadStates } from '@/lib/sessionLastSeen'
 import { useSessionBrowserTitle } from '@/hooks/useSessionBrowserTitle'
 import { getMergedSessionRedirectId, getSupersedingSessionId, prepareFollowSupersedingSession, shouldFollowSupersedingSession } from '@/routes/sessions/followSupersedingSession'
@@ -77,9 +76,6 @@ import SettingsGeneralPage from '@/routes/settings/general'
 import SettingsDisplayPage from '@/routes/settings/display'
 import SettingsChatPage from '@/routes/settings/chat'
 import SettingsShortcutsPage from '@/routes/settings/shortcuts'
-import SettingsVoicePage from '@/routes/settings/voice'
-import SettingsVoiceVoicesPage from '@/routes/settings/voice-voices'
-import SettingsVoiceAdvancedPage from '@/routes/settings/voice-advanced'
 import SettingsMachinesPage from '@/routes/settings/machines'
 import SettingsAboutPage from '@/routes/settings/about'
 import SettingsStoragePage from '@/routes/settings/storage'
@@ -672,28 +668,6 @@ function SessionPage() {
         }
     }, [api, navigate, queryClient, session])
 
-    const resolveVoiceSessionId = useCallback(async (currentSessionId: string) => {
-        if (!api) throw new Error('API unavailable')
-        return resolveVoiceSession(api, currentSessionId)
-    }, [api])
-
-    // Voice dictation direct-sends finish asynchronously after transcription
-    // and may complete long after the operator navigated away (stopAndSend is
-    // designed to survive unmount, #1435). Only navigate to the resumed
-    // session when the operator is still on the source session's page;
-    // otherwise the completed background send would yank them away from where
-    // they moved. The router instance is stable and its state is read live at
-    // callback time — a render-time pathname would be stale once the source
-    // SessionPage unmounts.
-    const router = useRouter()
-    const handleVoiceSessionResolved = useCallback((resolvedSessionId: string) => {
-        // On wide viewports the files routes keep this chat visible beside them.
-        const chatBesideFiles = typeof window !== 'undefined'
-            && typeof window.matchMedia === 'function'
-            && window.matchMedia(SESSION_FILES_PANEL_QUERY).matches
-        if (!isOnSessionPage(router.state.location.pathname, sessionId, { chatBesideFiles })) return
-        handleSessionResolved(resolvedSessionId)
-    }, [handleSessionResolved, router, sessionId])
 
     const {
         sendMessage,
@@ -962,8 +936,6 @@ function SessionPage() {
             onSend={sendMessage}
             resolveSessionIdForUpload={async (id) => (await resolveSessionId(id)).sessionId}
             onUploadSessionResolved={handleSessionResolved}
-            resolveSessionIdForVoice={resolveVoiceSessionId}
-            onVoiceSessionResolved={handleVoiceSessionResolved}
             onViewModeChange={setViewMode}
             onJumpToTail={jumpToTail}
             onRetryMessage={retryMessage}
@@ -1477,24 +1449,6 @@ const settingsShortcutsRoute = createRoute({
     component: SettingsShortcutsPage,
 })
 
-const settingsVoiceRoute = createRoute({
-    getParentRoute: () => settingsRoute,
-    path: 'voice',
-    component: SettingsVoicePage,
-})
-
-const settingsVoiceVoicesRoute = createRoute({
-    getParentRoute: () => settingsRoute,
-    path: 'voice/voices',
-    component: SettingsVoiceVoicesPage,
-})
-
-const settingsVoiceAdvancedRoute = createRoute({
-    getParentRoute: () => settingsRoute,
-    path: 'voice/advanced',
-    component: SettingsVoiceAdvancedPage,
-})
-
 const settingsMachinesRoute = createRoute({
     getParentRoute: () => settingsRoute,
     path: 'machines',
@@ -1549,9 +1503,6 @@ export const routeTree = rootRoute.addChildren([
         settingsDisplayRoute,
         settingsChatRoute,
         settingsShortcutsRoute,
-        settingsVoiceRoute,
-        settingsVoiceVoicesRoute,
-        settingsVoiceAdvancedRoute,
         settingsMachinesRoute,
         settingsStorageRoute,
         settingsUsageRoute,

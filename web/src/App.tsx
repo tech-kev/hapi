@@ -23,7 +23,6 @@ import { clearMessageWindow, recoverWindowAfterGapResume, rewindMessageWindow, s
 import { useAppGoBack } from '@/hooks/useAppGoBack'
 import { useTranslation } from '@/lib/use-translation'
 import { translateInputRequestTitle } from '@/lib/input-request-toast'
-import { VoiceProvider } from '@/lib/voice-context'
 import { requireHubUrlForLogin } from '@/lib/runtime-config'
 import { getAppGlobalSseSubscription, getAppSessionSseSubscription } from '@/lib/appSseSubscriptions'
 import { canUseAppBadging, useAppBadge } from '@/hooks/useAppBadge'
@@ -35,7 +34,6 @@ import { OfflineBanner } from '@/components/OfflineBanner'
 import { PwaUpdateBanner, PwaUpdateBannerWithStatusOffset } from '@/components/PwaUpdateBanner'
 import { SyncingBanner } from '@/components/SyncingBanner'
 import { ReconnectingBanner } from '@/components/ReconnectingBanner'
-import { VoiceErrorBanner } from '@/components/VoiceErrorBanner'
 import { RunnerVersionSkewBanner } from '@/components/RunnerVersionSkewBanner'
 import { LoadingState } from '@/components/LoadingState'
 import { ToastContainer } from '@/components/ToastContainer'
@@ -527,7 +525,7 @@ function AppInner() {
 
     return (
         <AppContextProvider value={{ api, token, baseUrl, titleSuggestionAvailable }}>
-            <VoiceProvider>
+            <>
                 <SyncingBanner isSyncing={revealSyncing} />
                 <ReconnectingBanner
                     isReconnecting={revealReconnecting && !streamConnected}
@@ -540,7 +538,6 @@ function AppInner() {
                     onHeightChange={setConnectionBannerHeight}
                     reason={connectionError?.diagnostic ?? (connectionError?.status ? `HTTP ${connectionError.status}` : null)}
                 />
-                <VoiceErrorBanner />
                 <OfflineBanner
                     isHubConnected={globalSubscriptionId !== null}
                     isReconnecting={showReconnectingBanner}
@@ -561,7 +558,7 @@ function AppInner() {
                 </div>
                 <ToastContainer />
                 <InstallPrompt />
-            </VoiceProvider>
+            </>
         </AppContextProvider>
     )
 }

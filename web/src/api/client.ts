@@ -91,64 +91,11 @@ import { FOLLOW_SESSION_REDIRECTS_HEADER } from '@hapi/protocol'
 import type { SessionReadState, SessionReadStateRequest, AgentFlavor, MessageDeliveryMode } from '@hapi/protocol'
 
 import type { CancelMessageResponse, SteerQueuedMessageResponse } from '@hapi/protocol/schemas'
-import type { TranscriptionMode, TranscriptionProvider, TranscriptionProviderInfo } from '@hapi/protocol/voice'
 
 export type RetryIndeterminateMessageResponse =
     | { status: 'retried' | 'already-queued' | 'retry-unavailable'; localId: string | null }
     | { status: 'invoked'; message: DecryptedMessage }
     | { status: 'not-found' }
-
-export type ProviderCredentialSource = 'env' | 'settings' | 'none'
-
-export interface MaskedCredentialStatus {
-    configured: boolean
-    source: ProviderCredentialSource
-    hint: string | null
-    editable: boolean
-}
-
-export interface TranscriptionCredentialStatus {
-    openai: MaskedCredentialStatus
-    elevenlabs: MaskedCredentialStatus
-    deepgram: MaskedCredentialStatus
-    groq: MaskedCredentialStatus
-    openaiCompatible: {
-        configured: boolean
-        source: ProviderCredentialSource
-        baseUrl: string | null
-        model: string | null
-        baseUrlEditable: boolean
-        modelEditable: boolean
-        apiKey: MaskedCredentialStatus
-    }
-    voiceBackends: {
-        elevenlabs: MaskedCredentialStatus
-        geminiLive: MaskedCredentialStatus
-        qwenRealtime: MaskedCredentialStatus
-    }
-    /** Optional: older hub versions won't send this. */
-    elevenLabsMaxDurationSeconds?: {
-        value: number
-        source: ProviderCredentialSource
-        editable: boolean
-    }
-}
-
-export interface TranscriptionCredentialsUpdate {
-    openai?: string | null
-    elevenlabs?: string | null
-    deepgram?: string | null
-    groq?: string | null
-    openaiCompatible?: {
-        baseUrl?: string | null
-        model?: string | null
-        apiKey?: string | null
-    }
-    geminiLive?: string | null
-    qwenRealtime?: string | null
-    /** null resets to the hub default (1800s) */
-    elevenLabsMaxDurationSeconds?: number | null
-}
 
 // Keep scoped content-search bodies comfortably below the Hub's 256 KiB
 // request limit. The remaining space covers the query, limit, and JSON body
@@ -1666,109 +1613,8 @@ export class ApiClient {
         )
     }
 
-    async fetchVoiceToken(options?: { customAgentId?: string; customApiKey?: string; voiceId?: string }): Promise<{
-        allowed: boolean
-        token?: string
-        agentId?: string
-        error?: string
-    }> {
-        return await this.request('/api/voice/token', {
-            method: 'POST',
-            body: JSON.stringify(options || {})
-        })
-    }
-
-    async fetchVoices(): Promise<{ voices: Array<{ id: string; name: string; previewUrl: string; category: string }> }> {
-        return await this.request('/api/voice/voices')
-    }
-
-    async sendVoiceTelemetry(event: {
-        stage: string
-        message: string
-        sessionId?: string
-        voiceId?: string
-        language?: string
-        details?: Record<string, unknown>
-    }): Promise<void> {
-        await this.request('/api/voice/telemetry', {
-            method: 'POST',
-            body: JSON.stringify(event)
-        })
-    }
-
     /** Return the current auth token (for WebSocket query-param auth). */
     getAuthToken(): string | null {
         return this.getToken ? this.getToken() : this.token
-    }
-
-    async fetchVoiceBackend(): Promise<{ backend: string | null; backends: string[] }> {
-        return await this.request('/api/voice/backend')
-    }
-
-    async fetchTranscriptionProviders(): Promise<{ providers: TranscriptionProviderInfo[] }> {
-        return await this.request('/api/voice/transcription/providers')
-    }
-
-    async fetchTranscriptionCredentials(): Promise<TranscriptionCredentialStatus> {
-        return await this.request('/api/voice/transcription/credentials')
-    }
-
-    async updateTranscriptionCredentials(
-        update: TranscriptionCredentialsUpdate
-    ): Promise<TranscriptionCredentialStatus> {
-        return await this.request('/api/voice/transcription/credentials', {
-            method: 'PUT',
-            body: JSON.stringify(update),
-        })
-    }
-
-    async transcribeVoice(options: {
-        file: File
-        provider: TranscriptionProvider
-        mode: TranscriptionMode
-        language?: string
-    }): Promise<{ text: string; language?: string }> {
-        const form = new FormData()
-        form.set('file', options.file)
-        form.set('provider', options.provider)
-        form.set('mode', options.mode)
-        if (options.language) form.set('language', options.language)
-        return await this.request('/api/voice/transcription', { method: 'POST', body: form })
-    }
-
-    async fetchRealtimeTranscriptionToken(
-        provider: 'openai' | 'elevenlabs' | 'deepgram',
-        language?: string,
-        signal?: AbortSignal
-    ): Promise<{ token: string }> {
-        return await this.request('/api/voice/transcription/realtime-token', {
-            method: 'POST',
-            signal,
-            body: JSON.stringify({ provider, language })
-        })
-    }
-
-    async fetchQwenToken(): Promise<{
-        allowed: boolean
-        wsUrl?: string
-        error?: string
-    }> {
-        return await this.request('/api/voice/qwen-token', {
-            method: 'POST',
-            body: JSON.stringify({})
-        })
-    }
-
-    async fetchGeminiToken(): Promise<{
-        allowed: boolean
-        apiKey?: string
-        wsUrl?: string
-        baseUrl?: string
-        error?: string
-    }> {
-        return await this.request('/api/voice/gemini-token', {
-            method: 'POST',
-            body: JSON.stringify({})
-        })
     }
 }

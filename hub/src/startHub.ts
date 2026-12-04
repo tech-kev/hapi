@@ -6,7 +6,6 @@ import type { NotificationChannel } from './notifications/notificationTypes'
 import { startWebServer } from './web/server'
 import { getOrCreateHubId } from './config/hubId'
 import { getOrCreateJwtSecret } from './config/jwtSecret'
-import { getOrCreateOwnerId } from './config/ownerId'
 import { createSocketServer } from './socket/server'
 import { SSEManager } from './sse/sseManager'
 import { getOrCreateVapidKeys } from './config/vapidKeys'
@@ -128,8 +127,6 @@ export async function startHub(): Promise<HubInstance> {
     })
 
     syncEngine = new SyncEngine(store, socketServer.io, socketServer.rpcRegistry, sseManager)
-    // Accountable principal for A2A work-graph notify ingest (P3).
-    syncEngine.setHubOwnerUserId(await getOrCreateOwnerId())
 
     const androidPushConfig = resolveAndroidPushConfig(config)
     const notificationChannels: NotificationChannel[] = []

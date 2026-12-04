@@ -8,8 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
  */
 const MAX_PROMPT_CHARS = 650
 
-async function loadPrompts(peerToolsDisabled: boolean): Promise<Record<string, string>> {
-    vi.stubEnv('HAPI_DISABLE_PEER_TOOLS', peerToolsDisabled ? '1' : '')
+async function loadPrompts(): Promise<Record<string, string>> {
     vi.stubEnv('HAPI_SESSION_SUMMARY_CONTRACT', 'off')
     vi.resetModules()
     const claude = await import('@/claude/utils/systemPrompt')
@@ -24,8 +23,8 @@ describe('default HAPI prompt budget', () => {
         vi.resetModules()
     })
 
-    it.each([false, true])('stays within the limit with peer tools disabled=%s', async (disabled) => {
-        for (const [flavor, prompt] of Object.entries(await loadPrompts(disabled))) {
+    it('stays within the limit', async () => {
+        for (const [flavor, prompt] of Object.entries(await loadPrompts())) {
             expect(prompt.length, `${flavor} prompt is ${prompt.length} chars`).toBeLessThanOrEqual(MAX_PROMPT_CHARS)
             // A budget alone would also pass on an empty prompt.
             expect(prompt).toContain('change_title')

@@ -5,7 +5,6 @@ import { SessionListScrollAnchor } from './SessionListScrollAnchor'
 import type { SessionContentSearchResponse, SessionSummary } from '@/types/api'
 import type { ApiClient } from '@/api/client'
 import { collectGroupMembers, layoutSessionGroups, summarizeGroupMembers } from '@/lib/sessionGroups'
-import { DissolveGroupDialog, getGroupDissolveTargets } from '@/components/DissolveGroupDialog'
 import {
     buildSessionSearchScoreIndex,
     compareSessionsBySearchRelevance,
@@ -1458,8 +1457,6 @@ type SessionItemProps = {
     showStoppedTime?: boolean
     /** Leader of a session group: its members, folded under this row. */
     groupSummary?: SessionGroupRowSummary
-    /** Every member of the group this row leads, for the dissolve action. */
-    groupMembers?: readonly SessionSummary[]
     onToggleGroup?: (leaderId: string, open: boolean) => void
 }
 
@@ -1568,7 +1565,6 @@ const SessionItem = memo(function SessionItem(props: SessionItemProps) {
         lastSeenVersion,
         showStoppedTime = false,
         groupSummary,
-        groupMembers,
         onToggleGroup
     } = props
     const { haptic } = usePlatform()
@@ -1578,7 +1574,6 @@ const SessionItem = memo(function SessionItem(props: SessionItemProps) {
     const [linkPrOpen, setLinkPrOpen] = useState(false)
     const [exportOpen, setExportOpen] = useState(false)
     const [archiveOpen, setArchiveOpen] = useState(false)
-    const [dissolveOpen, setDissolveOpen] = useState(false)
     const githubPrAwarenessEnabled = Boolean(features?.githubPrAwareness.enabled)
     const prChipDisplay = features?.prChipDisplay
     const forkFlow = useForkFlow({
@@ -1602,7 +1597,7 @@ const SessionItem = memo(function SessionItem(props: SessionItemProps) {
     )
     const [reopenError, setReopenError] = useState<string | null>(null)
     const holdPanel = useContext(CollapsiblePanelHoldContext)
-    const overlayOpen = menuOpen || renameOpen || linkPrOpen || exportOpen || archiveOpen || dissolveOpen || forkFlowOpen || reopenError !== null
+    const overlayOpen = menuOpen || renameOpen || linkPrOpen || exportOpen || archiveOpen || forkFlowOpen || reopenError !== null
     useEffect(() => {
         if (!overlayOpen || !holdPanel) return
         holdPanel(true)
@@ -1780,10 +1775,6 @@ const SessionItem = memo(function SessionItem(props: SessionItemProps) {
         onSelect(s.id, undefined, undefined, pendingRequestId)
     }
     const sessionName = getSessionTitle(s)
-    // Read only while the menu is open: it consults the unconfirmed-archive store.
-    const canDissolveGroup = menuOpen && api && groupMembers && groupMembers.length > 0
-        ? getGroupDissolveTargets(s, groupMembers, api.getReadStateScope?.() ?? null).live.length > 0
-        : false
     const primaryPrRef = getPrimaryGithubPrRef(s.metadata?.externalRefs)
     const linkedPr = useMemo(() => {
         if (!githubPrAwarenessEnabled || !primaryPrRef) return null
@@ -1934,7 +1925,6 @@ const SessionItem = memo(function SessionItem(props: SessionItemProps) {
                     : undefined}
                 forkDisabledReason={forkDisabledReason}
                 onArchive={() => setArchiveOpen(true)}
-                onDissolveGroup={canDissolveGroup ? () => setDissolveOpen(true) : undefined}
                 onReopen={legacyFlavor ? undefined : () => void handleReopen()}
                 onDelete={() => props.onRequestDelete(s)}
                 anchorPoint={menuAnchorPoint}
@@ -2044,15 +2034,6 @@ const SessionItem = memo(function SessionItem(props: SessionItemProps) {
                 />
             ) : null}
 
-            {dissolveOpen && groupMembers ? (
-                <DissolveGroupDialog
-                    leader={s}
-                    members={groupMembers}
-                    leaderTitle={sessionName}
-                    api={api}
-                    onClose={() => setDissolveOpen(false)}
-                />
-            ) : null}
 
         </>
     )
@@ -3105,8 +3086,8 @@ export function SessionList(props: {
     }
     toggleMemberListRef.current = toggleMemberList
 
-    /** What a group leader's row shows about its members, and the whole group for dissolving it. */
-    const getGroupRowProps = (leader: SessionSummary): Pick<SessionItemProps, 'groupSummary' | 'groupMembers' | 'onToggleGroup'> => {
+    /** What a group leader's row shows about its members (legacy groups from spawn_peer). */
+    const getGroupRowProps = (leader: SessionSummary): Pick<SessionItemProps, 'groupSummary' | 'onToggleGroup'> => {
         const members = groupMembersByLeader.get(leader.id) ?? []
         const allMembers = allGroupMembersByLeader.get(leader.id) ?? []
         if (members.length === 0) {
@@ -3114,13 +3095,11 @@ export function SessionList(props: {
             // still leads a group, so the count and the group action stay.
             return allMembers.length === 0 ? {} : {
                 groupSummary: { memberCount: allMembers.length, waiting: 0, working: 0, unread: 0, open: null },
-                groupMembers: allMembers,
             }
         }
         const status = summarizeGroupMembers(members, isSessionUnread, api?.hubClock?.now())
         return {
             groupSummary: { memberCount: members.length, ...status, open: isMemberListOpen(leader.id, members) },
-            groupMembers: allMembers,
             onToggleGroup,
         }
     }

@@ -10,13 +10,10 @@ import { I18nProvider } from '@/lib/i18n-context'
 import {
     ComposerButtons,
     ComposerExpandButton,
-    DictationButton,
     addSelectedAttachments,
     getComposerToolbarJustifyContent,
     isComposerPrimaryFillHeight,
-    shouldShowDraftVoiceButton,
     UnifiedButton,
-    unifiedButtonSizeClass,
 } from './ComposerButtons'
 
 const adapter: ChatModelAdapter = {
@@ -90,9 +87,6 @@ function composerToolbar(overrides: Partial<ComponentProps<typeof ComposerButton
                 switchDisabled={false}
                 isSwitching={false}
                 onSwitch={noop}
-                voiceEnabled={false}
-                voiceStatus="disconnected"
-                onVoiceToggle={noop}
                 onSend={noop}
                 {...overrides}
             />
@@ -111,11 +105,8 @@ describe('UnifiedButton — routesToScratchlist visual state', () => {
         renderInProviders(
             <UnifiedButton
                 canSend
-                voiceStatus="disconnected"
-                voiceEnabled={false}
                 controlsDisabled={false}
                 onSend={noop}
-                onVoiceToggle={noop}
                 routesToScratchlist
             />,
         )
@@ -129,11 +120,8 @@ describe('UnifiedButton — routesToScratchlist visual state', () => {
         renderInProviders(
             <UnifiedButton
                 canSend
-                voiceStatus="disconnected"
-                voiceEnabled={false}
                 controlsDisabled={false}
                 onSend={noop}
-                onVoiceToggle={noop}
                 routesToScratchlist={false}
             />,
         )
@@ -146,11 +134,8 @@ describe('UnifiedButton — routesToScratchlist visual state', () => {
         renderInProviders(
             <UnifiedButton
                 canSend
-                voiceStatus="disconnected"
-                voiceEnabled={false}
                 controlsDisabled={false}
                 onSend={noop}
-                onVoiceToggle={noop}
             />,
         )
         const btn = getButton('Send')
@@ -164,19 +149,12 @@ describe('UnifiedButton — default send intent', () => {
         renderInProviders(
             <UnifiedButton
                 canSend
-                voiceStatus="disconnected"
-                voiceEnabled={false}
                 controlsDisabled={false}
                 onSend={onSend}
-                onVoiceToggle={() => {}}
                 {...overrides}
             />,
         )
-        const label = overrides.voiceStatus === 'connected'
-            ? 'Stop'
-            : overrides.routesToScratchlist
-                ? /scratchlist/i
-                : 'Send'
+        const label = overrides.routesToScratchlist ? /scratchlist/i : 'Send'
         return { onSend, button: getButton(label) }
     }
 
@@ -209,284 +187,6 @@ describe('UnifiedButton — default send intent', () => {
         expect(onSend).toHaveBeenNthCalledWith(1, 'default')
         expect(onSend).toHaveBeenNthCalledWith(2, 'default')
         expect(contextMenuWasNotPrevented).toBe(true)
-    })
-})
-
-describe('UnifiedButton — fill-height primary (voice ↔ send)', () => {
-    afterEach(cleanup)
-
-    it('fills height when empty with voice/dictate afforded', () => {
-        expect(isComposerPrimaryFillHeight({
-            canSend: false,
-            voiceEnabled: true,
-            voiceStatus: 'disconnected',
-        })).toBe(true)
-        expect(unifiedButtonSizeClass(true)).toContain('h-full')
-        expect(unifiedButtonSizeClass(true)).toContain('w-16')
-        expect(unifiedButtonSizeClass(true)).toContain('rounded-r-[20px]')
-
-        renderInProviders(
-            <UnifiedButton
-                canSend={false}
-                voiceStatus="disconnected"
-                voiceEnabled
-                controlsDisabled={false}
-                onSend={() => {}}
-                onVoiceToggle={() => {}}
-                voiceLabel="Dictate"
-                fillHeight
-            />,
-        )
-        const btn = getButton(/^Dictate/)
-        expect(btn.getAttribute('data-size')).toBe('fill')
-        expect(btn.className).toContain('h-full')
-        expect(btn.className).toContain('w-16')
-    })
-
-    it('keeps the same fill-height layout when a draft swaps the icon to Send', () => {
-        // Draft → Send morph; still fill-height.
-        expect(isComposerPrimaryFillHeight({
-            canSend: true,
-            voiceEnabled: true,
-            voiceStatus: 'disconnected',
-        })).toBe(true)
-
-        renderInProviders(
-            <UnifiedButton
-                canSend
-                voiceStatus="disconnected"
-                voiceEnabled
-                controlsDisabled={false}
-                onSend={() => {}}
-                onVoiceToggle={() => {}}
-                fillHeight
-            />,
-        )
-        const btn = getButton('Send')
-        expect(btn.getAttribute('data-size')).toBe('fill')
-        expect(btn.className).toContain('h-full')
-        expect(btn.className).toContain('w-16')
-    })
-
-    it('fills height while voice is connected (stop)', () => {
-        renderInProviders(
-            <UnifiedButton
-                canSend={false}
-                voiceStatus="connected"
-                voiceEnabled
-                controlsDisabled={false}
-                onSend={() => {}}
-                onVoiceToggle={() => {}}
-                fillHeight
-            />,
-        )
-        const btn = getButton('Stop')
-        expect(btn.getAttribute('data-size')).toBe('fill')
-    })
-
-    it('stays compact when the composer editor is expanded', () => {
-        expect(isComposerPrimaryFillHeight({
-            canSend: true,
-            voiceEnabled: true,
-            voiceStatus: 'disconnected',
-            expanded: true,
-        })).toBe(false)
-        expect(isComposerPrimaryFillHeight({
-            canSend: false,
-            voiceEnabled: true,
-            voiceStatus: 'connected',
-            expanded: true,
-        })).toBe(false)
-    })
-})
-
-describe('UnifiedButton — active dictation send action', () => {
-    afterEach(cleanup)
-
-    it('exposes a Send button next to Stop while dictation is connected and routes it through onSend', () => {
-        const onSend = vi.fn()
-        const onVoiceToggle = vi.fn()
-        renderInProviders(
-            <UnifiedButton
-                canSend
-                voiceStatus="connected"
-                voiceEnabled
-                dictationEnabled
-                dictationCanDirectSend
-                controlsDisabled={false}
-                onSend={onSend}
-                onVoiceToggle={onVoiceToggle}
-            />,
-        )
-
-        const sendButton = getButton('Send')
-        fireEvent.click(sendButton)
-        // onSend('default') lands in handleSend's dictation branch, which runs
-        // stopAndSend bound to the target session (survives navigation).
-        expect(onSend).toHaveBeenCalledWith('default')
-        expect(onVoiceToggle).not.toHaveBeenCalled()
-    })
-
-    it('retains the fill-height Stop control alongside direct dictation Send', () => {
-        const onSend = vi.fn()
-        const onVoiceToggle = vi.fn()
-        renderInProviders(
-            <UnifiedButton
-                canSend
-                voiceStatus="connected"
-                voiceEnabled
-                dictationEnabled
-                dictationCanDirectSend
-                fillHeight
-                controlsDisabled={false}
-                onSend={onSend}
-                onVoiceToggle={onVoiceToggle}
-            />,
-        )
-
-        const stopButton = getButton('Stop')
-        expect(stopButton.getAttribute('data-size')).toBe('fill')
-        expect(stopButton.className).toContain('h-full')
-        fireEvent.click(getButton('Send'))
-        expect(onSend).toHaveBeenCalledWith('default')
-        expect(onVoiceToggle).not.toHaveBeenCalled()
-        fireEvent.click(stopButton)
-        expect(onVoiceToggle).toHaveBeenCalledOnce()
-        expect(onSend).toHaveBeenCalledOnce()
-    })
-
-    it('hides the dictation Send button when direct send is not eligible', () => {
-        const onSend = vi.fn()
-        const onVoiceToggle = vi.fn()
-        renderInProviders(
-            <UnifiedButton
-                canSend
-                voiceStatus="connected"
-                voiceEnabled
-                dictationEnabled
-                dictationCanDirectSend={false}
-                controlsDisabled={false}
-                onSend={onSend}
-                onVoiceToggle={onVoiceToggle}
-            />,
-        )
-
-        // Attachments / pending schedule / scratchlist mode make handleSend
-        // fall back to dictation.toggle(); a "Send" label would be misleading.
-        expect(screen.queryByRole('button', { name: 'Send' })).toBeNull()
-        expect(getButton('Stop')).toBeDefined()
-    })
-
-    it('keeps Stop stop-only during connected dictation', () => {
-        const onSend = vi.fn()
-        const onVoiceToggle = vi.fn()
-        renderInProviders(
-            <UnifiedButton
-                canSend
-                voiceStatus="connected"
-                voiceEnabled
-                dictationEnabled
-                dictationCanDirectSend
-                controlsDisabled={false}
-                onSend={onSend}
-                onVoiceToggle={onVoiceToggle}
-            />,
-        )
-
-        fireEvent.click(getButton('Stop'))
-        expect(onVoiceToggle).toHaveBeenCalledOnce()
-        expect(onSend).not.toHaveBeenCalled()
-    })
-
-    it('does not show the dictation Send button while connecting', () => {
-        renderInProviders(
-            <UnifiedButton
-                canSend
-                voiceStatus="connecting"
-                voiceEnabled
-                dictationEnabled
-                controlsDisabled={false}
-                onSend={() => {}}
-                onVoiceToggle={() => {}}
-            />,
-        )
-
-        expect(screen.queryByRole('button', { name: 'Send' })).toBeNull()
-        expect(getButton(/Connecting/)).toBeDefined()
-    })
-})
-
-describe('DictationButton', () => {
-    afterEach(cleanup)
-
-    it('keeps dictation available when an existing draft makes the main button a send button', () => {
-        const onVoiceToggle = vi.fn()
-        renderInProviders(
-            <DictationButton
-                canSend
-                voiceEnabled
-                voiceStatus="disconnected"
-                controlsDisabled={false}
-                onVoiceToggle={onVoiceToggle}
-                voiceLabel="Dictate (Ctrl/Cmd+Shift+D)"
-            />,
-        )
-
-        fireEvent.click(getButton(/^Dictate/))
-        expect(onVoiceToggle).toHaveBeenCalledOnce()
-    })
-
-    it('hides draft voice when the draft routes to the scratchlist', () => {
-        expect(shouldShowDraftVoiceButton({
-            canSend: true,
-            voiceEnabled: true,
-            voiceStatus: 'disconnected',
-            routesToScratchlist: true,
-        })).toBe(false)
-
-        const { container } = renderInProviders(
-            <DictationButton
-                canSend
-                voiceEnabled
-                voiceStatus="disconnected"
-                controlsDisabled={false}
-                onVoiceToggle={vi.fn()}
-                routesToScratchlist
-            />,
-        )
-        expect(container.querySelector('[data-testid="composer-draft-voice-button"]')).toBeNull()
-    })
-
-    it('keeps assistant voice as a compact toolbar circle when a draft is present', () => {
-        expect(shouldShowDraftVoiceButton({
-            canSend: true,
-            voiceEnabled: true,
-            voiceStatus: 'disconnected',
-        })).toBe(true)
-        expect(shouldShowDraftVoiceButton({
-            canSend: false,
-            voiceEnabled: true,
-            voiceStatus: 'disconnected',
-        })).toBe(false)
-
-        const onVoiceToggle = vi.fn()
-        renderInProviders(
-            <DictationButton
-                canSend
-                voiceEnabled
-                voiceStatus="disconnected"
-                controlsDisabled={false}
-                onVoiceToggle={onVoiceToggle}
-                voiceLabel="Voice assistant"
-            />,
-        )
-        const btn = getButton('Voice assistant')
-        expect(btn.getAttribute('data-variant')).toBe('toolbar')
-        expect(btn.className).toContain('h-8')
-        expect(btn.className).toContain('w-8')
-        expect(btn.className).toContain('rounded-full')
-        fireEvent.click(btn)
-        expect(onVoiceToggle).toHaveBeenCalledOnce()
     })
 })
 
@@ -541,10 +241,6 @@ describe('ComposerButtons responsive toolbar', () => {
                         switchDisabled={false}
                         isSwitching={false}
                         onSwitch={noop}
-                        voiceEnabled
-                        dictationEnabled
-                        voiceStatus="disconnected"
-                        onVoiceToggle={noop}
                         onSend={noop}
                         onSchedule={noop}
                         onScratchlistToggle={noop}
@@ -600,11 +296,6 @@ describe('ComposerButtons shortcut hints', () => {
         expect(callout).toHaveTextContent('Ctrl/Cmd + Shift + S')
     })
 
-    it('uses the current dictation label for the draft toolbar button', () => {
-        render(composerToolbar({ canSend: true, voiceEnabled: true, dictationEnabled: true, voiceLabel: 'Dictate (Alt + D)' }))
-
-        expect(getButton('Dictate (Alt + D)')).toHaveAttribute('title', 'Dictate (Alt + D)')
-    })
 })
 
 describe('ComposerButtons attachment entrypoint', () => {
@@ -693,10 +384,6 @@ describe('ComposerButtons terminal To agent FUE', () => {
                     switchDisabled
                     isSwitching={false}
                     onSwitch={noop}
-                    voiceEnabled={false}
-                    dictationEnabled={false}
-                    voiceStatus="disconnected"
-                    onVoiceToggle={noop}
                     onSend={noop}
                 />
             </RuntimeProviders>,
@@ -730,5 +417,12 @@ describe('ComposerButtons terminal To agent FUE', () => {
         expect(onTerminal).toHaveBeenCalledOnce()
         expect(window.localStorage.getItem('hapi.fue.v1.composer-terminal-to-agent')).toBe('1')
         expect(screen.queryByRole('dialog', { name: 'Send terminal to agent' })).not.toBeInTheDocument()
+    })
+})
+
+describe('isComposerPrimaryFillHeight', () => {
+    it('fills the collapsed card and stays compact while the editor is expanded', () => {
+        expect(isComposerPrimaryFillHeight({ expanded: false })).toBe(true)
+        expect(isComposerPrimaryFillHeight({ expanded: true })).toBe(false)
     })
 })

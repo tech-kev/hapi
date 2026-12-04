@@ -1,6 +1,4 @@
 import { trimIdent } from "@/utils/trimIdent";
-import { buildSessionCitationSteerInstruction, SESSION_CITATION_DISABLED_STEER } from "@hapi/protocol/sessionCitation";
-import { isPeerToolsDisabled } from "@/modules/common/peerTools";
 import { withSessionJobInstruction } from "@/modules/common/sessionJobInstruction";
 import { withSessionSummaryInstruction } from "@/modules/common/sessionSummaryInstruction";
 import { buildTitleInstruction } from "@/modules/common/titleInstruction";
@@ -10,9 +8,6 @@ import { buildTitleInstruction } from "@/modules/common/titleInstruction";
  */
 const BASE_SYSTEM_PROMPT = (() => trimIdent(`
     ${buildTitleInstruction('mcp__hapi__change_title')}
-    ${isPeerToolsDisabled() ? SESSION_CITATION_DISABLED_STEER : buildSessionCitationSteerInstruction({
-        inspectTool: 'mcp__hapi__inspect_peer',
-    })}
 `))();
 
 /**

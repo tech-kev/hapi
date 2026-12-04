@@ -26,10 +26,6 @@
         android:name="android.hardware.camera.any"
         android:required="false" />
 
-    <!-- Voice dictation (B-M3ce): press-to-talk transcription in the chat
-         composer. Requested at first mic use; typing works without it,
-         hence required="false". -->
-    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-feature
         android:name="android.hardware.microphone"
         android:required="false" />

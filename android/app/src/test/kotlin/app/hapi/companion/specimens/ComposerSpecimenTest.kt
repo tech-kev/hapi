@@ -10,7 +10,6 @@ import app.hapi.companion.feature.chat.QueuedRowUi
 import app.hapi.companion.feature.chat.attachments.ComposerAttachmentStatus
 import app.hapi.companion.feature.chat.attachments.ComposerAttachmentUi
 import app.hapi.companion.feature.chat.composer.ChatComposer
-import app.hapi.companion.feature.chat.composer.DictationState
 import app.hapi.companion.feature.chat.composer.MentionSuggestion
 import app.hapi.companion.feature.chat.composer.PendingSchedule
 import app.hapi.companion.feature.chat.composer.QueuedMessagesBar
@@ -76,10 +75,6 @@ class ComposerSpecimenTest {
             ComposerUiState(text = "Wrap up the release notes and ping me", isSending = false, canSteer = false),
             pendingSchedule = PendingSchedule.Preset("+30m"),
         )
-        Composer(
-            ComposerUiState(text = "", isSending = false, canSteer = false),
-            dictation = DictationState.Recording(startedAtMs = System.currentTimeMillis() - 42_000),
-        )
     }
 
     @Composable private fun Queued() {
@@ -134,7 +129,6 @@ class ComposerSpecimenTest {
         state: ComposerUiState,
         attachments: List<ComposerAttachmentUi> = emptyList(),
         pendingSchedule: PendingSchedule? = null,
-        dictation: DictationState = DictationState.Idle,
         slashSuggestions: List<SlashCommand> = emptyList(),
         mentionSuggestions: List<MentionSuggestion> = emptyList(),
     ) {
@@ -144,7 +138,6 @@ class ComposerSpecimenTest {
             attachments = attachments,
             onAddAttachment = {},
             pendingSchedule = pendingSchedule,
-            dictation = dictation,
             slashSuggestions = slashSuggestions,
             mentionSuggestions = mentionSuggestions,
         )
