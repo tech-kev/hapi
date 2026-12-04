@@ -45,6 +45,37 @@ const val SESSION_TYPE_SIMPLE = "simple"
 const val SESSION_TYPE_WORKTREE = "worktree"
 
 object NewSessionLogic {
+    /** Base + folder split of the directory field (web `DirectorySection`). */
+    data class DirectorySplit(val base: String, val folder: String)
+
+    private fun trimTrailingSlashes(path: String): String =
+        if (path.length > 1) path.trimEnd('/') else path
+
+    /** `/base` + `name` → `/base/name`; an empty folder means no directory yet. */
+    fun joinBaseDirectory(base: String, folder: String): String {
+        val name = folder.trim().trimStart('/')
+        if (name.isEmpty()) return ""
+        val root = trimTrailingSlashes(base.trim())
+        return if (root.isEmpty()) name else "${if (root == "/") "" else root}/$name"
+    }
+
+    /** Paths below [base] keep it; any other path moves the base to its parent. */
+    fun splitDirectory(directory: String, base: String): DirectorySplit {
+        val root = trimTrailingSlashes(base.trim())
+        if (directory.isEmpty()) return DirectorySplit(root, "")
+        val prefix = if (root == "/") "/" else "$root/"
+        if (root.isNotEmpty() && directory.startsWith(prefix)) {
+            return DirectorySplit(root, directory.removePrefix(prefix))
+        }
+        val path = trimTrailingSlashes(directory)
+        val cut = path.lastIndexOf('/')
+        return when {
+            cut < 0 -> DirectorySplit("", path)
+            cut == 0 -> DirectorySplit("/", path.substring(1))
+            else -> DirectorySplit(path.substring(0, cut), path.substring(cut + 1))
+        }
+    }
+
 
     /**
      * Flavors sharing the codex-style native permission select

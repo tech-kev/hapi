@@ -46,6 +46,8 @@ export interface Settings {
     translateInputByDefault?: boolean
     /** Hub-wide delivery for `deliveryMode: 'default'` messages sent during a turn. Default steer. */
     followUpDefault?: 'queue' | 'steer'
+    /** Directory new sessions start in (the form asks only for the folder below it). */
+    defaultSessionBaseDir?: string
 }
 
 export function getSettingsFile(dataDir: string): string {

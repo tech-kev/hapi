@@ -91,7 +91,9 @@ export const HubSettingsResponseSchema = z.object({
     translateInputByDefault: z.boolean(),
     /** How a `deliveryMode: 'default'` message reaches a running turn. Absent on older hubs (queue). */
     followUpDefault: MessageDeliveryModeSchema.optional(),
-    peerSpawnDefaults: ResolvedPeerSpawnDefaultsSchema
+    peerSpawnDefaults: ResolvedPeerSpawnDefaultsSchema,
+    /** Directory new sessions start in; the form only asks for the folder name below it. */
+    defaultSessionBaseDir: z.string().nullable().optional()
 })
 
 export type HubSettingsResponse = z.infer<typeof HubSettingsResponseSchema>
@@ -102,7 +104,11 @@ export const UpdateHubSettingsRequestSchema = z
         sessionSummaryInChat: z.boolean().optional(),
         translateInputByDefault: z.boolean().optional(),
         followUpDefault: MessageDeliveryModeSchema.optional(),
-        peerSpawnDefaults: PeerSpawnDefaultsSchema.optional()
+        peerSpawnDefaults: PeerSpawnDefaultsSchema.optional(),
+        /** Absolute path, or null to clear. */
+        defaultSessionBaseDir: z.string().trim().max(4096)
+            .refine((value) => value === '' || value.startsWith('/'), { message: 'Must be an absolute path' })
+            .nullable().optional()
     })
     .refine(
         (data) =>
@@ -110,7 +116,8 @@ export const UpdateHubSettingsRequestSchema = z
             || data.sessionSummaryInChat !== undefined
             || data.translateInputByDefault !== undefined
             || data.followUpDefault !== undefined
-            || data.peerSpawnDefaults !== undefined,
+            || data.peerSpawnDefaults !== undefined
+            || data.defaultSessionBaseDir !== undefined,
         { message: 'At least one hub setting field is required' }
     )
 

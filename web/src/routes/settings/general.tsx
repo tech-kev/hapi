@@ -222,6 +222,30 @@ export default function SettingsGeneralPage() {
                     ) : null}
                 </SettingsSection>
             ) : null}
+            {isOwner && hubSettingsQuery.data ? (
+                <SettingsSection title={t('settings.general.newSession.title')}>
+                    <SettingsRow
+                        label={t('settings.general.newSession.baseDir')}
+                        description={hubSettingsMutation.error instanceof Error && hubSettingsMutation.variables?.defaultSessionBaseDir !== undefined
+                            ? hubSettingsMutation.error.message
+                            : t('settings.general.newSession.baseDir.desc')}
+                    >
+                        <input
+                            key={hubSettingsQuery.data.defaultSessionBaseDir ?? ''}
+                            type="text"
+                            aria-label={t('settings.general.newSession.baseDir')}
+                            placeholder="/home/user/projects"
+                            defaultValue={hubSettingsQuery.data.defaultSessionBaseDir ?? ''}
+                            onBlur={(event) => {
+                                const dir = event.target.value.trim()
+                                if (dir === (hubSettingsQuery.data?.defaultSessionBaseDir ?? '')) return
+                                hubSettingsMutation.mutate({ defaultSessionBaseDir: dir || null })
+                            }}
+                            className="mt-2 w-full max-w-md rounded-lg border border-[var(--app-border)] bg-[var(--app-bg)] px-3 py-2 text-sm text-[var(--app-fg)]"
+                        />
+                    </SettingsRow>
+                </SettingsSection>
+            ) : null}
             <SettingsSection title={t('settings.account.title')}>
                 <AccountSettings />
             </SettingsSection>

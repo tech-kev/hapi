@@ -656,6 +656,7 @@ export function NewSession(props: {
             ) : null}
             <DirectorySection
                 directory={directory}
+                baseDirectory={hubSettingsQuery.data?.defaultSessionBaseDir}
                 suggestions={suggestions}
                 selectedIndex={selectedIndex}
                 isDisabled={isFormDisabled}

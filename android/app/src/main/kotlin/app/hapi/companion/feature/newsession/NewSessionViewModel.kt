@@ -120,6 +120,8 @@ sealed interface AgentAvailabilityUi {
 
 data class NewSessionUiState(
     val form: NewSessionForm,
+    /** Hub default directory: when set, the form asks only for the folder below it. */
+    val baseDirectory: String? = null,
     val machines: List<MachineOptionUi>,
     val machinesLoading: Boolean,
     /** `runnerState.lastSpawnError` of the selected machine, formatted. */
@@ -185,6 +187,7 @@ class NewSessionViewModel(
     private val prefsData = MutableStateFlow(NewSessionPrefsData())
     private val codexModels = MutableStateFlow<CodexModelsUi>(CodexModelsUi.Hidden)
     private val claudeCatalog = MutableStateFlow<List<ClaudeModelSummary>>(emptyList())
+    private val baseDirectory = MutableStateFlow<String?>(null)
     private var claudeFetchedForMachine: String? = null
     private var claudeJob: Job? = null
     private val agentAvailability = MutableStateFlow<AgentAvailabilityUi>(AgentAvailabilityUi.Loading)
@@ -251,6 +254,15 @@ class NewSessionViewModel(
             if (!draftRestored) applyPreferredLaunchSettings(initial.machineId, initial.agent)
             refreshAgentAvailability()
             refreshCodexModelsIfNeeded()
+            launch {
+                baseDirectory.value = try {
+                    gateway.hubSettings().defaultSessionBaseDir?.takeIf { it.isNotBlank() }
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (_: Exception) {
+                    null // Older hub or offline: the single path field stays.
+                }
+            }
             // A restored directory should probe existence but not pop the
             // autocomplete dropdown — suggestions belong to typing.
             suppressSuggestions = true
@@ -298,8 +310,9 @@ class NewSessionViewModel(
     val uiState: StateFlow<NewSessionUiState> = combine(
         form,
         machineStore.machines,
-        combine(codexModels, agentAvailability, grokAutoSupport, claudeCatalog) { codex, availability, grokAuto, claude ->
-            CatalogState(codex, availability, grokAuto, claude)
+        combine(codexModels, agentAvailability, grokAutoSupport, claudeCatalog, baseDirectory) {
+                codex, availability, grokAuto, claude, base ->
+            CatalogState(codex, availability, grokAuto, claude, base)
         },
         combine(suggestions, pathExistence, prefsData, outsideWorkspaceRoots, directoryLookupError) {
                 s, exists, stored, outside, lookupError ->
@@ -317,7 +330,7 @@ class NewSessionViewModel(
         initialValue = buildUiState(
             form.value,
             machineStore.machines.value,
-            CatalogState(codexModels.value, agentAvailability.value, grokAutoSupport.value, claudeCatalog.value),
+            CatalogState(codexModels.value, agentAvailability.value, grokAutoSupport.value, claudeCatalog.value, baseDirectory.value),
             DirectoryData(emptyList(), emptyMap(), prefsData.value, emptySet(), null),
             SpawnFlags(isSpawning = false, spawnError = null, confirmed = false, machinesSettled = false),
         ),
@@ -335,6 +348,7 @@ class NewSessionViewModel(
         val availability: AgentAvailabilityUi,
         val grokAutoSupported: Boolean?,
         val claude: List<ClaudeModelSummary> = emptyList(),
+        val baseDirectory: String? = null,
     )
 
     private data class DirectoryData(
@@ -1022,6 +1036,7 @@ class NewSessionViewModel(
 
         return NewSessionUiState(
             form = currentForm,
+            baseDirectory = catalogs.baseDirectory,
             machines = machines.map { machineOption(it) },
             machinesLoading = machines.isEmpty() && !flags.machinesSettled,
             runnerSpawnError = formatRunnerSpawnError(selectedMachine),

@@ -72,6 +72,8 @@
     <string name="new_session_no_machines">オンラインのマシンがありません</string>
     <string name="new_session_runner_spawn_error">ランナーの前回の起動エラー: %1$s</string>
     <string name="new_session_directory">ディレクトリ</string>
+    <string name="new_session_base_directory">ベースディレクトリ</string>
+    <string name="new_session_folder_name">フォルダー名</string>
     <string name="new_session_directory_placeholder">/path/to/project</string>
     <string name="new_session_browse">ディレクトリを参照</string>
     <string name="directory_browser_choose_directory">ディレクトリを選択</string>

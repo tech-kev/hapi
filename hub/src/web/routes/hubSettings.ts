@@ -19,7 +19,8 @@ function toHubSettings(settings: Settings): HubSettingsResponse {
         sessionSummaryInChat: settings.sessionSummaryInChat === true,
         translateInputByDefault: settings.translateInputByDefault === true,
         followUpDefault: settings.followUpDefault === 'queue' ? 'queue' : 'steer',
-        peerSpawnDefaults: mergePeerSpawnDefaults(settings.peerSpawnDefaults)
+        peerSpawnDefaults: mergePeerSpawnDefaults(settings.peerSpawnDefaults),
+        ...(settings.defaultSessionBaseDir ? { defaultSessionBaseDir: settings.defaultSessionBaseDir } : {})
     }
 }
 
@@ -50,7 +51,8 @@ export function createHubSettingsRoutes(
             parsed.data.sessionSummaryContract,
             parsed.data.sessionSummaryInChat,
             parsed.data.translateInputByDefault,
-            parsed.data.followUpDefault
+            parsed.data.followUpDefault,
+            parsed.data.defaultSessionBaseDir
         ].filter((value) => value !== undefined).length
         if (providedFieldCount > 1) {
             return c.json({ error: 'Update one hub setting per request' }, 400)
@@ -74,6 +76,14 @@ export function createHubSettingsRoutes(
             }
             if (parsed.data.followUpDefault !== undefined) {
                 settings.followUpDefault = parsed.data.followUpDefault
+            }
+            if (parsed.data.defaultSessionBaseDir !== undefined) {
+                const dir = parsed.data.defaultSessionBaseDir?.replace(/\/+$/, '') ?? ''
+                if (dir) {
+                    settings.defaultSessionBaseDir = dir
+                } else {
+                    delete settings.defaultSessionBaseDir
+                }
             }
             if (parsed.data.peerSpawnDefaults !== undefined) {
                 settings.peerSpawnDefaults = applyPeerSpawnDefaultsPatch(

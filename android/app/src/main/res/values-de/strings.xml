@@ -65,6 +65,8 @@
     <string name="new_session_no_machines">Keine Rechner online</string>
     <string name="new_session_runner_spawn_error">Letzter Startfehler des Runners: %1$s</string>
     <string name="new_session_directory">Verzeichnis</string>
+    <string name="new_session_base_directory">Basisverzeichnis</string>
+    <string name="new_session_folder_name">Ordnername</string>
     <string name="new_session_directory_placeholder">/pfad/zum/projekt</string>
     <string name="new_session_browse">Verzeichnisse durchsuchen</string>
     <string name="directory_browser_choose_directory">Verzeichnis wählen</string>

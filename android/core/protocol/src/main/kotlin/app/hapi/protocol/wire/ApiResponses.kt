@@ -385,6 +385,8 @@ data class DeleteUploadResponse(
 @Serializable
 data class HubSettingsResponse(
     val translateInputByDefault: Boolean = false,
+    /** Directory new sessions start in; the form asks only for the folder below it. */
+    val defaultSessionBaseDir: String? = null,
 )
 
 /** `inputTranslation` in `GET /api/features` — true when the hub has a translation provider. */

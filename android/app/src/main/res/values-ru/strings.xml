@@ -65,6 +65,8 @@
     <string name="new_session_no_machines">Нет машин онлайн</string>
     <string name="new_session_runner_spawn_error">Последняя ошибка запуска раннера: %1$s</string>
     <string name="new_session_directory">Каталог</string>
+    <string name="new_session_base_directory">Базовый каталог</string>
+    <string name="new_session_folder_name">Имя папки</string>
     <string name="new_session_directory_placeholder">/путь/к/проекту</string>
     <string name="new_session_browse">Обзор каталогов</string>
     <string name="directory_browser_choose_directory">Выбрать каталог</string>

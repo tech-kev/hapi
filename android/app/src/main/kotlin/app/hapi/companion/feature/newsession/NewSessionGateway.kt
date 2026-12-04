@@ -5,6 +5,7 @@ import app.hapi.protocol.wire.ClaudeModelsResponse
 import app.hapi.protocol.wire.CodexModelsResponse
 import app.hapi.protocol.wire.AgentAvailabilityResponse
 import app.hapi.protocol.wire.GrokModelsResponse
+import app.hapi.protocol.wire.HubSettingsResponse
 import app.hapi.protocol.wire.MachineListDirectoryResponse
 import app.hapi.protocol.wire.MachinePathsExistsResponse
 import app.hapi.protocol.wire.SpawnResponse
@@ -39,6 +40,9 @@ interface NewSessionGateway {
 
     /** `GET /api/machines/:id/claude-models` (RPC-wrapped) — Claude model picker and default efforts. */
     suspend fun claudeModels(machineId: String): ClaudeModelsResponse = ClaudeModelsResponse(success = false)
+
+    /** `GET /api/hub-settings` — the default session directory. */
+    suspend fun hubSettings(): HubSettingsResponse = HubSettingsResponse()
 }
 
 /** Production adapter over the hub's [HapiApi]. */
@@ -66,4 +70,6 @@ class ApiNewSessionGateway(private val api: HapiApi) : NewSessionGateway {
 
     override suspend fun claudeModels(machineId: String): ClaudeModelsResponse =
         api.getMachineClaudeModels(machineId)
+
+    override suspend fun hubSettings(): HubSettingsResponse = api.getHubSettings()
 }

@@ -72,6 +72,8 @@
     <string name="new_session_no_machines">没有在线机器</string>
     <string name="new_session_runner_spawn_error">Runner 上次启动错误：%1$s</string>
     <string name="new_session_directory">目录</string>
+    <string name="new_session_base_directory">基础目录</string>
+    <string name="new_session_folder_name">文件夹名称</string>
     <string name="new_session_directory_placeholder">/path/to/project</string>
     <string name="new_session_browse">浏览目录</string>
     <string name="directory_browser_choose_directory">选择目录</string>

@@ -305,6 +305,59 @@ private fun MachineSection(state: NewSessionUiState, onMachineSelected: (String)
 
 // -------------------------------------------------------------- directory --
 
+/** Base directory (prefilled from the hub, editable) plus the folder name below it. */
+@Composable
+private fun BaseDirectoryFields(
+    state: NewSessionUiState,
+    defaultBase: String,
+    onDirectoryChange: (String) -> Unit,
+    onBrowseDirectory: () -> Unit,
+) {
+    var base by remember(defaultBase) {
+        mutableStateOf(NewSessionLogic.splitDirectory(state.form.directory, defaultBase).base)
+    }
+    // A path set from elsewhere (recent, browse, suggestion) outside the base
+    // moves the base to its parent.
+    LaunchedEffect(state.form.directory) {
+        base = NewSessionLogic.splitDirectory(state.form.directory, base).base.ifEmpty { base }
+    }
+    val folder = NewSessionLogic.splitDirectory(state.form.directory, base).folder
+    val textOptions = KeyboardOptions(
+        capitalization = KeyboardCapitalization.None,
+        autoCorrectEnabled = false,
+        imeAction = ImeAction.Done,
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        OutlinedTextField(
+            value = base,
+            onValueChange = { next ->
+                base = next
+                onDirectoryChange(NewSessionLogic.joinBaseDirectory(next, folder))
+            },
+            label = { Text(stringResource(R.string.new_session_base_directory)) },
+            singleLine = true,
+            enabled = !state.isSpawning,
+            keyboardOptions = textOptions,
+            modifier = Modifier.weight(1f),
+        )
+        Text("/", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        OutlinedTextField(
+            value = folder,
+            onValueChange = { onDirectoryChange(NewSessionLogic.joinBaseDirectory(base, it)) },
+            label = { Text(stringResource(R.string.new_session_folder_name)) },
+            singleLine = true,
+            enabled = !state.isSpawning,
+            keyboardOptions = textOptions,
+            trailingIcon = {
+                IconButton(onClick = onBrowseDirectory, enabled = !state.isSpawning) {
+                    Icon(Icons.Default.Search, contentDescription = stringResource(R.string.new_session_browse))
+                }
+            },
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DirectorySection(
@@ -315,7 +368,10 @@ private fun DirectorySection(
     onBrowseDirectory: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        OutlinedTextField(
+        val baseDirectory = state.baseDirectory
+        if (baseDirectory != null) {
+            BaseDirectoryFields(state, baseDirectory, onDirectoryChange, onBrowseDirectory)
+        } else OutlinedTextField(
             value = state.form.directory,
             onValueChange = onDirectoryChange,
             label = { Text(stringResource(R.string.new_session_directory)) },

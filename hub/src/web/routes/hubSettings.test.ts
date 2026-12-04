@@ -46,6 +46,23 @@ describe('GET/PUT /api/hub-settings', () => {
         })
     })
 
+    it('stores the default session directory without a trailing slash and clears it', async () => {
+        const { app } = await createApp()
+        const put = (body: unknown) => app.request('/api/hub-settings', {
+            method: 'PUT',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(body)
+        })
+
+        expect((await put({ defaultSessionBaseDir: 'relative/dir' })).status).toBe(400)
+        const set = await put({ defaultSessionBaseDir: '/home/kevin/projekte/' })
+        expect(set.status).toBe(200)
+        expect((await set.json()).defaultSessionBaseDir).toBe('/home/kevin/projekte')
+
+        const cleared = await put({ defaultSessionBaseDir: null })
+        expect(await cleared.json()).not.toHaveProperty('defaultSessionBaseDir')
+    })
+
     it('persists emit toggle for owner without changing display or auto-bridge', async () => {
         const { app } = await createApp()
         const put = await app.request('/api/hub-settings', {

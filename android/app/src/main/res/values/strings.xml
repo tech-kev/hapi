@@ -65,6 +65,8 @@
     <string name="new_session_no_machines">No machines online</string>
     <string name="new_session_runner_spawn_error">Runner last spawn error: %1$s</string>
     <string name="new_session_directory">Directory</string>
+    <string name="new_session_base_directory">Base directory</string>
+    <string name="new_session_folder_name">Folder name</string>
     <string name="new_session_directory_placeholder">/path/to/project</string>
     <string name="new_session_browse">Browse directories</string>
     <string name="directory_browser_choose_directory">Choose directory</string>
