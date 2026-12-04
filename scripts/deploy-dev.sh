@@ -49,9 +49,14 @@ build() {
     log "building binary"
     rm -rf cli/dist-exe
     (cd cli && bun run scripts/build-executable.ts --with-web-assets --outdir dist-exe)
-    BUILD_DIR="$(dirname "$(find cli/dist-exe -mindepth 2 -maxdepth 2 -name build-info.json | head -n1)")"
+    BUILD_DIR="$REPO_ROOT/$(dirname "$(find cli/dist-exe -mindepth 2 -maxdepth 2 -name build-info.json | head -n1)")"
     [[ -x "$BUILD_DIR/hapi" ]] || die "binary missing in $BUILD_DIR"
-    log "built $(bun -e "const b=require('$BUILD_DIR/build-info.json');console.log(b.version+' '+b.gitHash+(b.dirty?' (dirty)':'')+(b.tag?' '+b.tag:''))")"
+    log "built $(info_field version) $(info_field gitHash) dirty=$(info_field dirty) tag=$(info_field tag)"
+}
+
+# info_field <key> [file]  → value from build-info.json
+info_field() {
+    F="${2:-$BUILD_DIR/build-info.json}" K="$1" bun -e 'console.log(String(require(process.env.F)[process.env.K] ?? ""))'
 }
 
 install_units() {
@@ -113,9 +118,9 @@ deploy() {
     guard_not_prod
     build
     local version hash dirty name target
-    version="$(bun -e "console.log(require('$BUILD_DIR/build-info.json').version)")"
-    hash="$(bun -e "console.log(require('$BUILD_DIR/build-info.json').gitHash)")"
-    dirty="$(bun -e "console.log(require('$BUILD_DIR/build-info.json').dirty)")"
+    version="$(info_field version)"
+    hash="$(info_field gitHash)"
+    dirty="$(info_field dirty)"
     name="${version}-${hash}"
     [[ "$dirty" == "true" ]] && name="${name}-dirty-$(date +%Y%m%d%H%M%S)"
     target="$DEV_ROOT/releases/$name"
@@ -123,7 +128,7 @@ deploy() {
     mkdir -p "$target.tmp"
     install -m 755 "$BUILD_DIR/hapi" "$target.tmp/hapi"
     install -m 644 "$BUILD_DIR/build-info.json" "$target.tmp/build-info.json"
-    (cd "$target.tmp" && echo "$(bun -e "console.log(require('./build-info.json').sha256)")  hapi" | sha256sum -c --quiet -) \
+    (cd "$target.tmp" && echo "$(info_field sha256 "$target.tmp/build-info.json")  hapi" | sha256sum -c --quiet -) \
         || die "sha256 mismatch after copy"
     rm -rf -- "$target"
     mv "$target.tmp" "$target"
