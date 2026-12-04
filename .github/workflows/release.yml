@@ -1,0 +1,141 @@
+name: release
+
+# Tag v<semver>-kev.<n> → GitHub Release with stable asset names (Obtainium-friendly):
+#   hapi-linux-x64               Linux x64 binary (hub + CLI + runner, web embedded)
+#   hapi-linux-x64.sha256        sha256sum-compatible checksum
+#   hapi-linux-x64.build-info.json
+#   hapi-android.apk             signed release APK, de.techkev.hapi
+#   hapi-android-dev.apk         signed release APK, de.techkev.hapi.dev ("HAPI Dev")
+on:
+    push:
+        tags:
+            - 'v*-kev.*'
+
+permissions:
+    contents: read
+
+concurrency:
+    group: release-${{ github.ref }}
+    cancel-in-progress: false
+
+jobs:
+    binary:
+        runs-on: ubuntu-latest
+        timeout-minutes: 45
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  fetch-depth: 0
+            - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+              with:
+                  bun-version-file: package.json
+            - run: bun install --frozen-lockfile
+            - name: Verify tag matches CLI version
+              run: |
+                  version="$(bun -e "console.log(require('./cli/package.json').version)")"
+                  test "v$version" = "${GITHUB_REF_NAME%%-rc*}" || test "v$version" = "$GITHUB_REF_NAME" || {
+                      echo "::error::tag $GITHUB_REF_NAME does not match cli/package.json version $version"; exit 1; }
+            - name: Build web and binary
+              run: |
+                  if [ -f hub/scripts/download-tunwg.ts ]; then bun run download:tunwg; fi
+                  bun run build:web
+                  (cd hub && bun run generate:embedded-web-assets)
+                  (cd cli && bun run scripts/build-executable.ts --with-web-assets --target bun-linux-x64-baseline --outdir dist-exe)
+            - name: Collect assets
+              run: |
+                  set -euo pipefail
+                  mkdir -p out
+                  src=cli/dist-exe/bun-linux-x64-baseline
+                  cp "$src/hapi" out/hapi-linux-x64
+                  cp "$src/build-info.json" out/hapi-linux-x64.build-info.json
+                  (cd out && sha256sum hapi-linux-x64 > hapi-linux-x64.sha256)
+                  grep -q '"dirty": false' out/hapi-linux-x64.build-info.json
+                  cat out/hapi-linux-x64.build-info.json out/hapi-linux-x64.sha256
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: binary
+                  path: out/*
+                  if-no-files-found: error
+
+    android:
+        runs-on: ubuntu-latest
+        timeout-minutes: 60
+        defaults:
+            run:
+                working-directory: android
+        env:
+            HAPI_UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+            HAPI_UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  fetch-depth: 0
+            - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+              with:
+                  distribution: temurin
+                  java-version: '21'
+            - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+            - name: Install Firebase config and signing key
+              env:
+                  GOOGLE_SERVICES_JSON: ${{ secrets.ANDROID_GOOGLE_SERVICES_JSON }}
+                  KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+              run: |
+                  set -euo pipefail
+                  test -n "$KEYSTORE_BASE64" || { echo "::error::ANDROID_KEYSTORE_BASE64 secret missing"; exit 1; }
+                  test -n "$HAPI_UPLOAD_KEYSTORE_PASSWORD" || { echo "::error::ANDROID_KEYSTORE_PASSWORD secret missing"; exit 1; }
+                  umask 077
+                  if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+                      printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+                  else
+                      echo "::warning::ANDROID_GOOGLE_SERVICES_JSON missing — building without Firebase (no push)"
+                  fi
+                  keystore="$RUNNER_TEMP/hapi-release.p12"
+                  printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$keystore"
+                  printf 'HAPI_UPLOAD_KEYSTORE=%s\n' "$keystore" >> "$GITHUB_ENV"
+            - name: Build signed release APKs (prod + dev)
+              run: |
+                  version="${GITHUB_REF_NAME#v}"
+                  ./gradlew -PhapiVersionName="$version" :app:assembleProdRelease :app:assembleDevRelease
+            - name: Verify signatures and collect APKs
+              run: |
+                  set -euo pipefail
+                  apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n1)apksigner"
+                  mkdir -p ../out
+                  prod="$(ls app/build/outputs/apk/prod/release/*.apk | grep -v unsigned | head -n1)"
+                  dev="$(ls app/build/outputs/apk/dev/release/*.apk | grep -v unsigned | head -n1)"
+                  "$apksigner" verify --print-certs "$prod" | grep -m1 'certificate SHA-256'
+                  "$apksigner" verify "$dev"
+                  cp "$prod" ../out/hapi-android.apk
+                  cp "$dev" ../out/hapi-android-dev.apk
+            - name: Remove build credentials
+              if: always()
+              run: rm -f app/google-services.json "$RUNNER_TEMP/hapi-release.p12"
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: android
+                  path: out/*.apk
+                  if-no-files-found: error
+
+    publish:
+        needs: [binary, android]
+        runs-on: ubuntu-latest
+        permissions:
+            contents: write
+        steps:
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+              with:
+                  path: dist
+                  merge-multiple: true
+            - name: Create GitHub release
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  set -euo pipefail
+                  ls -la dist
+                  prerelease=""
+                  case "$GITHUB_REF_NAME" in *-rc*) prerelease="--prerelease" ;; esac
+                  gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+                      --title "$GITHUB_REF_NAME" $prerelease \
+                      --notes "HAPI fork release $GITHUB_REF_NAME (Claude Code only). Verify: sha256sum -c hapi-linux-x64.sha256" \
+                      dist/hapi-linux-x64 dist/hapi-linux-x64.sha256 dist/hapi-linux-x64.build-info.json \
+                      dist/hapi-android.apk dist/hapi-android-dev.apk
