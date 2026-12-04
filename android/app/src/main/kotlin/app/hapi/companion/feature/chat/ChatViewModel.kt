@@ -59,6 +59,7 @@ import app.hapi.protocol.window.asWindowMessage
 import app.hapi.protocol.wire.AgentState
 import app.hapi.protocol.wire.ApprovePermissionRequest
 import app.hapi.protocol.wire.AttachmentMetadata
+import app.hapi.protocol.wire.ClaudeModelSummary
 import app.hapi.protocol.wire.CodexModelSummary
 import app.hapi.protocol.wire.HapiJson
 import app.hapi.protocol.wire.Machine
@@ -546,6 +547,14 @@ class ChatViewModel(
 
     private val codexModels = MutableStateFlow<CodexModels>(CodexModels.Idle)
 
+    /**
+     * The machine's `claude` catalog (web `useClaudeModels`). Empty while
+     * loading or when the runner cannot answer; the picker then keeps the
+     * static presets, so a selection is never lost to a missing catalog.
+     */
+    private val claudeCatalog = MutableStateFlow<List<ClaudeModelSummary>>(emptyList())
+    private var claudeCatalogRequested = false
+
     private sealed interface SlashFetch {
         data object Idle : SlashFetch
         data object Loading : SlashFetch
@@ -659,10 +668,11 @@ class ChatViewModel(
         sessionStore.sessionDetail(sessionId),
         summaryFlow(),
         codexModels,
+        claudeCatalog,
         configOpPending,
-    ) { detail, summary, models, _ ->
-        buildConfigUi(detail, summary, models)
-    }.stateIn(scope, SharingStarted.Eagerly, buildConfigUi(null, null, CodexModels.Idle))
+    ) { detail, summary, models, claude, _ ->
+        buildConfigUi(detail, summary, models, claude)
+    }.stateIn(scope, SharingStarted.Eagerly, buildConfigUi(null, null, CodexModels.Idle, emptyList()))
 
     /**
      * Slash-command dropdown rows (B-M3ce): non-empty only while the composer
@@ -2034,8 +2044,12 @@ class ChatViewModel(
         )
     }
 
-    /** Fetch the codex model catalog for the picker (no-op for other flavors). */
+    /** Fetch the model catalog for the picker (codex per session, claude per machine). */
     fun loadModelOptions() {
+        if (currentFlavor() == "claude") {
+            loadClaudeCatalog()
+            return
+        }
         if (currentFlavor() != "codex") return
         if (codexModels.value is CodexModels.Loading || codexModels.value is CodexModels.Loaded) return
         codexModels.value = CodexModels.Loading
@@ -2077,7 +2091,32 @@ class ChatViewModel(
         }
     }
 
-    private fun buildConfigUi(detail: Session?, summary: SessionSummary?, models: CodexModels): SessionConfigUi {
+    private fun loadClaudeCatalog() {
+        if (claudeCatalogRequested) return
+        val machineId = currentDetail()?.metadata?.machineId
+            ?: sessionStore.sessions.value.firstOrNull { it.id == sessionId }?.machineId
+            ?: return
+        claudeCatalogRequested = true
+        scope.launch {
+            try {
+                val response = api.getMachineClaudeModels(machineId)
+                claudeCatalog.value = if (response.success) response.availableModels.orEmpty() else emptyList()
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Exception) {
+                // Presets stay; the next sheet opening asks again.
+            } finally {
+                if (claudeCatalog.value.isEmpty()) claudeCatalogRequested = false
+            }
+        }
+    }
+
+    private fun buildConfigUi(
+        detail: Session?,
+        summary: SessionSummary?,
+        models: CodexModels,
+        claudeModels: List<ClaudeModelSummary>,
+    ): SessionConfigUi {
         val flavor = detail?.metadata?.flavor ?: summary?.metadata?.flavor
         val model = detail?.model
         val modelOptions: List<CatalogOption>?
@@ -2087,9 +2126,13 @@ class ChatViewModel(
 
         when (flavor) {
             "claude" -> {
-                modelOptions = ModelCatalog.claudeModelOptions(model)
+                modelOptions = ModelCatalog.claudeCatalogModelOptions(claudeModels, model)
                 effort = detail?.effort
-                effortOptions = ModelCatalog.claudeEffortOptions(effort)
+                effortOptions = ModelCatalog.claudeEffortOptions(
+                    effort,
+                    ModelCatalog.claudeEffortLevels(claudeModels, model),
+                    ModelCatalog.claudeDefaultEffort(claudeModels, model),
+                )
             }
             "codex" -> {
                 when (models) {

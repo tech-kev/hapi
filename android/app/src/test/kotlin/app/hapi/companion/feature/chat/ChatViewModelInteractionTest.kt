@@ -36,6 +36,9 @@ import app.hapi.protocol.wire.CancelMessageResponse
 import app.hapi.protocol.wire.MessageContextResponse
 import app.hapi.protocol.chat.NormalizedMessage
 import app.hapi.protocol.chat.normalizeDecryptedMessage
+import app.hapi.protocol.wire.ClaudeModelsResponse
+import app.hapi.protocol.wire.ClaudeModelSummary
+import app.hapi.protocol.catalog.ModelCatalog
 import app.hapi.protocol.wire.CodexModelsResponse
 import app.hapi.protocol.wire.DecryptedMessage
 import app.hapi.protocol.wire.DeleteUploadResponse
@@ -191,6 +194,8 @@ private class RecordingChatApi : ChatSessionApi {
     var configFailure: Exception? = null
 
     var codexModelsResult: CodexModelsResponse = CodexModelsResponse(success = false, error = "not scripted")
+    var claudeModelsResult: ClaudeModelsResponse = ClaudeModelsResponse(success = false, error = "not scripted")
+    val claudeModelsMachines = mutableListOf<String>()
 
     override suspend fun getMessages(sessionId: String, query: MessagesQuery): MessagesResponse =
         MessagesResponse(
@@ -297,6 +302,11 @@ private class RecordingChatApi : ChatSessionApi {
     }
 
     override suspend fun getSessionCodexModels(sessionId: String): CodexModelsResponse = codexModelsResult
+
+    override suspend fun getMachineClaudeModels(machineId: String): ClaudeModelsResponse {
+        claudeModelsMachines += machineId
+        return claudeModelsResult
+    }
 
     var slashCommandsResult: SlashCommandsResponse = SlashCommandsResponse(success = false, error = "not scripted")
     val slashCommandsCalls = MutableStateFlow(0)
@@ -1678,6 +1688,36 @@ class ChatViewModelInteractionTest {
         harness.viewModel.loadModelOptions()
         val config = harness.viewModel.config.first { it.modelOptions?.isNotEmpty() == true }
         assertEquals("gpt-5.3-codex", config.modelOptions?.single()?.value)
+        assertEquals(listOf(null, "low", "medium", "high"), config.effortOptions?.map { it.value })
+    }
+
+    @Test
+    fun `claude model options come from the machine catalog with other models and default effort`() = runTest {
+        val harness = InteractionHarness(
+            this,
+            detail(model = null).copy(
+                metadata = SessionMetadata(path = "/repo/app", host = "devbox", flavor = "claude", machineId = "m1"),
+            ),
+        )
+        harness.api.claudeModelsResult = ClaudeModelsResponse(
+            success = true,
+            availableModels = listOf(
+                ClaudeModelSummary("default", "Default", listOf("low", "medium", "high"), "medium"),
+                ClaudeModelSummary("opus", "Opus 5.5", listOf("low", "medium", "high"), "medium"),
+                ClaudeModelSummary("claude-opus-4-8", "Opus 4.8", listOf("low", "high"), "high"),
+            ),
+        )
+        harness.viewModel.start()
+
+        harness.viewModel.loadModelOptions()
+        val config = harness.viewModel.config.first { (it.modelOptions?.size ?: 0) > 2 }
+        assertEquals(listOf("m1"), harness.api.claudeModelsMachines)
+        assertEquals(listOf(null, "opus", "claude-opus-4-8"), config.modelOptions?.map { it.value })
+        assertEquals(
+            listOf(null, null, ModelCatalog.OTHER_MODELS_GROUP),
+            config.modelOptions?.map { it.group },
+        )
+        assertEquals("Default (Medium)", config.effortOptions?.first()?.label)
         assertEquals(listOf(null, "low", "medium", "high"), config.effortOptions?.map { it.value })
     }
 

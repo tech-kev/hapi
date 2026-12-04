@@ -1,5 +1,7 @@
 package app.hapi.protocol.catalog
 
+import app.hapi.protocol.wire.ClaudeModelSummary
+
 /**
  * Static model / effort catalogs — data port of `shared/src/models.ts`
  * (`CLAUDE_MODEL_LABELS`) and `shared/src/effort.ts` (`CLAUDE_EFFORT_LABELS`),
@@ -49,9 +51,14 @@ object ClaudeEfforts {
 data class CatalogOption(
     val value: String?,
     val label: String,
+    /** Section the row sits under ([ModelCatalog.OTHER_MODELS_GROUP]); null = top section. */
+    val group: String? = null,
 )
 
 object ModelCatalog {
+    /** Group of earlier model versions; the UI titles it "Other models". */
+    const val OTHER_MODELS_GROUP = "other-models"
+
     /**
      * `normalizeClaudeComposerModel`: `auto`/`default`/blank collapse to null
      * (the Default row).
@@ -85,20 +92,79 @@ object ModelCatalog {
         return trimmed
     }
 
-    /** `getClaudeComposerEffortOptions`: Auto first, synthetic current, then levels. */
-    fun claudeEffortOptions(currentEffort: String?): List<CatalogOption> {
+    /** "Default", or "Default (Medium)" when the model's default effort is known. */
+    fun defaultEffortLabel(defaultEffort: String?): String =
+        if (defaultEffort.isNullOrBlank()) "Default" else "Default (${effortLabel(defaultEffort)})"
+
+    private fun effortLabel(effort: String): String =
+        ClaudeEfforts.LABELS[effort] ?: effort.replaceFirstChar { it.uppercaseChar() }
+
+    /**
+     * `getClaudeComposerEffortOptions`: Default first (naming the model's
+     * default effort when known), synthetic current, then the levels the
+     * model accepts (`supportedLevels` null = every level).
+     */
+    fun claudeEffortOptions(
+        currentEffort: String?,
+        supportedLevels: List<String>? = null,
+        defaultEffort: String? = null,
+    ): List<CatalogOption> {
         val normalized = normalizeClaudeEffort(currentEffort)
-        val options = mutableListOf(CatalogOption(value = null, label = "Auto"))
-        if (normalized != null && normalized !in ClaudeEfforts.LEVELS) {
+        val levels = supportedLevels?.let { supported -> ClaudeEfforts.LEVELS.filter { it in supported } }
+            ?: ClaudeEfforts.LEVELS
+        val options = mutableListOf(CatalogOption(value = null, label = defaultEffortLabel(defaultEffort)))
+        if (normalized != null && normalized !in levels) {
             options += CatalogOption(
                 normalized,
                 ClaudeEfforts.LABELS[normalized]
                     ?: normalized.replaceFirstChar { it.uppercaseChar() },
             )
         }
-        ClaudeEfforts.LEVELS.forEach { level ->
+        levels.forEach { level ->
             options += CatalogOption(level, ClaudeEfforts.LABELS.getValue(level))
         }
         return options
     }
+
+    /** `opus`, `opus[1m]`, `claude-opus-4-7` → `opus` (`getClaudeModelFamily`). */
+    private fun claudeModelFamily(value: String): String =
+        value.removePrefix("claude-").split('-', '[').first()
+
+    /**
+     * `getClaudeModelChoices` + `getClaudeModelOptions`: Default first, a
+     * synthetic row for a current model the catalog does not list, then each
+     * family's newest model, then earlier versions in [OTHER_MODELS_GROUP].
+     * An empty catalog falls back to the static presets.
+     */
+    fun claudeCatalogModelOptions(
+        catalog: List<ClaudeModelSummary>,
+        currentModel: String?,
+    ): List<CatalogOption> {
+        if (catalog.isEmpty()) return claudeModelOptions(currentModel)
+        val families = mutableSetOf<String>()
+        val main = mutableListOf<CatalogOption>()
+        val other = mutableListOf<CatalogOption>()
+        catalog.filter { it.value != "default" }.forEach { row ->
+            val label = row.displayName ?: row.value
+            if (families.add(claudeModelFamily(row.value))) {
+                main += CatalogOption(row.value, label)
+            } else {
+                other += CatalogOption(row.value, label, group = OTHER_MODELS_GROUP)
+            }
+        }
+        val options = mutableListOf(CatalogOption(value = null, label = "Default"))
+        val normalized = normalizeClaudeModel(currentModel)
+        if (normalized != null && (main + other).none { it.value == normalized }) {
+            options += CatalogOption(normalized, ClaudeModels.label(normalized) ?: normalized)
+        }
+        return options + main + other
+    }
+
+    /** `getClaudeEffortLevelsForModel` (null model = the session default). */
+    fun claudeEffortLevels(catalog: List<ClaudeModelSummary>, model: String?): List<String>? =
+        catalog.firstOrNull { it.value == (normalizeClaudeModel(model) ?: "default") }?.effortLevels
+
+    /** `getClaudeDefaultEffortForModel` (null model = the session default). */
+    fun claudeDefaultEffort(catalog: List<ClaudeModelSummary>, model: String?): String? =
+        catalog.firstOrNull { it.value == (normalizeClaudeModel(model) ?: "default") }?.defaultEffort
 }

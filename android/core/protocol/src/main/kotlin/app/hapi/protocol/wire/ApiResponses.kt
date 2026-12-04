@@ -296,6 +296,30 @@ data class CodexModelsResponse(
     val error: String? = null,
 )
 
+/**
+ * `GET /api/machines/:id/claude-models` — the machine's `claude` CLI model
+ * picker (RPC-wrapped: check [success]); `ClaudeModelsResponse` in
+ * `shared/src/apiTypes.ts`.
+ */
+@Serializable
+data class ClaudeModelsResponse(
+    val success: Boolean,
+    val availableModels: List<ClaudeModelSummary>? = null,
+    val error: String? = null,
+)
+
+/** `ClaudeModelSummary` (`shared/src/apiTypes.ts`). */
+@Serializable
+data class ClaudeModelSummary(
+    /** What `claude --model` accepts: an alias (`opus`) or a full model id. */
+    val value: String,
+    val displayName: String? = null,
+    /** Effort levels the model accepts: empty = no effort control, null = unknown. */
+    val effortLevels: List<String>? = null,
+    /** Effort the CLI applies when none is chosen. */
+    val defaultEffort: String? = null,
+)
+
 /** `CodexModelSummary` (`shared/src/apiTypes.ts`). */
 @Serializable
 data class CodexModelSummary(

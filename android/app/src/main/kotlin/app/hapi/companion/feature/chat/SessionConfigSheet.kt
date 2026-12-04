@@ -136,7 +136,10 @@ internal fun SessionConfigSheetContent(
                 )
             } else {
                 val currentModel = normalizedCurrentModel(config)
-                modelOptions.forEach { option ->
+                modelOptions.forEachIndexed { index, option ->
+                    if (option.group != null && option.group != modelOptions.getOrNull(index - 1)?.group) {
+                        GroupTitle(stringResource(R.string.chat_config_other_models))
+                    }
                     OptionRow(
                         label = option.label,
                         selected = option.value == currentModel,
@@ -174,6 +177,16 @@ private fun SectionTitle(text: String) {
         style = MaterialTheme.typography.labelLarge,
         fontWeight = FontWeight.SemiBold,
         modifier = Modifier.padding(top = 10.dp, bottom = 2.dp),
+    )
+}
+
+@Composable
+private fun GroupTitle(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.hapi.hint,
+        modifier = Modifier.padding(top = 6.dp, bottom = 2.dp),
     )
 }
 

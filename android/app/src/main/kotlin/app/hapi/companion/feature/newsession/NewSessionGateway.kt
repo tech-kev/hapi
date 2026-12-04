@@ -1,6 +1,7 @@
 package app.hapi.companion.feature.newsession
 
 import app.hapi.data.api.HapiApi
+import app.hapi.protocol.wire.ClaudeModelsResponse
 import app.hapi.protocol.wire.CodexModelsResponse
 import app.hapi.protocol.wire.AgentAvailabilityResponse
 import app.hapi.protocol.wire.GrokModelsResponse
@@ -35,6 +36,9 @@ interface NewSessionGateway {
 
     /** `GET /api/machines/:id/grok-models?cwd=` (RPC-wrapped) — Auto-mode capability probe. */
     suspend fun grokModels(machineId: String, cwd: String): GrokModelsResponse
+
+    /** `GET /api/machines/:id/claude-models` (RPC-wrapped) — Claude model picker and default efforts. */
+    suspend fun claudeModels(machineId: String): ClaudeModelsResponse = ClaudeModelsResponse(success = false)
 }
 
 /** Production adapter over the hub's [HapiApi]. */
@@ -59,4 +63,7 @@ class ApiNewSessionGateway(private val api: HapiApi) : NewSessionGateway {
 
     override suspend fun grokModels(machineId: String, cwd: String): GrokModelsResponse =
         api.getMachineGrokModelsForCwd(machineId, cwd)
+
+    override suspend fun claudeModels(machineId: String): ClaudeModelsResponse =
+        api.getMachineClaudeModels(machineId)
 }

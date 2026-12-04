@@ -393,6 +393,7 @@
     <string name="chat_config_terminal_note">Session wird vom Terminal aus gesteuert – Änderungen an der Konfiguration werden abgelehnt.</string>
     <string name="chat_config_permission_mode">Berechtigungsmodus</string>
     <string name="chat_config_model">Modell</string>
+    <string name="chat_config_other_models">Weitere Modelle</string>
     <string name="chat_config_loading_models">Modelle werden geladen…</string>
     <string name="chat_config_models_unavailable">Modellliste für diese Session nicht verfügbar.</string>
     <string name="chat_config_effort">Aufwand</string>

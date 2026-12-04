@@ -5,7 +5,13 @@ package app.hapi.companion.feature.newsession
  * covers per-option gating (grok's Auto mode when the machine reports the
  * capability as false); every static catalog keeps the default.
  */
-data class OptionItem(val value: String, val label: String, val enabled: Boolean = true)
+data class OptionItem(
+    val value: String,
+    val label: String,
+    val enabled: Boolean = true,
+    /** Heading of the section the row starts or continues (e.g. "Other models"); null = top. */
+    val group: String? = null,
+)
 
 /**
  * Static option catalogs for the create form — data ports of

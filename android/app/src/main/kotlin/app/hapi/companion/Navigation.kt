@@ -1061,4 +1061,5 @@ private fun newSessionStrings(context: Context) = NewSessionStrings(
     noAvailableAgents = context.getString(R.string.new_session_error_no_available_agents),
     selectedAgentUnavailable = context.getString(R.string.new_session_error_selected_agent_unavailable),
     grokAutoUnavailable = context.getString(R.string.new_session_grok_auto_unavailable),
+    otherModels = context.getString(R.string.chat_config_other_models),
 )

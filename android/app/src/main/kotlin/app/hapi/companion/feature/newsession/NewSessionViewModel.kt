@@ -18,6 +18,8 @@ import app.hapi.protocol.catalog.CopilotAgentMode
 import app.hapi.protocol.catalog.Flavors
 import app.hapi.protocol.catalog.PermissionMode
 import app.hapi.protocol.catalog.PermissionModes
+import app.hapi.protocol.wire.ClaudeModelSummary
+import app.hapi.protocol.catalog.ModelCatalog
 import app.hapi.protocol.wire.CodexModelSummary
 import app.hapi.protocol.wire.AgentAvailabilityEntry
 import app.hapi.protocol.wire.Machine
@@ -80,6 +82,8 @@ class NewSessionStrings(
     val selectedAgentUnavailable: String = "The selected Agent is not available on this machine.",
     /** Appended to the grok `Auto` option label as `Auto (<value>)` when gated. */
     val grokAutoUnavailable: String = "unavailable",
+    /** Heading over earlier Claude model versions in the model picker. */
+    val otherModels: String = "Other models",
 )
 
 /** Which permission control the current flavor renders (web `PermissionField`). */
@@ -180,6 +184,9 @@ class NewSessionViewModel(
     private val form = MutableStateFlow(NewSessionForm())
     private val prefsData = MutableStateFlow(NewSessionPrefsData())
     private val codexModels = MutableStateFlow<CodexModelsUi>(CodexModelsUi.Hidden)
+    private val claudeCatalog = MutableStateFlow<List<ClaudeModelSummary>>(emptyList())
+    private var claudeFetchedForMachine: String? = null
+    private var claudeJob: Job? = null
     private val agentAvailability = MutableStateFlow<AgentAvailabilityUi>(AgentAvailabilityUi.Loading)
     /** Grok Auto gate: `null` = unknown/loading (never disables), `false` = unsupported. */
     private val grokAutoSupport = MutableStateFlow<Boolean?>(null)
@@ -291,8 +298,8 @@ class NewSessionViewModel(
     val uiState: StateFlow<NewSessionUiState> = combine(
         form,
         machineStore.machines,
-        combine(codexModels, agentAvailability, grokAutoSupport) { codex, availability, grokAuto ->
-            CatalogState(codex, availability, grokAuto)
+        combine(codexModels, agentAvailability, grokAutoSupport, claudeCatalog) { codex, availability, grokAuto, claude ->
+            CatalogState(codex, availability, grokAuto, claude)
         },
         combine(suggestions, pathExistence, prefsData, outsideWorkspaceRoots, directoryLookupError) {
                 s, exists, stored, outside, lookupError ->
@@ -310,7 +317,7 @@ class NewSessionViewModel(
         initialValue = buildUiState(
             form.value,
             machineStore.machines.value,
-            CatalogState(codexModels.value, agentAvailability.value, grokAutoSupport.value),
+            CatalogState(codexModels.value, agentAvailability.value, grokAutoSupport.value, claudeCatalog.value),
             DirectoryData(emptyList(), emptyMap(), prefsData.value, emptySet(), null),
             SpawnFlags(isSpawning = false, spawnError = null, confirmed = false, machinesSettled = false),
         ),
@@ -327,6 +334,7 @@ class NewSessionViewModel(
         val codex: CodexModelsUi,
         val availability: AgentAvailabilityUi,
         val grokAutoSupported: Boolean?,
+        val claude: List<ClaudeModelSummary> = emptyList(),
     )
 
     private data class DirectoryData(
@@ -728,7 +736,45 @@ class NewSessionViewModel(
         }
     }
 
+    /** Claude launch efforts the selected model accepts, Default naming its default effort. */
+    private fun claudeEffortOptions(catalog: List<ClaudeModelSummary>, current: NewSessionForm): List<OptionItem> {
+        if (catalog.isEmpty()) return NewSessionCatalogs.CLAUDE_EFFORTS
+        val model = current.model.takeUnless { it == "auto" }
+        return ModelCatalog.claudeEffortOptions(
+            current.effort,
+            ModelCatalog.claudeEffortLevels(catalog, model),
+            ModelCatalog.claudeDefaultEffort(catalog, model),
+        ).map { OptionItem(it.value ?: "auto", it.label) }
+    }
+
+    /**
+     * The machine's `claude` catalog (web `useClaudeModels`): live model rows
+     * with "Other models" and each model's default effort. Empty while loading
+     * or when the runner cannot answer, which keeps the static presets.
+     */
+    private fun refreshClaudeModelsIfNeeded() {
+        val current = form.value
+        val machineId = current.machineId
+        if (current.agent != "claude" || machineId == null) return
+        if (claudeFetchedForMachine == machineId) return
+        claudeFetchedForMachine = machineId
+        claudeJob?.cancel()
+        claudeCatalog.value = emptyList()
+        claudeJob = scope.launch {
+            val models = try {
+                gateway.claudeModels(machineId).takeIf { it.success }?.availableModels.orEmpty()
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Exception) {
+                emptyList()
+            }
+            if (models.isEmpty()) claudeFetchedForMachine = null
+            claudeCatalog.value = models
+        }
+    }
+
     private fun refreshCodexModelsIfNeeded() {
+        refreshClaudeModelsIfNeeded()
         val current = form.value
         if (current.agent != "codex") {
             codexJob?.cancel()
@@ -913,6 +959,14 @@ class NewSessionViewModel(
         }
 
         val modelOptions: List<OptionItem>? = when {
+            agent == "claude" && catalogs.claude.isNotEmpty() ->
+                ModelCatalog.claudeCatalogModelOptions(catalogs.claude, currentForm.model).map { option ->
+                    OptionItem(
+                        value = option.value ?: "auto",
+                        label = option.label,
+                        group = option.group?.let { strings.otherModels },
+                    )
+                }
             agent == "claude" -> NewSessionCatalogs.CLAUDE_MODELS
             agent == "codex" && codex is CodexModelsUi.Loaded -> {
                 listOf(OptionItem("auto", "Default")) + codex.models.map { OptionItem(it.id, it.displayName) }
@@ -980,7 +1034,7 @@ class NewSessionViewModel(
             modelOptions = modelOptions,
             modelsLoading = agent == "codex" && codex is CodexModelsUi.Loading,
             modelsError = (codex as? CodexModelsUi.Failed)?.message?.let { strings.modelsFailedDetail.format(it) },
-            effortOptions = if (agent == "claude") NewSessionCatalogs.CLAUDE_EFFORTS else null,
+            effortOptions = if (agent == "claude") claudeEffortOptions(catalogs.claude, currentForm) else null,
             reasoningEffortOptions = reasoningEffortOptions,
             permission = permission,
             grokAutoUnavailable = grokAutoUnavailable,

@@ -400,6 +400,7 @@
     <string name="chat_config_terminal_note">セッションはターミナルから操作されています。設定の変更は拒否されます。</string>
     <string name="chat_config_permission_mode">権限モード</string>
     <string name="chat_config_model">モデル</string>
+    <string name="chat_config_other_models">その他のモデル</string>
     <string name="chat_config_loading_models">モデルを読み込み中…</string>
     <string name="chat_config_models_unavailable">このセッションではモデル一覧を利用できません。</string>
     <string name="chat_config_effort">エフォート</string>

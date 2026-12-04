@@ -393,6 +393,7 @@
     <string name="chat_config_terminal_note">Сессией управляют из терминала — изменения конфигурации будут отклонены.</string>
     <string name="chat_config_permission_mode">Режим разрешений</string>
     <string name="chat_config_model">Модель</string>
+    <string name="chat_config_other_models">Другие модели</string>
     <string name="chat_config_loading_models">Загрузка моделей…</string>
     <string name="chat_config_models_unavailable">Список моделей недоступен для этой сессии.</string>
     <string name="chat_config_effort">Усилие</string>

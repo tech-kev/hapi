@@ -400,6 +400,7 @@
     <string name="chat_config_terminal_note">会话由终端控制 — 配置更改会被拒绝。</string>
     <string name="chat_config_permission_mode">权限模式</string>
     <string name="chat_config_model">模型</string>
+    <string name="chat_config_other_models">其他模型</string>
     <string name="chat_config_loading_models">正在加载模型…</string>
     <string name="chat_config_models_unavailable">此会话暂无模型列表。</string>
     <string name="chat_config_effort">思考强度</string>

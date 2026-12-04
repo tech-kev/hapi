@@ -10,6 +10,7 @@ import app.hapi.protocol.wire.CancelMessageResponse
 import app.hapi.protocol.wire.MessageContextResponse
 import app.hapi.protocol.wire.RetryIndeterminateMessageResponse
 import app.hapi.protocol.wire.RestartRunnerResponse
+import app.hapi.protocol.wire.ClaudeModelsResponse
 import app.hapi.protocol.wire.CodexModelsResponse
 import app.hapi.protocol.wire.DeleteUploadRequest
 import app.hapi.protocol.wire.DeleteUploadResponse
@@ -590,6 +591,14 @@ class HapiApi internal constructor(
      */
     suspend fun getMachineCodexModels(machineId: String): CodexModelsResponse =
         request("GET", url("api", "machines", machineId, "codex-models").build())
+
+    /**
+     * `GET /api/machines/:id/claude-models` — the machine's `claude` model
+     * picker with effort levels and default effort (RPC-wrapped: check
+     * `success`; web ref: `useClaudeModels`).
+     */
+    override suspend fun getMachineClaudeModels(machineId: String): ClaudeModelsResponse =
+        request("GET", url("api", "machines", machineId, "claude-models").build())
 
     /**
      * `GET /api/machines/:id/grok-models?cwd=` — directory-scoped Grok probe

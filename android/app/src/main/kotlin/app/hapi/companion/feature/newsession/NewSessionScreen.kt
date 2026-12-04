@@ -631,7 +631,15 @@ private fun OptionDropdown(
                 expanded = expanded && enabled,
                 onDismissRequest = { expanded = false },
             ) {
-                options.forEach { option ->
+                options.forEachIndexed { index, option ->
+                    if (option.group != null && option.group != options.getOrNull(index - 1)?.group) {
+                        Text(
+                            text = option.group,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
                     DropdownMenuItem(
                         text = { Text(option.label) },
                         onClick = {
