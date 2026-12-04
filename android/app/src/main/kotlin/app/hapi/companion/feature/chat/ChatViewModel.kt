@@ -2094,7 +2094,7 @@ class ChatViewModel(
     private fun loadClaudeCatalog() {
         if (claudeCatalogRequested) return
         val machineId = currentDetail()?.metadata?.machineId
-            ?: sessionStore.sessions.value.firstOrNull { it.id == sessionId }?.machineId
+            ?: sessionStore.sessions.value.firstOrNull { it.id == sessionId }?.metadata?.machineId
             ?: return
         claudeCatalogRequested = true
         scope.launch {
