@@ -1,7 +1,7 @@
 import { createContext, useEffect, useState, useCallback, type ReactNode } from 'react'
-import { en, zhCN, ru, ja } from './locales'
+import { en, zhCN, ru, ja, de } from './locales'
 
-export type Locale = 'en' | 'zh-CN' | 'ru' | 'ja'
+export type Locale = 'en' | 'de' | 'zh-CN' | 'ru' | 'ja'
 
 export type Translations = Record<string, string>
 
@@ -13,16 +13,17 @@ export type I18nContextValue = {
 
 export const I18nContext = createContext<I18nContextValue | null>(null)
 
-const locales: Record<Locale, Translations> = { en, 'zh-CN': zhCN, ru, ja }
+const locales: Record<Locale, Translations> = { en, de, 'zh-CN': zhCN, ru, ja }
 
 /**
- * Map a BCP-47-ish language tag (`ru`, `ru-RU`, `zh-Hans`, `en-US`) onto a
+ * Map a BCP-47-ish language tag (`de`, `de-DE`, `ru`, `ru-RU`, `zh-Hans`, `en-US`) onto a
  * supported locale. Returns null for anything we do not ship.
  */
 export function normalizeLocaleTag(tag: string | null | undefined): Locale | null {
   if (!tag) return null
   const lower = tag.trim().toLowerCase().replace(/_/g, '-')
   if (!lower) return null
+  if (lower === 'de' || lower.startsWith('de-')) return 'de'
   if (lower === 'ru' || lower.startsWith('ru-')) return 'ru'
   if (lower === 'ja' || lower.startsWith('ja-')) return 'ja'
   if (lower === 'zh' || lower.startsWith('zh-')) return 'zh-CN'

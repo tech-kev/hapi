@@ -3,6 +3,7 @@ import { useTranslation, type Locale } from '@/lib/use-translation'
 
 const locales: { value: Locale; label: string }[] = [
   { value: 'en', label: 'English' },
+  { value: 'de', label: 'Deutsch' },
   { value: 'zh-CN', label: '简体中文' },
   { value: 'ru', label: 'Русский' },
   { value: 'ja', label: '日本語' },

@@ -45,7 +45,7 @@ export function formatMessageTimestamp(date: Date, now: Date = new Date()): stri
 
 export function formatOutlineTimestamp(
     date: Date,
-    locale: 'en' | 'zh-CN' | 'ru' | 'ja',
+    locale: 'en' | 'de' | 'zh-CN' | 'ru' | 'ja',
     now: Date = new Date()
 ): string {
     const sameDay = date.getFullYear() === now.getFullYear()
@@ -69,6 +69,11 @@ export function formatOutlineTimestamp(
 
     if (locale === 'ja') {
         const dateLabel = sameYear ? `${month}月${day}日` : `${year}年${month}月${day}日`
+        return `${dateLabel} ${time}`
+    }
+
+    if (locale === 'de') {
+        const dateLabel = sameYear ? `${day}.${month}.` : `${day}.${month}.${year}`
         return `${dateLabel} ${time}`
     }
 

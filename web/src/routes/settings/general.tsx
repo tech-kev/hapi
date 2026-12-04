@@ -19,6 +19,7 @@ import { queryKeys } from '@/lib/query-keys'
 
 const locales: ReadonlyArray<{ value: Locale; label: string }> = [
     { value: 'en', label: 'English' },
+    { value: 'de', label: 'Deutsch' },
     { value: 'zh-CN', label: '简体中文' },
     { value: 'ru', label: 'Русский' },
     { value: 'ja', label: '日本語' },

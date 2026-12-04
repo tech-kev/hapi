@@ -12,8 +12,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
 /**
- * App language choice. [ENGLISH]/[SIMPLIFIED_CHINESE]/[RUSSIAN]/[JAPANESE] mirror the
- * web's `Locale` (`'en' | 'zh-Hans'` plus the fork's `'ru'`); [SYSTEM] is the
+ * App language choice. [ENGLISH]/[GERMAN]/[SIMPLIFIED_CHINESE]/[RUSSIAN]/[JAPANESE] mirror the
+ * web's `Locale` (`'en' | 'de' | 'zh-Hans' | 'ru' | 'ja'`); [SYSTEM] is the
  * Android-only default — follow the device language (empty per-app locale
  * list).
  *
@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.map
 enum class AppLanguage(val storageKey: String, val localeTags: String) {
     SYSTEM("system", ""),
     ENGLISH("en", "en"),
+    GERMAN("de", "de"),
     SIMPLIFIED_CHINESE("zh-Hans", "zh-Hans"),
     RUSSIAN("ru", "ru"),
     JAPANESE("ja", "ja");

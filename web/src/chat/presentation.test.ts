@@ -45,6 +45,15 @@ describe('formatOutlineTimestamp', () => {
         )
     })
 
+    it('uses a dotted day-month date in German', () => {
+        const date = new Date(2026, 9, 1, 10, 31)
+        const now = new Date(2026, 6, 21, 12, 0)
+        const time = date.toLocaleTimeString('de', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+
+        expect(formatOutlineTimestamp(date, 'de', now)).toBe(`01.10. ${time}`)
+        expect(formatOutlineTimestamp(date, 'de', new Date(2027, 0, 5, 12, 0))).toBe(`01.10.2026 ${time}`)
+    })
+
     it('uses a zero-padded numeric date in English', () => {
         const date = new Date(2026, 9, 1, 10, 31)
         const now = new Date(2026, 6, 21, 12, 0)

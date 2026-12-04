@@ -28,13 +28,19 @@ describe('normalizeLocaleTag', () => {
         expect(normalizeLocaleTag('zh_CN')).toBe('zh-CN')
     })
 
+    it('maps German tags', () => {
+        expect(normalizeLocaleTag('de')).toBe('de')
+        expect(normalizeLocaleTag('de-DE')).toBe('de')
+        expect(normalizeLocaleTag('de_AT')).toBe('de')
+    })
+
     it('maps English tags', () => {
         expect(normalizeLocaleTag('en')).toBe('en')
         expect(normalizeLocaleTag('en-US')).toBe('en')
     })
 
     it('rejects unsupported or empty tags', () => {
-        expect(normalizeLocaleTag('de')).toBeNull()
+        expect(normalizeLocaleTag('fr')).toBeNull()
         expect(normalizeLocaleTag('')).toBeNull()
         expect(normalizeLocaleTag(null)).toBeNull()
         expect(normalizeLocaleTag(undefined)).toBeNull()
@@ -56,7 +62,7 @@ describe('detectInitialLocale', () => {
     })
 
     it('falls back to English for unsupported languages', () => {
-        vi.spyOn(navigator, 'language', 'get').mockReturnValue('de-DE')
+        vi.spyOn(navigator, 'language', 'get').mockReturnValue('fr-FR')
 
         expect(detectInitialLocale()).toBe('en')
     })

@@ -282,4 +282,23 @@ class ScheduleSendTest {
             ),
         )
     }
+
+    @Test
+    fun `formatScheduledTime uses the German day-month order`() {
+        val now = Instant.parse("2026-06-01T00:00:00Z").toEpochMilli()
+        assertEquals(
+            "25. Okt., 14:30",
+            ScheduleSend.formatScheduledTime(
+                Instant.parse("2026-10-25T14:30:00Z").toEpochMilli(),
+                ZoneOffset.UTC, Locale.GERMAN, now = { now },
+            ),
+        )
+        assertEquals(
+            "5. März 2027, 14:30",
+            ScheduleSend.formatScheduledTime(
+                Instant.parse("2027-03-05T14:30:00Z").toEpochMilli(),
+                ZoneOffset.UTC, Locale.GERMAN, now = { now },
+            ),
+        )
+    }
 }

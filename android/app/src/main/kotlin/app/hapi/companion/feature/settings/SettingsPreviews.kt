@@ -298,6 +298,7 @@ private fun LanguageChoiceDialogPreview() {
             options = listOf(
                 ChoiceOption(value = AppLanguage.SYSTEM, label = "Follow system"),
                 ChoiceOption(value = AppLanguage.ENGLISH, label = "English"),
+                ChoiceOption(value = AppLanguage.GERMAN, label = "Deutsch"),
                 ChoiceOption(value = AppLanguage.SIMPLIFIED_CHINESE, label = "简体中文"),
                 ChoiceOption(value = AppLanguage.RUSSIAN, label = "Русский"),
                 ChoiceOption(value = AppLanguage.JAPANESE, label = "日本語"),
