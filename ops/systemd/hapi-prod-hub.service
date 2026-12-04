@@ -1,0 +1,51 @@
+[Unit]
+Description=HAPI Prod Hub (fork, port 3006)
+Documentation=file:///opt/hapi/prod/current/build-info.json
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=hapi
+Group=hapi
+EnvironmentFile=/etc/hapi/prod.env
+ExecStart=/opt/hapi/prod/current/hapi hub --no-relay
+Restart=always
+RestartSec=5
+UMask=0077
+
+# --- Hardening (see docs/FORK.md, analysis 0.5) ---
+# The hub only needs HAPI_HOME (/var/lib/hapi/prod), read access to
+# /etc/hapi/prod.env + /etc/hapi/fcm-prod.json, and outbound HTTPS for
+# Web-Push and direct FCM. It spawns no processes.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/hapi/prod
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RemoveIPC=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources @mount @debug @cpu-emulation @obsolete @raw-io @reboot @swap
+SystemCallErrorNumber=EPERM
+# Bun/JavaScriptCore JIT needs writable+executable memory, so
+# MemoryDenyWriteExecute is intentionally NOT set.
+
+[Install]
+WantedBy=multi-user.target

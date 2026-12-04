@@ -1,0 +1,427 @@
+#!/usr/bin/env bash
+# hapi-promote — promote a verified DEV release of the HAPI fork to PROD.
+#
+# Installed as /usr/local/sbin/hapi-promote (root:root 755) by ops/install-prod.sh.
+# Runs as root (except --dry-run and --list).
+#
+# Usage:
+#   hapi-promote [--dry-run] <release>   promote a dev release (dir name or tag, e.g. v0.37.1-kev.1)
+#   hapi-promote [--dry-run] --rollback  switch back to the previous prod release + its data backup
+#   hapi-promote --list                  show prod releases, promotable dev releases, backups
+#
+# All paths can be overridden via environment (used for tests / dry runs):
+#   HAPI_PROMOTE_DEV_RELEASES  (/opt/hapi/dev/releases)
+#   HAPI_PROMOTE_PROD_ROOT     (/opt/hapi/prod)
+#   HAPI_PROMOTE_DATA_DIR      (/var/lib/hapi/prod)
+#   HAPI_PROMOTE_BACKUP_DIR    (/var/backups/hapi)
+#   HAPI_PROMOTE_HEALTH_URL    (http://127.0.0.1:3006/health)
+#   HAPI_PROMOTE_HUB_UNIT      (hapi-prod-hub.service)
+#   HAPI_PROMOTE_RUNNER_UNIT   (hapi-prod-runner.service)
+set -euo pipefail
+umask 022
+
+DEV_RELEASES="${HAPI_PROMOTE_DEV_RELEASES:-/opt/hapi/dev/releases}"
+PROD_ROOT="${HAPI_PROMOTE_PROD_ROOT:-/opt/hapi/prod}"
+DATA_DIR="${HAPI_PROMOTE_DATA_DIR:-/var/lib/hapi/prod}"
+BACKUP_DIR="${HAPI_PROMOTE_BACKUP_DIR:-/var/backups/hapi}"
+HEALTH_URL="${HAPI_PROMOTE_HEALTH_URL:-http://127.0.0.1:3006/health}"
+HUB_UNIT="${HAPI_PROMOTE_HUB_UNIT:-hapi-prod-hub.service}"
+RUNNER_UNIT="${HAPI_PROMOTE_RUNNER_UNIT:-hapi-prod-runner.service}"
+KEEP_RELEASES=3
+KEEP_BACKUPS=10
+HEALTH_TRIES=60
+TAG_PATTERN='^v[0-9]+\.[0-9]+\.[0-9]+-kev\.[0-9A-Za-z.-]+$'
+
+PROD_RELEASES="$PROD_ROOT/releases"
+CURRENT_LINK="$PROD_ROOT/current"
+PREVIOUS_LINK="$PROD_ROOT/previous"
+
+DRY_RUN=0
+MODE=""
+ARG=""
+
+say() { printf 'hapi-promote: %s\n' "$*"; }
+warn() { printf 'hapi-promote: WARNING: %s\n' "$*" >&2; }
+die() { printf 'hapi-promote: ERROR: %s\n' "$*" >&2; exit 1; }
+loud() {
+    printf '\n' >&2
+    printf '!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!\n' >&2
+    printf '!! hapi-promote: %s\n' "$*" >&2
+    printf '!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!\n\n' >&2
+}
+
+# Execute a mutating command, or print it in dry-run mode.
+run() {
+    if [[ $DRY_RUN -eq 1 ]]; then
+        printf '[dry-run] %s\n' "$*"
+        return 0
+    fi
+    "$@"
+}
+
+usage() {
+    sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'
+    exit "${1:-0}"
+}
+
+parse_args() {
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --dry-run) DRY_RUN=1 ;;
+            --list) MODE="list" ;;
+            --rollback) MODE="rollback" ;;
+            -h|--help) usage 0 ;;
+            -*) die "unknown option: $1" ;;
+            *)
+                [[ -z "$ARG" ]] || die "only one release argument allowed"
+                ARG="$1"
+                MODE="${MODE:-promote}"
+                ;;
+        esac
+        shift
+    done
+    [[ -n "$MODE" ]] || usage 1
+    if [[ "$MODE" == "promote" && -z "$ARG" ]]; then
+        usage 1
+    fi
+    if [[ "$MODE" != "promote" && -n "$ARG" ]]; then
+        die "--$MODE takes no release argument"
+    fi
+}
+
+# --- build-info.json helpers (no jq dependency) ---------------------------
+
+json_field() {
+    # json_field <file> <key>  → prints the value of a flat string/bool field ("" for null)
+    local file="$1" key="$2" line
+    line="$(tr -d '\n' <"$file" | grep -oE "\"$key\"[[:space:]]*:[[:space:]]*(\"[^\"]*\"|true|false|null)" | head -n1 || true)"
+    [[ -n "$line" ]] || { printf ''; return 0; }
+    line="${line#*:}"
+    line="${line#"${line%%[![:space:]]*}"}"
+    line="${line#\"}"
+    line="${line%\"}"
+    [[ "$line" == "null" ]] && line=""
+    printf '%s' "$line"
+}
+
+# Validate a release dir: build-info present, not dirty, tagged v*-kev.*, sha256 matches.
+# Prints the reason and returns 1 when invalid.
+validate_release() {
+    local dir="$1" info="$1/build-info.json" dirty tag sha actual
+    [[ -f "$info" ]] || { echo "build-info.json missing"; return 1; }
+    [[ -f "$dir/hapi" ]] || { echo "binary missing"; return 1; }
+    dirty="$(json_field "$info" dirty)"
+    tag="$(json_field "$info" tag)"
+    sha="$(json_field "$info" sha256)"
+    [[ "$dirty" == "false" ]] || { echo "build is dirty (dirty=$dirty)"; return 1; }
+    [[ "$tag" =~ $TAG_PATTERN ]] || { echo "no v*-kev.* tag (tag='$tag')"; return 1; }
+    [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || { echo "sha256 missing in build-info.json"; return 1; }
+    actual="$(sha256sum "$dir/hapi" | cut -d' ' -f1)"
+    [[ "$actual" == "$sha" ]] || { echo "sha256 mismatch (expected $sha, got $actual)"; return 1; }
+    return 0
+}
+
+# Resolve a release argument (dir name or tag) to a dev release directory.
+resolve_dev_release() {
+    local arg="$1" dir candidate tag best="" best_mtime=0 mtime
+    arg="${arg%/}"
+    [[ "$arg" != */* && "$arg" != "." && "$arg" != ".." ]] || die "invalid release name: $arg"
+    if [[ -d "$DEV_RELEASES/$arg" ]]; then
+        printf '%s' "$DEV_RELEASES/$arg"
+        return 0
+    fi
+    # Accept a tag (with or without leading v): pick the newest clean build carrying it.
+    for dir in "$DEV_RELEASES"/*/; do
+        candidate="${dir%/}"
+        [[ -f "$candidate/build-info.json" ]] || continue
+        tag="$(json_field "$candidate/build-info.json" tag)"
+        if [[ "$tag" == "$arg" || "$tag" == "v$arg" ]] && [[ "$(json_field "$candidate/build-info.json" dirty)" == "false" ]]; then
+            mtime="$(stat -c %Y "$candidate")"
+            if [[ $mtime -gt $best_mtime ]]; then
+                best="$candidate"
+                best_mtime=$mtime
+            fi
+        fi
+    done
+    [[ -n "$best" ]] || die "no dev release '$arg' in $DEV_RELEASES (neither dir name nor clean build with that tag)"
+    printf '%s' "$best"
+}
+
+current_release_name() {
+    if [[ -L "$CURRENT_LINK" ]]; then
+        basename "$(readlink "$CURRENT_LINK")"
+    else
+        printf 'none'
+    fi
+}
+
+# --- service handling ------------------------------------------------------
+
+stop_services() {
+    run systemctl stop "$RUNNER_UNIT" || true
+    run systemctl stop "$HUB_UNIT" || true
+}
+
+health_check() {
+    if [[ $DRY_RUN -eq 1 ]]; then
+        printf '[dry-run] health check %s (up to %ss)\n' "$HEALTH_URL" "$HEALTH_TRIES"
+        return 0
+    fi
+    local i
+    for ((i = 1; i <= HEALTH_TRIES; i++)); do
+        if curl -fsS --max-time 3 "$HEALTH_URL" >/dev/null 2>&1; then
+            say "health OK after ${i}s ($HEALTH_URL)"
+            return 0
+        fi
+        sleep 1
+    done
+    return 1
+}
+
+start_services() {
+    run systemctl start "$HUB_UNIT" || return 1
+    health_check || return 1
+    run systemctl start "$RUNNER_UNIT" || return 1
+    if [[ $DRY_RUN -eq 0 ]]; then
+        sleep 3
+        systemctl is-active --quiet "$RUNNER_UNIT" || { warn "$RUNNER_UNIT is not active"; return 1; }
+    fi
+    return 0
+}
+
+# --- data backup / restore -------------------------------------------------
+
+backup_data() {
+    # backup_data <label>  → prints the archive path
+    local label="$1" ts archive
+    ts="$(date +%Y%m%d-%H%M%S)"
+    archive="$BACKUP_DIR/${ts}-${label}.tar.gz"
+    run install -d -m 700 "$BACKUP_DIR" >&2
+    run tar -C "$(dirname "$DATA_DIR")" -czf "$archive" "$(basename "$DATA_DIR")" >&2
+    if [[ $DRY_RUN -eq 0 ]]; then
+        chmod 600 "$archive"
+        tar -tzf "$archive" >/dev/null || die "backup archive $archive is unreadable"
+    fi
+    printf '%s' "$archive"
+}
+
+restore_data() {
+    local archive="$1"
+    [[ -n "$archive" ]] || die "restore_data: no archive"
+    if [[ $DRY_RUN -eq 1 ]]; then
+        printf '[dry-run] restore %s into %s\n' "$archive" "$DATA_DIR"
+        return 0
+    fi
+    [[ -f "$archive" ]] || die "backup $archive not found"
+    find "$DATA_DIR" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
+    tar -C "$(dirname "$DATA_DIR")" -xzpf "$archive"
+}
+
+set_link() {
+    # set_link <link> <target|none>  atomically (rename over the old link)
+    local link="$1" target="$2"
+    if [[ "$target" == "none" ]]; then
+        run rm -f "$link"
+        return 0
+    fi
+    run ln -sfn "$target" "$link.new"
+    run mv -T "$link.new" "$link"
+}
+
+# --- retention ---------------------------------------------------------------
+
+# newest_first <dir> <find-args...>  → entries sorted by mtime, newest first
+newest_first() {
+    local dir="$1"
+    shift
+    [[ -d "$dir" ]] || return 0
+    find "$dir" -mindepth 1 -maxdepth 1 "$@" -printf '%T@ %p\n' | sort -rn | cut -d' ' -f2-
+}
+
+prune() {
+    local current previous rel kept=0
+    current="$(readlink -f "$CURRENT_LINK" 2>/dev/null || true)"
+    previous="$(readlink -f "$PREVIOUS_LINK" 2>/dev/null || true)"
+    while IFS= read -r rel; do
+        [[ -n "$rel" ]] || continue
+        if [[ "$rel" == "$current" || "$rel" == "$previous" ]]; then
+            kept=$((kept + 1))
+            continue
+        fi
+        if [[ $kept -lt $KEEP_RELEASES ]]; then
+            kept=$((kept + 1))
+            continue
+        fi
+        say "pruning prod release $(basename "$rel")"
+        run rm -rf -- "$rel"
+    done < <(newest_first "$PROD_RELEASES" -type d ! -name '*.tmp')
+
+    local n=0 b
+    while IFS= read -r b; do
+        [[ -n "$b" ]] || continue
+        n=$((n + 1))
+        if [[ $n -gt $KEEP_BACKUPS ]]; then
+            say "pruning backup $(basename "$b")"
+            run rm -f -- "$b"
+        fi
+    done < <(newest_first "$BACKUP_DIR" -type f -name '*.tar.gz')
+}
+
+# --- confirmation ------------------------------------------------------------
+
+confirm() {
+    local expected="$1" answer
+    if [[ $DRY_RUN -eq 1 ]]; then
+        printf '[dry-run] would ask to type "%s" to confirm\n' "$expected"
+        return 0
+    fi
+    [[ -t 0 ]] || die "confirmation requires an interactive terminal"
+    printf 'Type "%s" to confirm: ' "$expected"
+    IFS= read -r answer
+    [[ "$answer" == "$expected" ]] || die "confirmation did not match, aborting"
+}
+
+# --- modes -------------------------------------------------------------------
+
+list() {
+    echo "PROD ($PROD_ROOT)"
+    echo "  current:  $(current_release_name)"
+    if [[ -L "$PREVIOUS_LINK" ]]; then
+        echo "  previous: $(basename "$(readlink "$PREVIOUS_LINK")")"
+    fi
+    local dir reason
+    for dir in "$PROD_RELEASES"/*/; do
+        [[ -d "$dir" ]] && echo "  release:  $(basename "$dir")"
+    done
+    echo
+    echo "DEV releases ($DEV_RELEASES)"
+    for dir in "$DEV_RELEASES"/*/; do
+        [[ -d "$dir" ]] || continue
+        dir="${dir%/}"
+        if reason="$(validate_release "$dir")"; then
+            echo "  promotable  $(basename "$dir")  tag=$(json_field "$dir/build-info.json" tag)"
+        else
+            echo "  rejected    $(basename "$dir")  ($reason)"
+        fi
+    done
+    echo
+    echo "Backups ($BACKUP_DIR)"
+    newest_first "$BACKUP_DIR" -type f -name '*.tar.gz' | sed 's/^/  /'
+}
+
+rollback_failed_promote() {
+    local archive="$1" old_target="$2"
+    loud "promote FAILED — rolling back to $(basename "${old_target:-none}") and restoring $archive"
+    stop_services
+    restore_data "$archive"
+    if [[ -n "$old_target" ]]; then
+        set_link "$CURRENT_LINK" "$old_target"
+        if start_services; then
+            loud "ROLLBACK DONE — prod runs the previous release again. The failed release stays in $PROD_RELEASES for inspection."
+        else
+            loud "ROLLBACK FAILED — prod hub is NOT healthy. Check: journalctl -u $HUB_UNIT -u $RUNNER_UNIT"
+        fi
+    else
+        set_link "$CURRENT_LINK" none
+        loud "FIRST promote failed — prod services stay stopped, no previous release exists. Check: journalctl -u $HUB_UNIT"
+    fi
+    exit 1
+}
+
+promote() {
+    local src name dest reason old_target="" old_name archive sha
+    src="$(resolve_dev_release "$ARG")"
+    name="$(basename "$src")"
+    reason="$(validate_release "$src")" || die "refusing $name: $reason"
+    sha="$(json_field "$src/build-info.json" sha256)"
+    say "source:  $src"
+    say "version: $(json_field "$src/build-info.json" version)  tag: $(json_field "$src/build-info.json" tag)  git: $(json_field "$src/build-info.json" gitHash)"
+    old_name="$(current_release_name)"
+    say "current: $old_name"
+    if [[ "$old_name" == "$name" ]]; then
+        die "$name is already the current prod release"
+    fi
+    if [[ -L "$CURRENT_LINK" ]]; then
+        old_target="$(readlink "$CURRENT_LINK")"
+    fi
+    confirm "$name"
+
+    dest="$PROD_RELEASES/$name"
+    say "installing $dest"
+    run install -d -o root -g root -m 755 "$PROD_RELEASES"
+    run rm -rf -- "$dest.tmp"
+    run install -d -o root -g root -m 755 "$dest.tmp"
+    run install -o root -g root -m 755 "$src/hapi" "$dest.tmp/hapi"
+    run install -o root -g root -m 644 "$src/build-info.json" "$dest.tmp/build-info.json"
+    if [[ $DRY_RUN -eq 0 ]]; then
+        [[ "$(sha256sum "$dest.tmp/hapi" | cut -d' ' -f1)" == "$sha" ]] || { rm -rf -- "$dest.tmp"; die "sha256 mismatch after copy"; }
+    else
+        printf '[dry-run] verify sha256 %s of %s\n' "$sha" "$dest/hapi"
+    fi
+    run rm -rf -- "$dest"
+    run mv -T "$dest.tmp" "$dest"
+
+    say "stopping prod services"
+    stop_services
+    say "backing up $DATA_DIR"
+    archive="$(backup_data "$old_name")"
+    say "backup:  $archive"
+
+    [[ -n "$old_target" ]] && set_link "$PREVIOUS_LINK" "$old_target"
+    set_link "$CURRENT_LINK" "releases/$name"
+    say "current -> releases/$name; starting services"
+    if ! start_services; then
+        [[ $DRY_RUN -eq 1 ]] && die "dry-run start failed"
+        rollback_failed_promote "$archive" "$old_target"
+    fi
+    prune
+    say "promoted $name successfully"
+}
+
+rollback() {
+    local cur_target prev_target prev_name cur_name archive safety
+    [[ -L "$PREVIOUS_LINK" ]] || die "no previous release recorded ($PREVIOUS_LINK missing)"
+    cur_target="$(readlink "$CURRENT_LINK" 2>/dev/null || true)"
+    prev_target="$(readlink "$PREVIOUS_LINK")"
+    prev_name="$(basename "$prev_target")"
+    cur_name="$(current_release_name)"
+    [[ -d "$PROD_ROOT/$prev_target" || -d "$prev_target" ]] || die "previous release $prev_name no longer exists"
+    # The backup taken when we left prev_name holds the data schema that release understands.
+    archive="$(newest_first "$BACKUP_DIR" -type f -name "*-${prev_name}.tar.gz" | head -n1)"
+    [[ -n "$archive" ]] || die "no backup for $prev_name found in $BACKUP_DIR"
+    say "rollback: $cur_name -> $prev_name, restoring data from $(basename "$archive")"
+    say "data written since that backup is saved to a separate pre-rollback backup first"
+    confirm "$prev_name"
+    stop_services
+    safety="$(backup_data "${cur_name}-pre-rollback")"
+    say "safety backup: $safety"
+    restore_data "$archive"
+    set_link "$CURRENT_LINK" "$prev_target"
+    [[ -n "$cur_target" ]] && set_link "$PREVIOUS_LINK" "$cur_target"
+    if ! start_services; then
+        loud "ROLLBACK to $prev_name FAILED — services unhealthy. Safety backup: $safety"
+        exit 1
+    fi
+    say "rolled back to $prev_name"
+}
+
+main() {
+    parse_args "$@"
+    if [[ "$MODE" == "list" ]]; then
+        list
+        return 0
+    fi
+    if [[ $DRY_RUN -eq 0 && $EUID -ne 0 ]]; then
+        die "must run as root (use: sudo hapi-promote ...), or pass --dry-run"
+    fi
+    if [[ $DRY_RUN -eq 0 ]]; then
+        exec 9>/run/lock/hapi-promote.lock
+        flock -n 9 || die "another hapi-promote is running"
+    fi
+    case "$MODE" in
+        promote) promote ;;
+        rollback) rollback ;;
+    esac
+}
+
+main "$@"

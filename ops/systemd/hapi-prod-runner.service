@@ -1,0 +1,25 @@
+[Unit]
+Description=HAPI Prod Runner (fork, workspace ~/projekte, runs as kevin)
+After=hapi-prod-hub.service
+Requires=hapi-prod-hub.service
+
+[Service]
+Type=simple
+User=kevin
+Group=kevin
+EnvironmentFile=/etc/hapi/prod-runner.env
+Environment=HOME=/home/kevin
+Environment=PATH=/home/kevin/.npm-global/bin:/home/kevin/.bun/bin:/home/kevin/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=HAPI_RUNNER_SUPERVISED=1
+# Updates arrive via hapi-promote, which restarts this unit explicitly.
+Environment=HAPI_DISABLE_VERSION_HANDOFF=1
+ExecStart=/opt/hapi/prod/current/hapi runner start-sync --workspace-root /home/kevin/projekte
+# Agent sessions spawned by the runner must survive runner restarts.
+KillMode=process
+Restart=always
+RestartSec=5
+# Claude Code sessions need the full user environment (home, git, build tools),
+# so this unit is deliberately NOT sandboxed. See ops/README.md (residual risk).
+
+[Install]
+WantedBy=multi-user.target
