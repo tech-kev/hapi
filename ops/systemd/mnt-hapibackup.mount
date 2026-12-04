@@ -1,0 +1,16 @@
+# SMB-Freigabe für hapi-backup. ops/install-backup.sh ersetzt __SHARE__ durch
+# die Freigabe (z. B. //192.168.0.204/backup/hapi).
+[Unit]
+Description=NAS-Freigabe für HAPI-Backups
+After=network-online.target
+Wants=network-online.target
+
+[Mount]
+What=__SHARE__
+Where=/mnt/hapibackup
+Type=cifs
+Options=credentials=/etc/hapi/backup-smb.cred,uid=0,gid=0,file_mode=0600,dir_mode=0700,vers=3.0,_netdev,nofail
+TimeoutSec=30
+
+[Install]
+WantedBy=multi-user.target

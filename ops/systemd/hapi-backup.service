@@ -1,0 +1,12 @@
+[Unit]
+Description=HAPI Backup auf die NAS-Freigabe (SOF-23)
+Documentation=file:///usr/local/sbin/hapi-backup
+RequiresMountsFor=/mnt/hapibackup
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/hapi-backup
+Nice=10
+IOSchedulingClass=idle

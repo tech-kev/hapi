@@ -87,6 +87,8 @@ The global guard hook (`~/.claude/hooks/guard-bash.sh`) blocks `npm -g` installs
 - `hapi-promote`: the promote, rollback and list tool. It runs as root from `/usr/local/sbin`.
 - `install-prod.sh`: one-time, idempotent root setup. Supports `--check` and `--dry-run`.
 - `tests/hapi-promote-dryrun.sh`: a no-root test of `hapi-promote` against a throwaway tree.
+- `hapi-backup`, `install-backup.sh`, `systemd/hapi-backup.{service,timer}`, `systemd/mnt-hapibackup.mount`: daily off-VM backup to an SMB share (see "Backup to the NAS").
+- `tests/hapi-backup.sh`: a no-root test of `hapi-backup` against a throwaway tree.
 
 ## Dev workflow (no sudo)
 
@@ -142,6 +144,16 @@ scripts/deploy-dev.sh build      # build only (cli/dist-exe/<target>/{hapi,build
 `hapi-promote --rollback` switches back to `previous` and restores the newest backup that was taken when leaving that release, because that release understands that data schema. Data written since then is lost from the live DB but saved first as `<timestamp>-<current>-pre-rollback.tar.gz`.
 
 `hapi-promote --list` shows the prod releases, all dev releases with a promotable or rejected verdict and the reason, and the backups. `--dry-run` works for promote and rollback without root. It prints every action and does not touch services, files or port 3006. All paths can be overridden through `HAPI_PROMOTE_*` variables; see the script header.
+
+## Backup to the NAS (`hapi-backup`)
+
+The promote backups above stay on this VM. `hapi-backup` additionally writes a daily archive to an SMB share on the NAS (SOF-23):
+
+- **Contents:** the prod and dev data dirs (SQLite copied consistently with `.backup` while the hub runs; `tmp`, `logs`, `runtime`, `locks` skipped), `/etc/hapi` (env files, FCM service account), kevin's `~/hapi-secrets`, `~/.key`, `~/.claude` (settings, hooks, CLAUDE.md, memories; no transcripts or caches), `~/.claude.json`, `~/scripts`, `~/.local/share/TOOLS.md`.
+- **Format:** `hapi-backup-<host>-<YYYYmmdd-HHMMSS>.tar.gz`, mode 600, written under a temporary name and renamed when complete. With `HAPI_BACKUP_AGE_RECIPIENT` in `/etc/hapi/backup.env` and `age` installed it is encrypted (`.tar.gz.age`). Without it the archive holds secrets in plain form, so the share must be private.
+- **Schedule and retention:** `hapi-backup.timer` runs daily at 03:30 (catches up after downtime). The newest 14 archives are kept, plus the first archive of each of the last 12 months.
+- **Setup (Kevin, as root, once):** `apt install cifs-utils`, then `bash ops/install-backup.sh //<nas>/<share>[/<dir>]`, enter `username=`/`password=` in `/etc/hapi/backup-smb.cred` (600), then `systemctl restart mnt-hapibackup.mount; systemctl start hapi-backup.timer`. A test run: `systemctl start hapi-backup.service; journalctl -u hapi-backup -n 20`. `hapi-backup --dry-run` shows what would be saved, `hapi-backup --list` the archives on the share.
+- **Restore:** stop the services, extract the archive (`tar -xzf`), copy `data/prod` back to the prod data dir (owner `hapi`, mode 700) and `files/etc/hapi` to `/etc/hapi`; kevin's files are under `files/home/kevin/`.
 
 ## Permissions
 

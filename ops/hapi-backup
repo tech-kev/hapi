@@ -1,0 +1,174 @@
+#!/usr/bin/env bash
+# hapi-backup — tägliches Backup von HAPI-Daten, Einstellungen und Schlüsseln auf
+# eine eingebundene NAS-Freigabe (SOF-23).
+#
+# Installiert als /usr/local/sbin/hapi-backup (root:root 755) durch
+# ops/install-backup.sh, gestartet von hapi-backup.timer. Läuft als root, weil
+# die Prod-Daten dem User hapi gehören.
+#
+# Usage:
+#   hapi-backup            Backup schreiben und alte Stände aufräumen
+#   hapi-backup --dry-run  nur anzeigen, was gesichert würde
+#   hapi-backup --list     vorhandene Backups am Ziel auflisten
+#
+# Gesichert werden (fehlende Pfade werden übersprungen):
+#   - die Hub-Datenverzeichnisse (SQLite per .backup im laufenden Betrieb konsistent)
+#   - /etc/hapi (Env-Dateien, FCM-Service-Account)
+#   - kevins Schlüssel und Einstellungen: ~/hapi-secrets, ~/.key, ~/.claude
+#     (ohne Sitzungsverläufe und Caches), ~/.claude.json, ~/scripts,
+#     ~/.local/share/TOOLS.md
+#
+# Alle Pfade lassen sich für Tests per Umgebung überschreiben:
+#   HAPI_BACKUP_TARGET        (/mnt/hapibackup)   Zielverzeichnis (die SMB-Freigabe)
+#   HAPI_BACKUP_REQUIRE_MOUNT (1)                 Ziel muss ein Mountpoint sein
+#   HAPI_BACKUP_DATA_DIRS     (Prod- und Dev-Datenverzeichnis, durch ':' getrennt)
+#   HAPI_BACKUP_PATHS         (s. o., durch ':' getrennt)
+#   HAPI_BACKUP_KEEP_DAILY    (14)  letzte N Backups bleiben immer
+#   HAPI_BACKUP_KEEP_MONTHLY  (12)  zusätzlich das erste Backup jedes Monats
+#   HAPI_BACKUP_AGE_RECIPIENT (leer) gesetzt + `age` installiert: Archiv wird verschlüsselt
+# Ein optionales /etc/hapi/backup.env wird vorher geladen.
+set -euo pipefail
+umask 077
+
+[[ -r /etc/hapi/backup.env && -z "${HAPI_BACKUP_SKIP_ENV:-}" ]] && { set -a; . /etc/hapi/backup.env; set +a; }
+
+KEVIN_HOME="${HAPI_BACKUP_HOME:-/home/kevin}"
+TARGET="${HAPI_BACKUP_TARGET:-/mnt/hapibackup}"
+REQUIRE_MOUNT="${HAPI_BACKUP_REQUIRE_MOUNT:-1}"
+DATA_DIRS="${HAPI_BACKUP_DATA_DIRS:-/var/lib/hapi/prod:/var/lib/hapi/dev}"
+PATHS="${HAPI_BACKUP_PATHS:-/etc/hapi:$KEVIN_HOME/hapi-secrets:$KEVIN_HOME/.key:$KEVIN_HOME/.claude:$KEVIN_HOME/.claude.json:$KEVIN_HOME/scripts:$KEVIN_HOME/.local/share/TOOLS.md}"
+KEEP_DAILY="${HAPI_BACKUP_KEEP_DAILY:-14}"
+KEEP_MONTHLY="${HAPI_BACKUP_KEEP_MONTHLY:-12}"
+AGE_RECIPIENT="${HAPI_BACKUP_AGE_RECIPIENT:-}"
+HOST="$(hostname -s)"
+PREFIX="hapi-backup-$HOST-"
+
+# Unter ~/.claude nur Konfiguration und Memories, keine Verläufe/Caches.
+CLAUDE_EXCLUDES=(
+    --exclude='.claude/projects/*/*.jsonl'
+    --exclude='.claude/projects/*/*/*.jsonl'
+    --exclude='.claude/shell-snapshots' --exclude='.claude/todos' --exclude='.claude/statsig'
+    --exclude='.claude/logs' --exclude='.claude/cache' --exclude='.claude/file-history'
+    --exclude='.claude/debug' --exclude='.claude/ide' --exclude='.claude/session-env'
+    --exclude='.claude/plugins/cache' --exclude='.claude/downloads'
+)
+
+log() { printf 'hapi-backup: %s\n' "$*"; }
+die() { printf 'hapi-backup: ERROR: %s\n' "$*" >&2; exit 1; }
+
+MODE=run
+case "${1:-}" in
+    "") ;;
+    --dry-run) MODE=dry ;;
+    --list) MODE=list ;;
+    -h|--help) sed -n '2,30p' "$0"; exit 0 ;;
+    *) die "unknown option '$1'" ;;
+esac
+
+check_target() {
+    [[ -d "$TARGET" ]] || die "target $TARGET does not exist (SMB share not mounted?)"
+    if [[ "$REQUIRE_MOUNT" == 1 ]] && ! mountpoint -q "$TARGET"; then
+        # Automount: erster Zugriff hängt die Freigabe ein.
+        ls "$TARGET" >/dev/null 2>&1 || true
+        mountpoint -q "$TARGET" || die "$TARGET is not a mountpoint (SMB share not mounted?)"
+    fi
+}
+
+list_backups() {
+    find "$TARGET" -maxdepth 1 -type f -name "${PREFIX}*" -printf '%f\n' 2>/dev/null | sort
+}
+
+if [[ "$MODE" == list ]]; then
+    check_target
+    list_backups
+    exit 0
+fi
+
+IFS=':' read -r -a data_dirs <<<"$DATA_DIRS"
+IFS=':' read -r -a paths <<<"$PATHS"
+
+if [[ "$MODE" == dry ]]; then
+    log "target: $TARGET"
+    for d in "${data_dirs[@]}"; do [[ -d "$d" ]] && log "data dir: $d (SQLite via .backup)" || log "skip missing data dir: $d"; done
+    for p in "${paths[@]}"; do [[ -e "$p" ]] && log "path: $p" || log "skip missing: $p"; done
+    log "keep: newest $KEEP_DAILY + first of each month for $KEEP_MONTHLY months"
+    [[ -n "$AGE_RECIPIENT" ]] && log "encrypt with age for $AGE_RECIPIENT"
+    exit 0
+fi
+
+check_target
+command -v sqlite3 >/dev/null || die "sqlite3 is required"
+
+STAMP="$(date +%Y%m%d-%H%M%S)"
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+STAGE="$WORK/stage"
+mkdir -p "$STAGE"
+
+# 1) Datenverzeichnisse: Datenbanken konsistent kopieren, Rest per tar.
+for d in "${data_dirs[@]}"; do
+    [[ -d "$d" ]] || { log "skip missing data dir: $d"; continue; }
+    dest="$STAGE/data/$(basename "$d")"
+    mkdir -p "$dest"
+    tar -C "$d" --exclude='*.db' --exclude='*.db-wal' --exclude='*.db-shm' \
+        --exclude='./tmp' --exclude='./logs' --exclude='./runtime' --exclude='./locks' \
+        -cf - . | tar -C "$dest" -xf -
+    while IFS= read -r -d '' db; do
+        rel="${db#"$d"/}"
+        mkdir -p "$dest/$(dirname "$rel")"
+        sqlite3 "$db" ".backup '$dest/$rel'" || die "sqlite backup failed for $db"
+    done < <(find "$d" -maxdepth 2 -type f -name '*.db' -print0)
+done
+
+# 2) Konfiguration und Schlüssel.
+for p in "${paths[@]}"; do
+    [[ -e "$p" ]] || { log "skip missing: $p"; continue; }
+    parent="$(dirname "$p")"
+    mkdir -p "$STAGE/files$parent"
+    tar -C "$parent" "${CLAUDE_EXCLUDES[@]}" -cf - "$(basename "$p")" | tar -C "$STAGE/files$parent" -xf -
+done
+
+printf '{"host":"%s","createdAt":"%s","dataDirs":"%s"}\n' "$HOST" "$STAMP" "$DATA_DIRS" >"$STAGE/backup-info.json"
+
+ARCHIVE="$WORK/${PREFIX}${STAMP}.tar.gz"
+tar -C "$STAGE" -czf "$ARCHIVE" .
+FINAL="$ARCHIVE"
+if [[ -n "$AGE_RECIPIENT" ]]; then
+    command -v age >/dev/null || die "HAPI_BACKUP_AGE_RECIPIENT is set but age is not installed"
+    age -r "$AGE_RECIPIENT" -o "$ARCHIVE.age" "$ARCHIVE"
+    FINAL="$ARCHIVE.age"
+fi
+
+# Erst unter temporärem Namen schreiben, dann umbenennen: ein abgebrochener
+# Lauf hinterlässt nie ein halbes Backup mit gültigem Namen.
+name="$(basename "$FINAL")"
+cp "$FINAL" "$TARGET/.$name.partial"
+mv "$TARGET/.$name.partial" "$TARGET/$name"
+log "wrote $TARGET/$name ($(du -h "$TARGET/$name" | cut -f1))"
+
+# 3) Aufräumen: die neuesten KEEP_DAILY plus das erste Backup jedes Monats
+#    der letzten KEEP_MONTHLY Monate.
+mapfile -t all < <(list_backups)
+declare -A keep=()
+count=${#all[@]}
+for ((i = count - 1, n = 0; i >= 0 && n < KEEP_DAILY; i--, n++)); do keep["${all[$i]}"]=1; done
+declare -A month_seen=()
+pruned=0
+for f in "${all[@]}"; do
+    month="${f#"$PREFIX"}"; month="${month:0:6}"
+    [[ -n "${month_seen[$month]:-}" ]] && continue
+    month_seen[$month]=1
+done
+mapfile -t recent_months < <(printf '%s\n' "${!month_seen[@]}" | sort -r | head -n "$KEEP_MONTHLY")
+for m in "${recent_months[@]}"; do
+    for f in "${all[@]}"; do
+        if [[ "${f#"$PREFIX"}" == "$m"* ]]; then keep["$f"]=1; break; fi
+    done
+done
+for f in "${all[@]}"; do
+    [[ -n "${keep[$f]:-}" ]] && continue
+    rm -f -- "$TARGET/$f"
+    log "pruned $f"
+    pruned=$((pruned + 1))
+done
+log "done ($((count - pruned)) backups kept)"
