@@ -5,11 +5,8 @@ import { followSessionTail, getSessionLastSeenAt, observeSessionReadStates } fro
 import { SessionActionMenu } from '@/components/SessionActionMenu'
 import { SESSION_REFERENCE_STEER_SUFFIX } from '@hapi/protocol/sessionCitation'
 
-const platformState = vi.hoisted(() => ({ isTelegram: false }))
-
 vi.mock('@/hooks/usePlatform', () => ({
     usePlatform: () => ({
-        isTelegram: platformState.isTelegram,
         haptic: { notification: vi.fn(), impact: vi.fn() },
     }),
 }))
@@ -42,7 +39,6 @@ function renderMenu(overrides: Partial<React.ComponentProps<typeof SessionAction
 
 beforeEach(() => {
     vi.clearAllMocks()
-    platformState.isTelegram = false
 })
 
 it('offers archive on a disconnected live lifecycle without hiding inactive-row actions', () => {
@@ -428,13 +424,5 @@ describe('SessionActionMenu - separate window action', () => {
         const icon = link.querySelector('svg')
         expect(icon?.querySelectorAll('rect')).toHaveLength(2)
         expect(icon?.querySelectorAll('path')).toHaveLength(0)
-    })
-
-    it('does not render the action inside Telegram', () => {
-        platformState.isTelegram = true
-
-        renderMenu()
-
-        expect(screen.queryByRole('menuitem', { name: 'Open in separate window' })).toBeNull()
     })
 })

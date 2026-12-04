@@ -307,13 +307,8 @@ body {
     -webkit-text-size-adjust: 100%;
 }
 
-html[data-telegram-app="true"],
-html[data-telegram-app="true"] body {
-    overflow: hidden;
-}
-
-html:not([data-telegram-app="true"]),
-html:not([data-telegram-app="true"]) body {
+html,
+html body {
     overflow-x: hidden;
     overflow-y: auto;
 }

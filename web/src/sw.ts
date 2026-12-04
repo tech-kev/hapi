@@ -102,19 +102,6 @@ registerRoute(
     })
 )
 
-registerRoute(
-    /^https:\/\/telegram\.org\/.*/,
-    new CacheFirst({
-        cacheName: 'cdn-telegram',
-        plugins: [
-            new ExpirationPlugin({
-                maxEntries: 5,
-                maxAgeSeconds: 60 * 60 * 24 * 7
-            })
-        ]
-    })
-)
-
 self.addEventListener('message', (event) => {
     if (event.data?.type === 'SKIP_WAITING') {
         self.skipWaiting()

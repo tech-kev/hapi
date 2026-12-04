@@ -1,29 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-    applyLateTelegramLocale,
     detectInitialLocale,
-    normalizeLocaleTag,
-    resolveLateTelegramLocale
+    normalizeLocaleTag
 } from './i18n-context'
-
-function setTelegramLanguage(code: string | undefined) {
-    if (code === undefined) {
-        delete (window as unknown as { Telegram?: unknown }).Telegram
-        return
-    }
-    ;(window as unknown as { Telegram?: unknown }).Telegram = {
-        WebApp: { initDataUnsafe: { user: { language_code: code } } }
-    }
-}
 
 beforeEach(() => {
     localStorage.clear()
-    setTelegramLanguage(undefined)
 })
 
 afterEach(() => {
     localStorage.clear()
-    setTelegramLanguage(undefined)
     vi.restoreAllMocks()
 })
 
@@ -56,23 +42,11 @@ describe('normalizeLocaleTag', () => {
 })
 
 describe('detectInitialLocale', () => {
-    it('prefers an explicit stored choice over Telegram', () => {
+    it('prefers an explicit stored choice over the browser language', () => {
         localStorage.setItem('hapi-lang', 'en')
-        setTelegramLanguage('ru')
+        vi.spyOn(navigator, 'language', 'get').mockReturnValue('ru-RU')
 
         expect(detectInitialLocale()).toBe('en')
-    })
-
-    it('uses the Telegram Mini App language when nothing is stored', () => {
-        setTelegramLanguage('ru')
-
-        expect(detectInitialLocale()).toBe('ru')
-    })
-
-    it('normalizes the Telegram language tag', () => {
-        setTelegramLanguage('zh-hans')
-
-        expect(detectInitialLocale()).toBe('zh-CN')
     })
 
     it('falls back to the browser language', () => {
@@ -82,59 +56,8 @@ describe('detectInitialLocale', () => {
     })
 
     it('falls back to English for unsupported languages', () => {
-        setTelegramLanguage('de')
         vi.spyOn(navigator, 'language', 'get').mockReturnValue('de-DE')
 
         expect(detectInitialLocale()).toBe('en')
-    })
-})
-
-describe('resolveLateTelegramLocale', () => {
-    it('picks up the language when the SDK appears after the timeout', async () => {
-        vi.useFakeTimers()
-        setTelegramLanguage(undefined)
-
-        const pending = resolveLateTelegramLocale(500, 5)
-        await vi.advanceTimersByTimeAsync(1500)
-        setTelegramLanguage('ru')
-        await vi.advanceTimersByTimeAsync(500)
-
-        await expect(pending).resolves.toBe('ru')
-        vi.useRealTimers()
-    })
-
-    it('resolves null when the SDK never loads', async () => {
-        vi.useFakeTimers()
-        setTelegramLanguage(undefined)
-
-        const pending = resolveLateTelegramLocale(500, 2)
-        await vi.advanceTimersByTimeAsync(1500)
-
-        await expect(pending).resolves.toBeNull()
-        vi.useRealTimers()
-    })
-})
-
-describe('applyLateTelegramLocale', () => {
-    it('applies the detected locale when nothing is stored', () => {
-        const apply = vi.fn()
-
-        expect(applyLateTelegramLocale('ru', apply)).toBe(true)
-        expect(apply).toHaveBeenCalledWith('ru')
-    })
-
-    it('does not override a manual choice made while the SDK loaded', () => {
-        localStorage.setItem('hapi-lang', 'en')
-        const apply = vi.fn()
-
-        expect(applyLateTelegramLocale('ru', apply)).toBe(false)
-        expect(apply).not.toHaveBeenCalled()
-    })
-
-    it('ignores a null detection', () => {
-        const apply = vi.fn()
-
-        expect(applyLateTelegramLocale(null, apply)).toBe(false)
-        expect(apply).not.toHaveBeenCalled()
     })
 })

@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { NativeAppPromoButton, NativeAppPromoSheet } from '@/components/NativeAppPromo'
 import { useQueryClient } from '@tanstack/react-query'
 import {
     Outlet,
@@ -30,7 +29,6 @@ import { WorkspaceBrowser } from '@/components/WorkspaceBrowser'
 import { LoadingState } from '@/components/LoadingState'
 import { useAppContext } from '@/lib/app-context'
 import { useAppGoBack } from '@/hooks/useAppGoBack'
-import { isTelegramApp } from '@/hooks/useTelegram'
 import { useSidebarResize } from '@/hooks/useSidebarResize'
 import {
     SESSION_FILES_PANEL_QUERY,
@@ -380,11 +378,6 @@ function SessionsPage() {
             ) : null}
 
             <div className={`${isSessionsIndex ? 'hidden split:flex' : 'flex'} relative min-w-0 flex-1 flex-col bg-[var(--app-bg)]`}>
-                {isSessionsIndex ? (
-                    <div className="absolute right-3 top-[calc(var(--route-safe-area-top,env(safe-area-inset-top))+0.75rem)] z-10 hidden split:block">
-                        <NativeAppPromoButton />
-                    </div>
-                ) : null}
                 {!shouldShowSidebar ? (
                     <SidebarShowButton
                         showLabel={t('session.sidebar.show')}
@@ -396,7 +389,6 @@ function SessionsPage() {
                 </div>
             </div>
             </div>
-            <NativeAppPromoSheet enabled={isSessionsIndex} />
         </>
     )
 }
@@ -1229,15 +1221,13 @@ function NewSessionPage() {
     return (
         <div className="flex h-full min-h-0 flex-col">
             <div className="flex items-center gap-2 border-b border-[var(--app-border)] bg-[var(--app-bg)] p-3 pt-[calc(0.75rem+var(--route-safe-area-top,env(safe-area-inset-top)))]">
-                {!isTelegramApp() && (
-                    <button
-                        type="button"
-                        onClick={goBack}
-                        className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--app-hint)] transition-colors hover:bg-[var(--app-secondary-bg)] hover:text-[var(--app-fg)]"
-                    >
-                        <BackIcon />
-                    </button>
-                )}
+                <button
+                    type="button"
+                    onClick={goBack}
+                    className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--app-hint)] transition-colors hover:bg-[var(--app-secondary-bg)] hover:text-[var(--app-fg)]"
+                >
+                    <BackIcon />
+                </button>
                 <div className="flex-1 font-semibold">{t('newSession.title')}</div>
             </div>
 
@@ -1286,15 +1276,13 @@ function BrowsePage() {
     return (
         <div className="flex h-full min-h-0 flex-col">
             <div className="flex items-center gap-2 border-b border-[var(--app-border)] bg-[var(--app-bg)] p-3 pt-[calc(0.75rem+var(--route-safe-area-top,env(safe-area-inset-top)))]">
-                {!isTelegramApp() && (
-                    <button
-                        type="button"
-                        onClick={goBack}
-                        className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--app-hint)] transition-colors hover:bg-[var(--app-secondary-bg)] hover:text-[var(--app-fg)]"
-                    >
-                        <BackIcon />
-                    </button>
-                )}
+                <button
+                    type="button"
+                    onClick={goBack}
+                    className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--app-hint)] transition-colors hover:bg-[var(--app-secondary-bg)] hover:text-[var(--app-fg)]"
+                >
+                    <BackIcon />
+                </button>
                 <div className="flex-1 font-semibold">{t('browse.title')}</div>
             </div>
 

@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
-import { getTelegramWebApp } from './useTelegram'
 import { applyColorTheme, getColorThemeBackground, getColorThemeStorageKey, getStoredColorTheme, type ColorScheme } from './useColorTheme'
 
 export type AppearancePreference = 'system' | 'dark' | 'light' | 'oled'
@@ -64,13 +63,7 @@ function getColorScheme(): ColorScheme {
     const pref = getStoredAppearance()
     if (pref === 'dark' || pref === 'light' || pref === 'oled') return pref
 
-    // 'system': use Telegram → system preference → light (never auto-selects OLED)
-    const tg = getTelegramWebApp()
-    if (tg?.colorScheme) {
-        return tg.colorScheme === 'dark' ? 'dark' : 'light'
-    }
-
-    // Fallback to system preference for browser environment
+    // 'system': system preference → light (never auto-selects OLED)
     if (typeof window !== 'undefined' && window.matchMedia) {
         return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
     }
@@ -188,11 +181,7 @@ export function initializeTheme(): void {
     // Set up listeners only once (after SDK may have loaded)
     if (!listenersInitialized) {
         listenersInitialized = true
-        const tg = getTelegramWebApp()
-        if (tg?.onEvent) {
-            // Telegram theme changes
-            tg.onEvent('themeChanged', () => updateScheme())
-        } else if (typeof window !== 'undefined' && window.matchMedia) {
+        if (typeof window !== 'undefined' && window.matchMedia) {
             // Browser system preference changes
             const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)')
             mediaQuery.addEventListener('change', () => updateScheme())

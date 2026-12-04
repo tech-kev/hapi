@@ -2,14 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AuthProxyRedirectError } from '@/api/authProxy'
 import { ApiClient, ApiError } from '@/api/client'
 import type { AuthResponse } from '@/types/api'
-import { isAuthRejectionStatus, TELEGRAM_AUTH_DISABLED_MESSAGE, type AuthConnectionFailure } from '@/lib/authConnection'
+import { isAuthRejectionStatus, type AuthConnectionFailure } from '@/lib/authConnection'
 
 const AUTH_REQUEST_TIMEOUT_MS = 15_000
 
-export type AuthSource =
-    | { type: 'telegram'; initData: string }
-    | { type: 'accessToken'; token: string }
-    | { type: 'passkey'; session: string }
+export type AuthSource = { type: 'accessToken'; token: string }
 
 function decodeJwtExpMs(token: string): number | null {
     const parts = token.split('.')
@@ -31,25 +28,14 @@ function decodeJwtExpMs(token: string): number | null {
     }
 }
 
-function getAuthPayload(
-    source: AuthSource
-): { initData: string } | { accessToken: string } | { passkeySession: string } {
-    if (source.type === 'telegram') {
-        return { initData: source.initData }
-    }
-    if (source.type === 'passkey') {
-        return { passkeySession: source.session }
-    }
+function getAuthPayload(source: AuthSource): { accessToken: string } {
     return { accessToken: source.token }
 }
 
-type AuthErrorKind = 'not_bound' | 'rejected' | 'redirected' | 'transient'
+type AuthErrorKind = 'rejected' | 'redirected' | 'transient'
 
 function classifyAuthError(error: unknown): AuthErrorKind {
     if (error instanceof ApiError) {
-        if (error.status === 401 && error.code === 'not_bound') {
-            return 'not_bound'
-        }
         if (isAuthRejectionStatus(error.status)) {
             return 'rejected'
         }
@@ -68,27 +54,15 @@ function getTransientRetryDelayMs(attempt: number, hasToken: boolean): number {
     return Math.min(15_000, 3_000 * (2 ** Math.min(attempt - 1, 3)))
 }
 
-const ACCESS_TOKEN_PREFIX = 'hapi_access_token::'
-
-function rememberAccessToken(baseUrl: string, accessToken: string): void {
-    try {
-        localStorage.setItem(`${ACCESS_TOKEN_PREFIX}${baseUrl}`, accessToken)
-    } catch {
-        // Ignore storage errors (private mode, full quota, etc.)
-    }
-}
-
 export function useAuth(authSource: AuthSource | null, baseUrl: string): {
     token: string | null
     user: AuthResponse['user'] | null
     api: ApiClient | null
     isLoading: boolean
     error: string | null
-    needsBinding: boolean
     connectionError: AuthConnectionFailure | null
     retryConnection: () => void
     cancelRecovery: () => void
-    bind: (accessToken: string) => Promise<void>
     handleSseClosed: () => void
 } {
     const [session, setSession] = useState<{
@@ -101,7 +75,6 @@ export function useAuth(authSource: AuthSource | null, baseUrl: string): {
     const connectionError = connectionFailure?.source === authSource && connectionFailure.baseUrl === baseUrl ? connectionFailure.failure : null
     const [isLoading, setIsLoading] = useState<boolean>(false)
     const [error, setError] = useState<string | null>(null)
-    const [needsBinding, setNeedsBinding] = useState<boolean>(false)
     const [transientRetryTick, setTransientRetryTick] = useState<number>(0)
     const refreshPromiseRef = useRef<Promise<string | null> | null>(null)
     const authAbortRef = useRef<AbortController | null>(null)
@@ -176,7 +149,6 @@ export function useAuth(authSource: AuthSource | null, baseUrl: string): {
                 setSession({ token: auth.token, user: auth.user, authSource: currentSource, baseUrl })
                 setError(null)
                 setConnectionFailure(null)
-                setNeedsBinding(false)
                 setTransientRetryTick(0)
                 return auth.token
             } catch (error) {
@@ -188,28 +160,13 @@ export function useAuth(authSource: AuthSource | null, baseUrl: string): {
                 const kind = controller.signal.aborted ? 'transient' : classifyAuthError(error)
                 lastErrorKindRef.current = kind
 
-                if (currentSource.type === 'telegram' && kind === 'not_bound') {
-                    transientFailureCountRef.current = 0
-                    nextTransientRetryAtRef.current = 0
-                    tokenRef.current = null
-                    setSession(null)
-                    setError(null)
-                    setConnectionFailure(null)
-                    setNeedsBinding(true)
-                    return null
-                }
-
                 if (kind === 'rejected') {
                     transientFailureCountRef.current = 0
                     nextTransientRetryAtRef.current = 0
                     tokenRef.current = null
                     setSession(null)
-                    setNeedsBinding(false)
                     if (hadToken) {
-                        const msg = currentSource.type === 'telegram'
-                            ? 'Session expired. Reopen the Mini App from Telegram.'
-                            : 'Session expired. Please login again.'
-                        setError(msg)
+                        setError('Session expired. Please login again.')
                     } else {
                         setError(error instanceof Error ? error.message : 'Auth failed')
                     }
@@ -224,7 +181,6 @@ export function useAuth(authSource: AuthSource | null, baseUrl: string): {
                     if (!hadToken || isExpired || options?.hardFail) {
                         tokenRef.current = null
                         setSession(null)
-                        setNeedsBinding(false)
                         setError(error instanceof Error ? error.message : 'Auth failed')
                     }
                     return null
@@ -233,14 +189,12 @@ export function useAuth(authSource: AuthSource | null, baseUrl: string): {
                 // Transient network / gateway failure: schedule bounded retries.
                 // Preserve an active session even past JWT expMs so flaky networks
                 // do not dump authenticated users onto the login prompt.
-                setConnectionFailure({ source: currentSource, baseUrl, failure: error instanceof ApiError && (!controller.signal.aborted || !isAuthRejectionStatus(error.status)) ? { status: error.status,
-                    ...(error.status === 503 && error.code === TELEGRAM_AUTH_DISABLED_MESSAGE ? { diagnostic: TELEGRAM_AUTH_DISABLED_MESSAGE } : {}) } : {} })
+                setConnectionFailure({ source: currentSource, baseUrl, failure: error instanceof ApiError && (!controller.signal.aborted || !isAuthRejectionStatus(error.status)) ? { status: error.status } : {} })
                 const attempt = transientFailureCountRef.current + 1
                 transientFailureCountRef.current = attempt
                 nextTransientRetryAtRef.current = Date.now() + getTransientRetryDelayMs(attempt, hadToken)
                 setTransientRetryTick((tick) => tick + 1)
                 if (!hadToken) {
-                    setNeedsBinding(false)
                     setError(error instanceof Error ? error.message : 'Auth failed')
                 }
                 return null
@@ -258,47 +212,6 @@ export function useAuth(authSource: AuthSource | null, baseUrl: string): {
         } finally {
             if (refreshPromiseRef.current === refreshPromise) {
                 refreshPromiseRef.current = null
-            }
-        }
-    }, [baseUrl])
-
-    const bind = useCallback(async (accessToken: string) => {
-        const currentSource = authSourceRef.current
-        if (!currentSource || currentSource.type !== 'telegram') {
-            setError('Binding is only supported in Telegram.')
-            return
-        }
-
-        const epoch = authEpochRef.current
-        setIsLoading(true)
-        setError(null)
-        setConnectionFailure(null)
-        try {
-            const client = new ApiClient('', { baseUrl })
-            const auth = await client.bind({ initData: currentSource.initData, accessToken })
-            if (authEpochRef.current !== epoch) {
-                return
-            }
-            transientFailureCountRef.current = 0
-            nextTransientRetryAtRef.current = 0
-            lastErrorKindRef.current = null
-            refreshPromiseRef.current = null
-            setTransientRetryTick(0)
-            tokenRef.current = auth.token
-            setSession({ token: auth.token, user: auth.user, authSource: currentSource, baseUrl })
-            setNeedsBinding(false)
-            // Persist the CLI access token so Settings → Companion pairing QR
-            // can encode the same long-lived token in the deeplink. The PWA
-            // already does this for browser/CLI logins via useAuthSource.
-            rememberAccessToken(baseUrl, accessToken)
-        } catch (error) {
-            if (authEpochRef.current === epoch) {
-                setError(error instanceof Error ? error.message : 'Binding failed')
-            }
-            throw error
-        } finally {
-            if (authEpochRef.current === epoch) {
-                setIsLoading(false)
             }
         }
     }, [baseUrl])
@@ -337,7 +250,6 @@ export function useAuth(authSource: AuthSource | null, baseUrl: string): {
         setSession(null)
         setError(null)
         setConnectionFailure(null)
-        setNeedsBinding(false)
 
         if (!authSource) {
             setIsLoading(false)
@@ -409,7 +321,7 @@ export function useAuth(authSource: AuthSource | null, baseUrl: string): {
                 void refreshAuth({ force: true })
                 return
             }
-            if (lastErrorKindRef.current === 'rejected' || lastErrorKindRef.current === 'not_bound') {
+            if (lastErrorKindRef.current === 'rejected') {
                 return
             }
             void refreshAuth({ minTtlMs: 60_000 })
@@ -419,7 +331,6 @@ export function useAuth(authSource: AuthSource | null, baseUrl: string): {
             if (transientFailureCountRef.current > 0 || !tokenRef.current) {
                 if (
                     lastErrorKindRef.current === 'rejected' ||
-                    lastErrorKindRef.current === 'not_bound' ||
                     lastErrorKindRef.current === 'redirected'
                 ) {
                     return
@@ -484,5 +395,5 @@ export function useAuth(authSource: AuthSource | null, baseUrl: string): {
         authAbortRef.current = null
         refreshPromiseRef.current = null
     }, [])
-    return { token, user, api, isLoading, error, needsBinding, connectionError, retryConnection, cancelRecovery, bind, handleSseClosed }
+    return { token, user, api, isLoading, error, connectionError, retryConnection, cancelRecovery, handleSseClosed }
 }

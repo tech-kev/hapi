@@ -43,7 +43,6 @@ vi.mock('@/hooks/useComposerDraft', () => ({
 }))
 vi.mock('@/hooks/usePlatform', () => ({
     usePlatform: () => ({
-        isTelegram: false,
         isTouch: false,
         haptic: {
             impact: () => {},

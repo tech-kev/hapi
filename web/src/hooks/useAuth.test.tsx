@@ -601,14 +601,6 @@ it('cancels a stalled automatic attempt when Retry now is requested', async () =
     expect(result.current.connectionError).toBeNull()
     unmount()
 })
-it('keeps the explicit Telegram-disabled diagnostic actionable', async () => {
-    const diagnostic = 'Telegram authentication is disabled. Configure TELEGRAM_BOT_TOKEN.'
-    h.setAuthenticateImpl(async () => { throw new h.MockApiError('Unavailable', 503, diagnostic) })
-    const source = { type: 'telegram' as const, initData: 'fixture' }
-    const { result } = renderHook(() => useAuth(source, 'https://hub.test'))
-    await waitFor(() => expect(result.current.connectionError?.diagnostic).toBe(diagnostic))
-})
-
 it.each([400, 401, 403, 404, 408, 429, 503])('preserves the active session when a deadline abort interrupts HTTP %s', async status => {
     vi.useFakeTimers()
     const token = makeJwtWithExp(Math.floor(Date.now() / 1000) + 3600)

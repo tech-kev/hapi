@@ -1,4 +1,3 @@
-export const TELEGRAM_AUTH_DISABLED_MESSAGE = 'Telegram authentication is disabled. Configure TELEGRAM_BOT_TOKEN.'
 export type AuthConnectionFailure = { status?: number; diagnostic?: string }
 
 export function isAuthRejectionStatus(status: number): boolean {

@@ -16,6 +16,6 @@ describe('authentication connection diagnostics', () => {
     })
 })
 
-it('preserves the explicit Telegram configuration diagnostic', () => {
-    expect(authConnectionMessage({ status: 503, diagnostic: 'Telegram authentication is disabled. Configure TELEGRAM_BOT_TOKEN.' }, true)).toBe('Telegram authentication is disabled. Configure TELEGRAM_BOT_TOKEN.')
+it('preserves an explicit diagnostic', () => {
+    expect(authConnectionMessage({ status: 503, diagnostic: 'Hub misconfigured.' }, true)).toBe('Hub misconfigured.')
 })

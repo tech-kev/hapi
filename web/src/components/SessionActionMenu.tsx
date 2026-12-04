@@ -266,7 +266,7 @@ function OpenWindowIcon(props: { className?: string }) {
 
 export function SessionActionMenu(props: SessionActionMenuProps) {
     const { t } = useTranslation()
-    const { haptic, isTelegram } = usePlatform()
+    const { haptic } = usePlatform()
     const {
         isOpen,
         onClose,
@@ -473,19 +473,17 @@ export function SessionActionMenu(props: SessionActionMenuProps) {
                     </>
                 ) : null}
 
-                {!isTelegram ? (
-                    <a
-                        href={buildSessionWindowPath(sessionId)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        role="menuitem"
-                        className={`${baseItemClassName} hidden split:flex hover:bg-[var(--app-subtle-bg)]`}
-                        onClick={onClose}
-                    >
-                        <OpenWindowIcon className="text-[var(--app-hint)]" />
-                        {t('session.action.openSeparateWindow')}
-                    </a>
-                ) : null}
+                <a
+                    href={buildSessionWindowPath(sessionId)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    role="menuitem"
+                    className={`${baseItemClassName} hidden split:flex hover:bg-[var(--app-subtle-bg)]`}
+                    onClick={onClose}
+                >
+                    <OpenWindowIcon className="text-[var(--app-hint)]" />
+                    {t('session.action.openSeparateWindow')}
+                </a>
 
                 {readTarget ? <ReadAction session={readTarget} onClose={onClose}
                     className={`${baseItemClassName} hover:bg-[var(--app-subtle-bg)]`} /> : null}

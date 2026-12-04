@@ -89,7 +89,6 @@ import type {
 import { fetchThroughAuthProxy } from '@/api/authProxy'
 import { FOLLOW_SESSION_REDIRECTS_HEADER } from '@hapi/protocol'
 import type { SessionReadState, SessionReadStateRequest, AgentFlavor, MessageDeliveryMode } from '@hapi/protocol'
-import type { PasskeyListResponse, PasskeyBrowserStartRequest, PasskeyBrowserStartResponse, PasskeyBrowserExchangeResponse } from '@hapi/protocol'
 
 import type { CancelMessageResponse, SteerQueuedMessageResponse } from '@hapi/protocol/schemas'
 import type { TranscriptionMode, TranscriptionProvider, TranscriptionProviderInfo } from '@hapi/protocol/voice'
@@ -337,7 +336,7 @@ export class ApiClient {
     }
 
     async authenticate(
-        auth: { initData: string } | { accessToken: string } | { passkeySession: string },
+        auth: { accessToken: string },
         options?: { signal?: AbortSignal }
     ): Promise<AuthResponse> {
         const res = await fetchThroughAuthProxy(this.buildUrl('/api/auth'), {
@@ -361,58 +360,6 @@ export class ApiClient {
             const code = parseErrorCode(body)
             const detail = body ? `: ${body}` : ''
             throw new ApiError(`Auth failed: HTTP ${res.status} ${res.statusText}${detail}`, res.status, code, body || undefined)
-        }
-
-        return await res.json() as AuthResponse
-    }
-
-    /** Unauthenticated JSON POST used by the passkey login ceremony. */
-    private async postPublic<T>(path: string, body: unknown, label: string): Promise<T> {
-        const res = await fetchThroughAuthProxy(this.buildUrl(path), {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify(body)
-        })
-        if (!res.ok) {
-            const text = await res.text().catch(() => '')
-            const code = parseErrorCode(text)
-            const detail = text ? `: ${text}` : ''
-            throw new ApiError(`${label}: HTTP ${res.status} ${res.statusText}${detail}`, res.status, code, text || undefined)
-        }
-        return await res.json() as T
-    }
-
-    async startPasskeyBrowser(operation: 'login' | 'register', body: PasskeyBrowserStartRequest): Promise<PasskeyBrowserStartResponse> {
-        const path = `/api/passkey/browser/${operation}/start`
-        return operation === 'register'
-            ? await this.request(path, { method: 'POST', body: JSON.stringify(body) })
-            : await this.postPublic(path, body, 'Passkey sign-in failed')
-    }
-
-    async exchangePasskeyCode(code: string, verifier: string): Promise<PasskeyBrowserExchangeResponse> {
-        return await this.postPublic('/api/passkey/browser/exchange', { code, verifier }, 'Passkey sign-in failed')
-    }
-
-    async listPasskeys(): Promise<PasskeyListResponse> {
-        return await this.request<PasskeyListResponse>('/api/passkeys')
-    }
-
-    async deletePasskey(id: string): Promise<void> {
-        await this.request(`/api/passkeys/${encodeURIComponent(id)}`, { method: 'DELETE' })
-    }
-
-    async bind(auth: { initData: string; accessToken: string }): Promise<AuthResponse> {
-        const res = await fetchThroughAuthProxy(this.buildUrl('/api/bind'), {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify(auth)
-        })
-
-        if (!res.ok) {
-            const body = await res.text().catch(() => '')
-            const code = parseErrorCode(body)
-            const detail = body ? `: ${body}` : ''
-            throw new ApiError(`Bind failed: HTTP ${res.status} ${res.statusText}${detail}`, res.status, code, body || undefined)
         }
 
         return await res.json() as AuthResponse

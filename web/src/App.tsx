@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Outlet, useLocation, useMatchRoute, useRouter } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { getTelegramWebApp, isTelegramApp } from '@/hooks/useTelegram'
 import { initializeChatSurfaceColors } from '@/hooks/useChatSurfaceColors'
 import { initializeTheme } from '@/hooks/useTheme'
 import { initializeThemeColors } from '@/hooks/useThemeColors'
@@ -74,8 +73,8 @@ export function App() {
 function AppInner() {
     const { t } = useTranslation()
     const { serverUrl, baseUrl, setServerUrl, clearServerUrl } = useServerUrl()
-    const { authSource, isLoading: isAuthSourceLoading, setAccessToken, setPasskeySession, clearAuth } = useAuthSource(baseUrl)
-    const { token, api, isLoading: isAuthLoading, error: authError, needsBinding, connectionError, retryConnection, cancelRecovery, bind, handleSseClosed } = useAuth(authSource, baseUrl)
+    const { authSource, isLoading: isAuthSourceLoading, setAccessToken, clearAuth } = useAuthSource(baseUrl)
+    const { token, api, isLoading: isAuthLoading, error: authError, connectionError, retryConnection, cancelRecovery, handleSseClosed } = useAuth(authSource, baseUrl)
     const isOnline = useOnlineStatus()
     const connectionMessage = connectionError ? authConnectionMessage(connectionError, isOnline) : null
     const [titleSuggestionAvailable, setTitleSuggestionAvailable] = useState(false)
@@ -106,9 +105,6 @@ function AppInner() {
     }, [api])
 
     useEffect(() => {
-        const tg = getTelegramWebApp()
-        tg?.ready()
-        tg?.expand()
         initializeTheme()
         initializeThemeColors()
         initializeChatSurfaceColors()
@@ -174,24 +170,6 @@ function AppInner() {
         }
     }, [])
 
-    useEffect(() => {
-        const tg = getTelegramWebApp()
-        const backButton = tg?.BackButton
-        if (!backButton) return
-
-        if (pathname === '/' || pathname === '/sessions') {
-            backButton.offClick(goBack)
-            backButton.hide()
-            return
-        }
-
-        backButton.show()
-        backButton.onClick(goBack)
-        return () => {
-            backButton.offClick(goBack)
-            backButton.hide()
-        }
-    }, [goBack, pathname])
     const queryClient = useQueryClient()
     // The files routes can render beside a still-mounted chat (wide viewports),
     // so keep the session's message stream selected there too.
@@ -236,12 +214,12 @@ function AppInner() {
         queryClient.clear()
     }, [baseUrl, queryClient])
 
-    const clearSignInUrl = useCallback((dropLaunchData = false) => {
+    const clearSignInUrl = useCallback(() => {
         const cleanParams = (value: string, prefix: '?' | '#') => {
             const params = new URLSearchParams(value.slice(1))
             let changed = false
             for (const key of [...params.keys()]) {
-                if (['token', 'server', 'hub'].includes(key) || dropLaunchData && (key === 'initData' || key === 'startapp' || key.startsWith('tgWebApp'))) {
+                if (['token', 'server', 'hub'].includes(key)) {
                     params.delete(key); changed = true
                 }
             }
@@ -253,24 +231,22 @@ function AppInner() {
         const nextHref = pathname + cleanParams(search, '?') + cleanParams(hash, '#')
         const browserHref = browserUrl.pathname + cleanParams(browserUrl.search, '?') + cleanParams(browserUrl.hash, '#')
         if (nextHref !== pathname + search + hash) router.history.replace(nextHref, state)
-        // Telegram bootstrap may use memory history; auth reads the real URL.
         if (browserHref !== browserUrl.pathname + browserUrl.search + browserUrl.hash) window.history.replaceState(window.history.state, '', browserHref)
     }, [router])
     // Clean up direct access links after success or an explicit abandoned recovery.
     useEffect(() => { if (token && api) clearSignInUrl() }, [token, api, clearSignInUrl])
     const abandonRecovery = useCallback(() => {
-        if (authSource?.type === 'telegram' || isTelegramApp()) return
         cancelRecovery()
         clearAuth()
-        clearSignInUrl(true)
-    }, [authSource, cancelRecovery, clearSignInUrl, clearAuth])
+        clearSignInUrl()
+    }, [cancelRecovery, clearSignInUrl, clearAuth])
 
     useEffect(() => {
         if (!api || !token) {
             pushPromptedRef.current = false
             return
         }
-        if (isTelegramApp() || !isPushSupported) {
+        if (!isPushSupported) {
             return
         }
         if (pushPromptedRef.current) {
@@ -502,27 +478,11 @@ function AppInner() {
         return withPwaBanner(
             <LoginPrompt
                 onLogin={setAccessToken}
-                onPasskeyLogin={setPasskeySession}
                 baseUrl={baseUrl}
                 serverUrl={serverUrl}
                 setServerUrl={setServerUrl}
                 clearServerUrl={clearServerUrl}
                 requireServerUrl={REQUIRE_SERVER_URL}
-            />,
-        )
-    }
-
-    if (needsBinding) {
-        return withPwaBanner(
-            <LoginPrompt
-                mode="bind"
-                onBind={bind}
-                baseUrl={baseUrl}
-                serverUrl={serverUrl}
-                setServerUrl={setServerUrl}
-                clearServerUrl={clearServerUrl}
-                requireServerUrl={REQUIRE_SERVER_URL}
-                error={authError ?? undefined}
             />,
         )
     }
@@ -532,7 +492,7 @@ function AppInner() {
             <LoginPrompt
                 mode="reconnect"
                 onReconnect={retryConnection}
-                onChooseHub={authSource.type === 'telegram' || isTelegramApp() ? undefined : abandonRecovery}
+                onChooseHub={abandonRecovery}
                 error={connectionMessage}
                 baseUrl={baseUrl}
                 serverUrl={serverUrl}
@@ -554,33 +514,16 @@ function AppInner() {
 
     // Auth error
     if (authError || !token || !api) {
-        // If using an access token or passkey and auth failed, show login again
-        if (authSource.type === 'accessToken' || authSource.type === 'passkey') {
-            return withPwaBanner(
-                <LoginPrompt
-                    onLogin={setAccessToken}
-                    onPasskeyLogin={setPasskeySession}
-                    baseUrl={baseUrl}
-                    serverUrl={serverUrl}
-                    setServerUrl={setServerUrl}
-                    clearServerUrl={clearServerUrl}
-                    requireServerUrl={REQUIRE_SERVER_URL}
-                    error={authError ?? t('login.error.authFailed')}
-                />,
-            )
-        }
-
-        // Telegram auth failed
         return withPwaBanner(
-            <div className="p-4 space-y-3">
-                <div className="text-base font-semibold">{t('login.title')}</div>
-                <div className="text-sm text-red-600">
-                    {authError ?? t('login.error.authFailed')}
-                </div>
-                <div className="text-xs text-[var(--app-hint)]">
-                    Open this page from Telegram using the bot's "Open App" button (not "Open in browser").
-                </div>
-            </div>,
+            <LoginPrompt
+                onLogin={setAccessToken}
+                baseUrl={baseUrl}
+                serverUrl={serverUrl}
+                setServerUrl={setServerUrl}
+                clearServerUrl={clearServerUrl}
+                requireServerUrl={REQUIRE_SERVER_URL}
+                error={authError ?? t('login.error.authFailed')}
+            />,
         )
     }
 

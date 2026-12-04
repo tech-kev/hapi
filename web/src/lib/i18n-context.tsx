@@ -1,5 +1,4 @@
 import { createContext, useEffect, useState, useCallback, type ReactNode } from 'react'
-import { getTelegramWebApp, isTelegramEnvironment } from '@/hooks/useTelegram'
 import { en, zhCN, ru, ja } from './locales'
 
 export type Locale = 'en' | 'zh-CN' | 'ru' | 'ja'
@@ -41,20 +40,11 @@ function readStoredLocale(): Locale | null {
 
 /**
  * Pick the locale for a fresh session: an explicit user choice wins, then the
- * Telegram Mini App user's language, then the browser language, then English.
- * Telegram runs the app in its own web view, so `localStorage` from a normal
- * browser visit is not available and the language must be detected here.
+ * browser language, then English.
  */
 export function detectInitialLocale(): Locale {
   const stored = readStoredLocale()
   if (stored) return stored
-
-  if (typeof window !== 'undefined') {
-    const telegramLocale = normalizeLocaleTag(
-      getTelegramWebApp()?.initDataUnsafe?.user?.language_code
-    )
-    if (telegramLocale) return telegramLocale
-  }
 
   if (typeof navigator !== 'undefined') {
     const browserLocale = normalizeLocaleTag(navigator.language)
@@ -70,38 +60,6 @@ function interpolate(str: string, params?: Record<string, string | number>): str
     const value = params[key]
     return value !== undefined ? String(value) : match
   })
-}
-
-/**
- * Telegram loads its SDK asynchronously and `loadTelegramSdk` gives up after a
- * timeout, so the user's `language_code` can appear after the first render.
- * Poll briefly for the WebApp and resolve the language once it shows up.
- */
-export async function resolveLateTelegramLocale(
-  intervalMs = 500,
-  maxAttempts = 20
-): Promise<Locale | null> {
-  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
-    const telegramLocale = normalizeLocaleTag(
-      getTelegramWebApp()?.initDataUnsafe?.user?.language_code
-    )
-    if (telegramLocale) return telegramLocale
-    await new Promise((resolve) => setTimeout(resolve, intervalMs))
-  }
-  return null
-}
-
-/**
- * Apply a late-detected Telegram locale unless the user has stored an explicit
- * choice in the meantime. Returns true when the locale was applied.
- */
-export function applyLateTelegramLocale(
-  detected: Locale | null,
-  apply: (locale: Locale) => void
-): boolean {
-  if (!detected || readStoredLocale()) return false
-  apply(detected)
-  return true
 }
 
 export function I18nProvider({ children }: { children: ReactNode }) {
@@ -123,24 +81,6 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     document.documentElement.lang = locale
   }, [locale])
-
-  // The Telegram SDK can finish loading after `detectInitialLocale` ran, so
-  // pick up the Telegram language then — unless the user chose one explicitly.
-  useEffect(() => {
-    if (typeof window === 'undefined') return
-    if (readStoredLocale()) return
-    if (!isTelegramEnvironment()) return
-    if (normalizeLocaleTag(getTelegramWebApp()?.initDataUnsafe?.user?.language_code)) return
-
-    let cancelled = false
-    void resolveLateTelegramLocale().then((detected) => {
-      if (cancelled) return
-      applyLateTelegramLocale(detected, setLocaleState)
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [])
 
   return (
     <I18nContext.Provider value={{ t, locale, setLocale }}>

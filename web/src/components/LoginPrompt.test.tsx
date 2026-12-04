@@ -100,7 +100,6 @@ describe('LoginPrompt redirected hub requests', () => {
                 setServerUrl={vi.fn((value: string) => ({ ok: true as const, value }))}
                 clearServerUrl={vi.fn()}
                 onLogin={vi.fn()}
-                onBind={vi.fn()}
                 {...extra}
             />
         )
@@ -161,13 +160,6 @@ describe('LoginPrompt redirected hub requests', () => {
         expect(screen.queryByText(REDIRECT_TEXT)).not.toBeInTheDocument()
     })
 
-    it('shows the notice without the button in bind mode', () => {
-        renderPrompt({ mode: 'bind', error: AUTH_PROXY_REDIRECT_MESSAGE })
-
-        expect(screen.getByText(REDIRECT_TEXT)).toBeInTheDocument()
-        expect(screen.queryByRole('button', { name: /^Open / })).not.toBeInTheDocument()
-    })
-
     it('leaves other failures unchanged', async () => {
         ;(globalThis as { fetch: unknown }).fetch = vi.fn()
             .mockResolvedValue(new Response('nope', { status: 401, statusText: 'Unauthorized' }))
@@ -177,58 +169,5 @@ describe('LoginPrompt redirected hub requests', () => {
 
         expect(await screen.findByText(/Auth failed: HTTP 401/)).toBeInTheDocument()
         expect(screen.queryByRole('button', { name: /^Open / })).not.toBeInTheDocument()
-    })
-})
-
-describe('LoginPrompt passkey sign-in', () => {
-    beforeEach(() => {
-        vi.resetModules()
-    })
-    afterEach(() => {
-        vi.doUnmock('@/lib/passkey')
-    })
-
-    async function renderWithPasskey(signIn: () => Promise<string>) {
-        vi.doMock('@/lib/passkey', () => ({
-            isPasskeySupported: () => true,
-            isPasskeyCancelled: (e: unknown) => e instanceof Error && e.name === 'NotAllowedError',
-            signInWithPasskey: signIn
-        }))
-        const { LoginPrompt: Prompt } = await import('./LoginPrompt')
-        const { I18nProvider: Provider } = await import('@/lib/i18n-context')
-        const onPasskeyLogin = vi.fn()
-        render(
-            <Provider>
-                <Prompt
-                    baseUrl="https://hub.example.com"
-                    serverUrl={null}
-                    setServerUrl={vi.fn((value: string) => ({ ok: true as const, value }))}
-                    clearServerUrl={vi.fn()}
-                    onLogin={vi.fn()}
-                    onPasskeyLogin={onPasskeyLogin}
-                />
-            </Provider>
-        )
-        return { onPasskeyLogin }
-    }
-
-    it('hands the passkey session to the app on success', async () => {
-        const { onPasskeyLogin } = await renderWithPasskey(async () => 'pk-session')
-        fireEvent.click(screen.getByRole('button', { name: 'Sign in with a passkey' }))
-        await vi.waitFor(() => expect(onPasskeyLogin).toHaveBeenCalledWith('pk-session'))
-    })
-
-    it('explains a passkey revoked by token rotation and stays quiet on cancel', async () => {
-        const { ApiError } = await import('@/api/client')
-        let next: Error = new ApiError('Passkey sign-in failed: HTTP 401', 401, 'passkey_revoked')
-        const { onPasskeyLogin } = await renderWithPasskey(async () => { throw next })
-        fireEvent.click(screen.getByRole('button', { name: 'Sign in with a passkey' }))
-        expect(await screen.findByText(/access token was rotated/)).toBeInTheDocument()
-
-        next = Object.assign(new Error('cancelled'), { name: 'NotAllowedError' })
-        fireEvent.click(screen.getByRole('button', { name: 'Sign in with a passkey' }))
-        await vi.waitFor(() => expect(screen.queryByText(/access token was rotated/)).not.toBeInTheDocument())
-        expect(screen.queryByText(/Passkey sign-in failed/)).not.toBeInTheDocument()
-        expect(onPasskeyLogin).not.toHaveBeenCalled()
     })
 })

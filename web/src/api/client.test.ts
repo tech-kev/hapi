@@ -652,7 +652,6 @@ describe('ApiClient auth proxy redirect', () => {
     // surfacing the browser's opaque `Failed to fetch`.
     const callSites: Array<{ name: string; run: (api: ApiClient) => Promise<unknown> }> = [
         { name: 'authenticate', run: (api) => api.authenticate({ accessToken: 'token' }) },
-        { name: 'bind', run: (api) => api.bind({ initData: 'init', accessToken: 'token' }) },
         { name: 'getSessions', run: (api) => api.getSessions() },
         {
             name: 'getGeneratedImageBlob',
