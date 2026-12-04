@@ -45,12 +45,13 @@ export type IosPushSettings = {
 }
 
 export function resolveIosPushConfig(settings: IosPushSettings): IosPushConfig {
-    const rawMode = settings.iosPushMode?.trim().toLowerCase() || 'relay'
+    // Fork default: off unless explicitly configured (no traffic to push.hapi.run).
+    const rawMode = settings.iosPushMode?.trim().toLowerCase() || 'off'
     const mode = rawMode === 'apns' || rawMode === 'relay' || rawMode === 'off'
         ? rawMode
-        : ((): 'relay' => {
-            console.warn(`[IosPush] Unknown iosPushMode value "${rawMode}"; falling back to default "relay"`)
-            return 'relay'
+        : ((): 'off' => {
+            console.warn(`[IosPush] Unknown iosPushMode value "${rawMode}"; falling back to "off"`)
+            return 'off'
         })()
 
     if (mode === 'off') {

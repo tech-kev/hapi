@@ -18,10 +18,14 @@ export function resolveAndroidPushConfig(settings: AndroidPushSettings): Android
     if (!['auto', 'relay', 'fcm'].includes(mode)) {
         return { mode: 'off', reason: `Unknown androidPushMode: ${mode}` }
     }
-    // Decide from the configured path, not its validity. A broken private
-    // project must never silently switch to the official relay's project.
-    if (mode === 'relay' || (mode === 'auto' && !settings.fcmServiceAccountPath?.trim())) {
+    // Fork default: nothing leaves the hub without explicit configuration.
+    // `auto` (unset) means direct FCM when a service account is configured,
+    // otherwise off. The relay is only used when explicitly requested.
+    if (mode === 'relay') {
         return { mode: 'relay', relayUrl: settings.iosPushRelayUrl?.trim() || DEFAULT_PUSH_RELAY_URL }
+    }
+    if (mode === 'auto' && !settings.fcmServiceAccountPath?.trim()) {
+        return { mode: 'off', reason: 'No FCM service account configured (set FCM_SERVICE_ACCOUNT_PATH)' }
     }
     try {
         const fcm = resolveFcmConfig(settings)

@@ -20,7 +20,7 @@ Upstream: `tiann/hapi`. Basis ist Commit `310bc538` (lokaler Tag `base-upstream`
 
 ### Stufe 1: Fixes
 - [x] 1.1 Co-Authored-By/hapi.run-Auftrag aus dem System-Prompt entfernen
-- [ ] 1.2 Ausgehende Verbindungen standardmäßig aus
+- [x] 1.2 Ausgehende Verbindungen standardmäßig aus
 - [x] 1.3 Absicherung gegen Kontextverlust beim Resume (#1933), E2E mit 3 Resumes im Gate 1
 - [x] 1.4 `hapi doctor` maskiert Secrets generisch (Settings und Runner-State, rekursiv, Muster token|secret|key|password|privatekey ohne Groß-/Kleinschreibung)
 - [ ] Gate Stufe 1, Tag `stage-1`
@@ -134,6 +134,27 @@ Was HAPI weiterhin anhängt (`--append-system-prompt`, `cli/src/claude/utils/sys
 5. Pro Nachricht kann `meta.appendSystemPrompt` den Text ersetzen (`runClaude.ts`). Das ist ein Mechanismus, kein fester Text.
 
 Zusätzlich gibt es die Tool-Beschreibungen der HAPI-MCP-Tools (`startHappyServer.ts`), zum Beispiel `change_title`, `session_job`, Peer-Tools (entfallen in Stufe 4) und `link_pr` (nur mit GitHub-PR-Awareness).
+
+## 1.2 Ausgehende Verbindungen
+
+Gefundene externe Ziele, Stand nach 1.2. Ohne ausdrückliche Konfiguration geht nichts davon nach außen:
+
+| Ziel | Wo | Default vorher | Default jetzt |
+|---|---|---|---|
+| `relay.hapi.run` (tunwg), `app.hapi.run` (CORS/QR/Redirect) | hub `startHub.ts`, `tunnel/` | nur mit `--relay` | unverändert nur mit `--relay`, Stufe 2 entfernt es |
+| `push.hapi.run` (Android) | hub `fcm/androidPushConfig.ts` | **Relay, wenn keine FCM-Datei gesetzt war** | `off`, wenn keine FCM-Datei gesetzt ist; Relay nur explizit, Stufe 2 entfernt es |
+| `push.hapi.run` (iOS) / `api.push.apple.com` | hub `push-ios/iosPushConfig.ts` | **Relay** | `off`, Stufe 2 entfernt es |
+| `fcm.googleapis.com`, `oauth2.googleapis.com` | hub `fcm/` | nur mit Service-Account | unverändert (gewollt: direktes FCM) |
+| Web-Push-Endpunkte der Browser | hub `push/pushService.ts` | nur für abonnierte Browser | unverändert (gewollt) |
+| `api.telegram.org`, `telegram.org/js/...` | hub `telegram/`, web `useTelegram.ts` | nur mit Bot-Token bzw. in Telegram | Stufe 2 entfernt es |
+| `sctapi.ftqq.com` (ServerChan) | hub `serverchan/` | nur mit SendKey | Stufe 2 entfernt es |
+| OpenAI, Deepgram, Groq, ElevenLabs, Gemini Live, DashScope | hub `web/routes/voice.ts`, `server.ts` | nur mit API-Keys | Stufe 4 entfernt es |
+| Title/Translation-Provider | hub `sync/titleSuggestion.ts`, `inputTranslation.ts` | nur mit `HAPI_*_PROVIDER_*` | unverändert (opt-in) |
+| `cdn.jsdmirror.com`, `cdn.jsdelivr.net` (Nerd Font für das Terminal) | web `lib/terminalFont.ts` | **automatisch beim Öffnen des Terminals** | entfernt: lokale Nerd Fonts oder System-Monospace |
+| Links `hapi.run`, `hapi.run/docs`, `hapi.run/#apps`, App-Store/Play | web About/Login/Promo, Android Privacy-Link | nur Links (kein Abruf) | Stufe 2 (Promo) und Stufe 6 (Android) entfernen sie |
+| `auth.hapi.run` (Passkey-RP) | shared/web/android | nur bei Passkey-Nutzung | Stufe 2 entfernt es |
+
+Die CLI spricht nur mit dem eigenen Hub (`HAPI_API_URL`). Telemetrie, Analytics oder Update-Checks gibt es nicht.
 
 ## 1.3 Resume-Guard (Upstream #1933)
 

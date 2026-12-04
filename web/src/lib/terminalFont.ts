@@ -2,14 +2,12 @@
  * Terminal Font Provider
  *
  * Provides font configuration for terminal rendering with Nerd Font support.
- * Loads Nerd Font from CDN to ensure icons display correctly on all devices.
+ * Fork: no CDN download (nothing leaves the browser for third parties without
+ * configuration). Locally installed Nerd Fonts are used when present, otherwise
+ * the system monospace fallbacks.
  */
 
 const BUILTIN_FONT_NAME = 'MesloLGLDZ Nerd Font Mono'
-const CDN_FONT_URLS = [
-    'https://cdn.jsdmirror.com/gh/mshaugh/nerdfont-webfonts@v3.3.0/build/fonts/MesloLGLDZNerdFontMono-Regular.woff2',
-    'https://cdn.jsdelivr.net/gh/mshaugh/nerdfont-webfonts@v3.3.0/build/fonts/MesloLGLDZNerdFontMono-Regular.woff2'
-]
 
 /**
  * Terminal font provider interface
@@ -55,29 +53,6 @@ const SYSTEM_FALLBACKS = [
     '"Liberation Mono"',
     '"Courier New"'
 ]
-
-/**
- * Load Nerd Font from CDN with fallback
- */
-async function loadBuiltinFont(): Promise<void> {
-    let lastError: Error | null = null
-    for (const url of CDN_FONT_URLS) {
-        try {
-            const font = new FontFace(
-                BUILTIN_FONT_NAME,
-                `url(${url}) format("woff2")`,
-                { style: 'normal', weight: '400', display: 'swap' }
-            )
-            await font.load()
-            document.fonts.add(font)
-            return
-        } catch (err) {
-            lastError = err as Error
-            console.warn(`[TerminalFont] Failed to load from ${url}, trying next...`)
-        }
-    }
-    throw lastError ?? new Error('All CDN URLs failed')
-}
 
 /**
  * Font provider implementation
@@ -134,19 +109,9 @@ export function getFontProvider(): ITerminalFontProvider {
 export function ensureBuiltinFontLoaded(): Promise<boolean> {
     if (!fontLoadPromise) {
         if (hasLocalNerdFont()) {
-            console.log('[TerminalFont] Local Nerd Font detected; skip CDN load')
-            fontLoadPromise = Promise.resolve(false)
-        } else {
-            fontLoadPromise = loadBuiltinFont()
-                .then(() => {
-                    console.log('[TerminalFont] CDN font loaded')
-                    return true
-                })
-                .catch(err => {
-                    console.error('[TerminalFont] Failed to load CDN font:', err)
-                    return false
-                })
+            console.log('[TerminalFont] Local Nerd Font detected')
         }
+        fontLoadPromise = Promise.resolve(false)
     }
     return fontLoadPromise
 }

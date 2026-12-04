@@ -17,9 +17,10 @@ function accountFile(contents: string): string {
 }
 
 describe('Android push routing', () => {
-    it('defaults an unconfigured hub to the official relay and honors its URL override', () => {
-        expect(resolveAndroidPushConfig(base)).toEqual({ mode: 'relay', relayUrl: 'https://push.hapi.run' })
-        expect(resolveAndroidPushConfig({ ...base, iosPushRelayUrl: 'https://custom' })).toEqual({ mode: 'relay', relayUrl: 'https://custom' })
+    it('keeps an unconfigured hub off and only uses the relay when explicitly requested', () => {
+        expect(resolveAndroidPushConfig(base).mode).toBe('off')
+        expect(resolveAndroidPushConfig({ ...base, androidPushMode: 'relay' })).toEqual({ mode: 'relay', relayUrl: 'https://push.hapi.run' })
+        expect(resolveAndroidPushConfig({ ...base, androidPushMode: 'relay', iosPushRelayUrl: 'https://custom' })).toEqual({ mode: 'relay', relayUrl: 'https://custom' })
     })
     it('keeps configured private projects on direct FCM; explicit relay overrides credentials', () => {
         const key = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' })

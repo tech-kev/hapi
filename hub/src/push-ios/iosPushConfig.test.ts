@@ -37,10 +37,10 @@ function settings(overrides: Partial<IosPushSettings> = {}): IosPushSettings {
 }
 
 describe('resolveIosPushConfig', () => {
-    it('defaults to relay mode with the official relay URL', () => {
+    it('defaults to off (no traffic to the official relay without configuration)', () => {
         const config = resolveIosPushConfig(settings())
-        expect(config).toEqual({ mode: 'relay', relayUrl: DEFAULT_PUSH_RELAY_URL, source: 'default' })
-        expect(DEFAULT_PUSH_RELAY_URL).toBe('https://push.hapi.run')
+        expect(config.mode).toBe('off')
+        expect(resolveIosPushConfig(settings({ iosPushMode: 'relay' }))).toEqual({ mode: 'relay', relayUrl: DEFAULT_PUSH_RELAY_URL, source: 'default' })
     })
 
     it('honors an explicit relay URL', () => {
@@ -56,9 +56,9 @@ describe('resolveIosPushConfig', () => {
         expect(config.mode).toBe('off')
     })
 
-    it('falls back to the relay default on an unknown iosPushMode value', () => {
+    it('falls back to off on an unknown iosPushMode value', () => {
         const config = resolveIosPushConfig(settings({ iosPushMode: 'bogus' }))
-        expect(config.mode).toBe('relay')
+        expect(config.mode).toBe('off')
     })
 
     it('resolves apns mode with all credentials, defaulting to the production host', () => {
