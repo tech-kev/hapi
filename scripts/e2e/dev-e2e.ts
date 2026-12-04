@@ -2,7 +2,8 @@
 /**
  * G5 end-to-end check against the DEV hub (never prod).
  *
- *   bun scripts/e2e/dev-e2e.ts [--resumes N] [--skip-fork] [--session <id>]
+ *   bun scripts/e2e/dev-e2e.ts [--resumes N] [--skip-fork] [--session <id>] [--keep]
+ *   bun scripts/e2e/dev-e2e.ts --cleanup
  *
  * Steps:
  *   (a) spawn a Claude session in YOLO mode, ask it to remember APFELBAUM and create yolo.txt
@@ -11,11 +12,15 @@
  *   (d) /clear, ask again: the word must be gone
  *   (e) fork from the first message and check the fork answers from the first turn
  *
+ * A passing run deletes its sessions, its workspace dir and Claude's transcripts
+ * again (unless --keep); a failing run keeps them for debugging. --cleanup only
+ * removes everything left over from earlier runs under ~/projekte-dev/e2e.
+ *
  * Credentials are read from files and never printed:
  *   - /var/lib/hapi/dev/dev-credentials (username=…, password=…, mode 600)
  *   - CLI_API_TOKEN from /etc/hapi/dev.env only to check that it is refused on /api
  */
-import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
@@ -35,6 +40,8 @@ const resumes = Number(args[args.indexOf('--resumes') + 1] ?? 1) || 1
 const skipFork = args.includes('--skip-fork')
 // Reuse an existing E2E session (already holding the word) and only run (e) + (d).
 const reuseSession = args.includes('--session') ? args[args.indexOf('--session') + 1] : null
+const keep = args.includes('--keep')
+const cleanupOnly = args.includes('--cleanup')
 
 function readKeyValueFile(path: string): Record<string, string> {
     const out: Record<string, string> = {}
@@ -180,14 +187,45 @@ async function waitActive(sessionId: string, active: boolean, timeoutMs = 90_000
     throw new Error(`session ${sessionId} did not become ${active ? 'active' : 'inactive'}`)
 }
 
+/** Claude Code keeps transcripts in ~/.claude/projects/<path with non-alphanumerics as '-'>. */
+function claudeProjectDir(dir: string): string {
+    return join(homedir(), '.claude', 'projects', dir.replace(/[^a-zA-Z0-9]/g, '-'))
+}
+
+/**
+ * Delete the E2E sessions whose workspace is one of `dirs` (default: anything
+ * under WORKSPACE), then the workspace dirs and Claude's transcripts.
+ */
+async function cleanup(dirs?: string[]): Promise<void> {
+    const targets = dirs ?? (existsSync(WORKSPACE) ? readdirSync(WORKSPACE).map((name) => join(WORKSPACE, name)) : [])
+    const list = await api<any>('GET', '/sessions')
+    const sessions: any[] = list.sessions ?? list
+    const inTargets = (path: unknown) => typeof path === 'string'
+        && (dirs ? targets.includes(path) : path.startsWith(`${WORKSPACE}/`))
+    let deleted = 0
+    for (const s of sessions.filter((s) => inTargets(s.metadata?.path))) {
+        if (s.active) {
+            // The run's own final archive may still be settling.
+            await api('POST', `/sessions/${s.id}/archive`).catch(() => undefined)
+            await waitActive(s.id, false)
+        }
+        await api('DELETE', `/sessions/${s.id}`)
+        deleted++
+    }
+    for (const dir of targets) {
+        rmSync(dir, { recursive: true, force: true })
+        rmSync(claudeProjectDir(dir), { recursive: true, force: true })
+    }
+    console.log(`cleanup: ${deleted} session(s), ${targets.length} workspace dir(s) removed`)
+}
+
 const results: Array<{ step: string; ok: boolean; detail: string }> = []
 function check(step: string, ok: boolean, detail: string): void {
     results.push({ step, ok, detail })
     console.log(`${ok ? 'PASS' : 'FAIL'} ${step}: ${detail}`)
 }
 
-async function runSpawnAndResume(machine: any): Promise<string> {
-    const runDir = join(WORKSPACE, new Date().toISOString().replace(/[:.]/g, '-'))
+async function runSpawnAndResume(machine: any, runDir: string): Promise<string> {
     mkdirSync(runDir, { recursive: true })
     console.log(`machine ${machine.id}, workspace ${runDir}`)
 
@@ -226,6 +264,10 @@ async function runSpawnAndResume(machine: any): Promise<string> {
 
 async function main(): Promise<void> {
     await login()
+    if (cleanupOnly) {
+        await cleanup()
+        return
+    }
     // The runner may still be registering right after a deploy.
     let machine: any = null
     const machineDeadline = Date.now() + 180_000
@@ -238,6 +280,8 @@ async function main(): Promise<void> {
     if (!machine) throw new Error('no machine online (is hapi-dev-runner running?)')
 
     let sessionId: string
+    // Only a fresh run owns its workspace; a reused session is left alone.
+    let runDir: string | null = null
     if (reuseSession) {
         sessionId = reuseSession
         const s = await session(sessionId)
@@ -247,7 +291,8 @@ async function main(): Promise<void> {
             await waitActive(sessionId, true)
         }
     } else {
-        sessionId = await runSpawnAndResume(machine)
+        runDir = join(WORKSPACE, new Date().toISOString().replace(/[:.]/g, '-'))
+        sessionId = await runSpawnAndResume(machine, runDir)
     }
 
     // (e) fork from the first message (before /clear so the source transcript has the word)
@@ -278,6 +323,11 @@ async function main(): Promise<void> {
     await api('POST', `/sessions/${sessionId}/archive`).catch(() => undefined)
 
     const failed = results.filter((r) => !r.ok)
+    if (runDir && failed.length === 0 && !keep) {
+        await cleanup([runDir])
+    } else if (runDir) {
+        console.log(`kept ${runDir} and its sessions (remove later with --cleanup)`)
+    }
     console.log(`\nE2E ${failed.length === 0 ? 'PASSED' : 'FAILED'} (${results.length - failed.length}/${results.length})`)
     process.exit(failed.length === 0 ? 0 : 1)
 }

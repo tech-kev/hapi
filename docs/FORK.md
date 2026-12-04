@@ -133,7 +133,7 @@ Baseline-Fehlschläge insgesamt: **hub 1, web 8**. Für G2 zählen nur Fehlschl�
 - **Workflows:** Die Actions sind auf Commit-SHAs gepinnt (checkout v7.0.1, setup-bun v2.2.0, setup-java v6.3.0, setup-gradle v6.4.1, upload-artifact v7.0.2, download-artifact v8.0.2). Das GitHub-Release legt `gh release create` an, ohne Fremd-Action. `android.yml` baut bis Stufe 6 `assembleDebug`, ab Stufe 6 (Flavors) `assembleDevDebug`.
 - **Asset-Namen** (stabil, für Obtainium): `hapi-linux-x64`, `hapi-linux-x64.sha256`, `hapi-linux-x64.build-info.json`, `hapi-android.apk`, `hapi-android-dev.apk`.
 - **shellcheck** v0.10.0 liegt portabel unter `~/.local/bin/shellcheck` (ohne sudo).
-- **E2E (G5):** `scripts/e2e/dev-e2e.ts` läuft gegen `http://127.0.0.1:3007`. Die Sessions arbeiten in `~/projekte-dev/e2e/<lauf>`.
+- **E2E (G5):** `scripts/e2e/dev-e2e.ts` läuft gegen `http://127.0.0.1:3007`. Die Sessions arbeiten in `~/projekte-dev/e2e/<lauf>`. Ein bestandener Lauf löscht seine Sessions, das Lauf-Verzeichnis und Claudes Transkripte (`~/.claude/projects/-home-kevin-projekte-dev-e2e-*`) wieder, `--keep` behält sie. Ein fehlgeschlagener Lauf bleibt zum Debuggen liegen. `--cleanup` entfernt alle Reste unter `~/projekte-dev/e2e`.
 - **Dev im LAN (2026-12-04, auf Kevins Wunsch):** `/etc/hapi/dev.env` hat `HAPI_LISTEN_HOST=0.0.0.0` und `HAPI_PUBLIC_URL=http://192.168.0.221:3007`, damit die Dev-UI vom PC ohne SSH-Tunnel erreichbar ist. Das ist Klartext-HTTP im LAN, Web-Push/PWA brauchen weiterhin `localhost` oder HTTPS. Sicherung der vorherigen Datei: `~/hapi-secrets/dev.env.bak-20261204`.
 
 ## 1.1 Texte, die HAPI an Claude anhängt
