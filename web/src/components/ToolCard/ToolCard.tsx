@@ -403,6 +403,9 @@ type ToolCardProps = {
     block: ToolCallBlock
 }
 
+/** Tool details hold commands and output, so the dialog uses most of a wide window. */
+export const TOOL_DETAIL_DIALOG_CLASS = 'max-w-[min(1200px,calc(100vw-24px))] md:w-[90vw]'
+
 export function ToolDetailDialogContent(props: {
     block: ToolCallBlock
     metadata: SessionMetadataSummary | null
@@ -419,7 +422,7 @@ export function ToolDetailDialogContent(props: {
         && permission?.answers
         && Object.keys(permission.answers).length > 0
     return (
-        <div className="mt-3 flex max-h-[75vh] flex-col gap-4 overflow-auto">
+        <div className="mt-3 flex max-h-[80vh] flex-col gap-4 overflow-auto">
             <ToolTimingDetails block={props.block} />
             <div>
                 <div className="mb-1 text-xs font-medium text-[var(--app-hint)]">
@@ -575,7 +578,7 @@ function ToolCardInner(props: ToolCardProps) {
                         </button>
                     </DialogTrigger>
                     <DialogContent
-                        className="max-w-2xl"
+                        className={TOOL_DETAIL_DIALOG_CLASS}
                         closeButtonClassName="top-2"
                         aria-describedby={undefined}
                         onCloseAutoFocus={(event) => {
