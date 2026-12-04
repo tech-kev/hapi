@@ -117,7 +117,7 @@ Baseline-Fehlschläge insgesamt: **hub 1, web 8**. Für G2 zählen nur Fehlschl�
 
 **Hinweis zum Tag `stage-2`:** Er zeigt auf `6c11a164` („record gate 2“). Dieser Commit enthält versehentlich 474 schon gestagte Löschungen aus der begonnenen Stufe 3 (ohne die zugehörigen Code-Änderungen). Aus Git gebaut ist `stage-2` deshalb nicht konsistent (`ci` dort rot: fehlende Shared-Module). Gate 2 lief gegen `4dd65d5d` (Build `4dd65d5df320`, clean), das ist der Bezugspunkt für Stufe 2. Ein Umschreiben des Tags ist ein Force-Push und daher ausgeschlossen. Ab `stage-3` ist der Stand wieder konsistent. Vor Doku-Commits prüfe ich jetzt `git diff --cached --stat`.
 
-**Umgebung:** Die Root-Platte der VM hängt zeitweise (IO-Pressure ca. 95 %, `jbd2`/Flush-Worker blockiert). Builds, Tests und Commits dauern dann ein Vielfaches. Zeitkritische Tests (feste Timeouts) können deshalb flaky sein.
+**Umgebung:** Die Root-Platte der VM hängt zeitweise (IO-Pressure ca. 95 %, `jbd2`/Flush-Worker blockiert). Builds, Tests und Commits dauern dann ein Vielfaches. Zeitkritische Tests (feste Timeouts) können deshalb flaky sein. Kevin hat das am Nachmittag des 2026-12-04 auf Host-Seite angegangen, seitdem sollte es deutlich seltener auftreten.
 
 **Claude-Kontingent:** Die E2E-Läufe verbrauchen das 5-Stunden-Kontingent des Kontos (Stand 98 %, Reset 07:20). Das Skript hat deshalb `--session <id>`, um einzelne Schritte nachzuholen.
 
@@ -304,3 +304,14 @@ Quelle: Code-Analyse von `hub/src`. Der Hub importiert zur Laufzeit nichts aus `
 - Doku unter `docs/guide/` und `docs/api/` weiter auf den Fork zuschneiden (siehe Restrisiken).
 - Android: agentenspezifische New-Session-Felder und Chat-Weichen für entfernte Flavors entfernen; Test auf echter Hardware.
 - Toter Rest aus Stufe 3/4 (Gruppen-Layout, Stop-Prepare-Pfad, Locale-Keys) bei Gelegenheit entfernen.
+
+### Server-Nacharbeiten (Review vom 2026-12-04)
+
+Erledigt: globale Regeln und Guard-Hook (`~/.claude/CLAUDE.md`, `~/.claude/settings.json`, `~/.claude/hooks/guard-bash.sh`), Git-Identität global, `AGENTS.md` gekürzt, Test-Leck `claudeRemote.test.ts` behoben, Claude-Update-Ablauf (`scripts/claude-version.sh`).
+
+- **Happy endgültig entfernen:** Der Dienst ist abgeschaltet, aber noch installiert. Später `npm rm -g happy`, `~/.happy` (2,4 GB Logs) löschen und die Unit `/etc/systemd/system/happy-daemon.service` entfernen (Kevin, root).
+- **Backups (B5):** täglicher Timer für `/var/lib/hapi/prod` (sqlite `.backup`) und `~/.claude/projects` (Transkripte, nötig für Resume) auf den NAS.
+- **Monitoring (B11):** z. B. Uptime Kuma auf `/health` von Prod mit Push-Benachrichtigung.
+- **Dev-Runner-Unit neu installieren:** `ops/systemd/user/hapi-dev-runner.service` setzt jetzt `HAPI_CLAUDE_PATH`. Wirksam erst mit dem nächsten `scripts/deploy-dev.sh`, das den Dev-Runner neu startet. Das ist bewusst aufgeschoben, solange Dev-Sessions offen sind. Bis dahin nutzt Dev weiter die Prod-Version über `PATH`.
+- **Aufräumen:** E2E-Cleanup lässt Einträge `projects["/home/kevin/projekte-dev/e2e/…"]` in `~/.claude.json` zurück (aktuell 10).
+- **Sprache für Artefakte** (Code, Commits, Doku) ist noch nicht festgelegt.

@@ -25,6 +25,8 @@ with the next open item.
   deployed **only** via `scripts/deploy-dev.sh [deploy|build|restart|status|logs]`.
 - Prod updates happen **exclusively by Kevin** via `sudo hapi-promote <release>`
   (see `ops/README.md`). Agents never use sudo.
+- Claude Code versions: dev via `scripts/claude-version.sh dev <v>`; prod only by
+  Kevin via `scripts/claude-version.sh promote <v>` (see `ops/README.md`).
 - `/usr/local/bin/hapi` is the prod CLI symlink (managed by `ops/install-prod.sh`);
   do not change it. Do not touch Happy (`~/.happy`). The old test install
   (`hapi-hub`/`hapi-runner`, `~/.hapi`) was removed on 2026-12-04.

@@ -26,7 +26,7 @@ sudo hapi-promote <v> ────┴─► /opt/hapi/prod/releases/<v>/ ─► 
 
 ## Host layout
 
-The VM is `192.168.0.221`. Both hubs bind to `0.0.0.0` (`HAPI_LISTEN_HOST` in the env files) and are reachable in the LAN over plain HTTP.
+The VM is `192.168.0.221` (hostname `hapi-claude-code`). Both hubs bind to `0.0.0.0` (`HAPI_LISTEN_HOST` in the env files) and speak plain HTTP in the LAN. HTTPS for both comes from Kevin's Nginx Proxy Manager with Cloudflare in front.
 
 ```
                  Browser / phone (LAN)
@@ -54,7 +54,7 @@ The VM is `192.168.0.221`. Both hubs bind to `0.0.0.0` (`HAPI_LISTEN_HOST` in th
 - **`~/projekte-dev`** only holds scratch dirs for dev sessions (tests, E2E runs). It contains no code.
 - **CLI.** `/usr/local/bin/hapi` is a symlink to `/opt/hapi/prod/current/hapi`.
 - **Root boundary.** Promote and rollback need root (`/opt/hapi/prod`, `/var/lib/hapi/prod`, `/var/backups/hapi` and the system units are not kevin's). Without root only `hapi-promote --list` and `--dry-run` work. Agents never use sudo, so a session cannot change prod.
-- **Removed:** the old upstream test install (user units `hapi-hub`/`hapi-runner`, `~/.hapi`, `~/.local/share/hapi`) was deleted on 2026-12-04. Happy (`~/.happy`) is separate and still installed.
+- **Removed:** the old upstream test install (user units `hapi-hub`/`hapi-runner`, `~/.hapi`, `~/.local/share/hapi`) was deleted on 2026-12-04. Happy (`~/.happy`, system unit `happy-daemon`) is disabled since 2026-12-04 but still installed.
 
 ## Release and update flow
 
@@ -63,6 +63,22 @@ The VM is `192.168.0.221`. Both hubs bind to `0.0.0.0` (`HAPI_LISTEN_HOST` in th
 3. Build the tagged tree on dev (`scripts/deploy-dev.sh` with HEAD on the tag, clean) so a promotable dev release exists, then check it with `ops/hapi-promote --dry-run v0.37.1-kev.N`.
 4. Promote (Kevin): `sudo hapi-promote v0.37.1-kev.N`. Roll back with `sudo hapi-promote --rollback`.
 5. Android: Obtainium picks up `hapi-android.apk` from the GitHub release.
+
+## Claude Code version
+
+Claude Code is pinned (`DISABLE_AUTOUPDATER=1` in `~/.claude/settings.json`) and updated with `scripts/claude-version.sh` (no sudo):
+
+| | Binary | Changed by |
+|---|---|---|
+| PROD runner, shells | `~/.npm-global/bin/claude` (global npm, via `PATH`) | `scripts/claude-version.sh promote <v>`, interactive, Kevin only |
+| DEV runner | `HAPI_CLAUDE_PATH=~/.local/share/claude-code/dev/node_modules/.bin/claude` (set in the dev runner unit) | `scripts/claude-version.sh dev <v>` |
+
+1. `scripts/claude-version.sh status` shows prod, dev, installed versions and the latest on npm.
+2. `scripts/claude-version.sh dev <v>` installs `<v>` into `~/.local/share/claude-code/versions/<v>/` and points the `dev` symlink at it. The runner resolves the binary per session spawn, so no restart is needed; running sessions keep their binary. It keeps the 3 newest versions plus the dev one.
+3. Test on 3007: start new dev sessions, run `bun scripts/e2e/dev-e2e.ts`.
+4. Kevin, in an SSH shell: `scripts/claude-version.sh promote <v>` (type the version to confirm). It refuses without a TTY.
+
+The global guard hook (`~/.claude/hooks/guard-bash.sh`) blocks `npm -g` installs of Claude Code and `claude update` from sessions.
 
 ## Files in this directory
 

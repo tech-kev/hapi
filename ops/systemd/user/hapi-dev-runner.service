@@ -8,6 +8,8 @@ Type=simple
 EnvironmentFile=/etc/hapi/dev.env
 Environment=PATH=%h/.npm-global/bin:%h/.bun/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 Environment=HAPI_RUNNER_SUPERVISED=1
+# Dev tests Claude Code candidates; switch with scripts/claude-version.sh dev <v>.
+Environment=HAPI_CLAUDE_PATH=%h/.local/share/claude-code/dev/node_modules/.bin/claude
 # deploy-dev.sh restarts the runner explicitly; no mtime-based self-handoff under systemd.
 Environment=HAPI_DISABLE_VERSION_HANDOFF=1
 ExecStart=/opt/hapi/dev/current/hapi runner start-sync --workspace-root %h/projekte-dev
