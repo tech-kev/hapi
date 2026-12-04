@@ -48,6 +48,10 @@ export interface Settings {
     followUpDefault?: 'queue' | 'steer'
     /** Directory new sessions start in (the form asks only for the folder below it). */
     defaultSessionBaseDir?: string
+    /** Instructions every session gets in its system prompt (SOF-22). */
+    systemPrompt?: string
+    /** Folder path → instructions for sessions in that folder or below it. */
+    folderPrompts?: Record<string, string>
     /** Web UI settings synced across browsers (localStorage key → value). */
     webSettings?: Record<string, string>
     /** Bumped on every webSettings write so clients can skip unchanged pulls. */

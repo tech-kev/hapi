@@ -20,7 +20,11 @@ function toHubSettings(settings: Settings): HubSettingsResponse {
         translateInputByDefault: settings.translateInputByDefault === true,
         followUpDefault: settings.followUpDefault === 'queue' ? 'queue' : 'steer',
         peerSpawnDefaults: mergePeerSpawnDefaults(settings.peerSpawnDefaults),
-        ...(settings.defaultSessionBaseDir ? { defaultSessionBaseDir: settings.defaultSessionBaseDir } : {})
+        ...(settings.defaultSessionBaseDir ? { defaultSessionBaseDir: settings.defaultSessionBaseDir } : {}),
+        ...(settings.systemPrompt ? { systemPrompt: settings.systemPrompt } : {}),
+        ...(settings.folderPrompts && Object.keys(settings.folderPrompts).length > 0
+            ? { folderPrompts: settings.folderPrompts }
+            : {})
     }
 }
 
@@ -52,7 +56,9 @@ export function createHubSettingsRoutes(
             parsed.data.sessionSummaryInChat,
             parsed.data.translateInputByDefault,
             parsed.data.followUpDefault,
-            parsed.data.defaultSessionBaseDir
+            parsed.data.defaultSessionBaseDir,
+            parsed.data.systemPrompt,
+            parsed.data.folderPrompt
         ].filter((value) => value !== undefined).length
         if (providedFieldCount > 1) {
             return c.json({ error: 'Update one hub setting per request' }, 400)
@@ -76,6 +82,27 @@ export function createHubSettingsRoutes(
             }
             if (parsed.data.followUpDefault !== undefined) {
                 settings.followUpDefault = parsed.data.followUpDefault
+            }
+            if (parsed.data.systemPrompt !== undefined) {
+                const prompt = parsed.data.systemPrompt?.trim() ?? ''
+                if (prompt) {
+                    settings.systemPrompt = prompt
+                } else {
+                    delete settings.systemPrompt
+                }
+            }
+            if (parsed.data.folderPrompt !== undefined) {
+                const path = parsed.data.folderPrompt.path.length > 1
+                    ? parsed.data.folderPrompt.path.replace(/\/+$/, '')
+                    : parsed.data.folderPrompt.path
+                const prompt = parsed.data.folderPrompt.prompt?.trim() ?? ''
+                const folderPrompts = { ...(current.folderPrompts ?? {}) }
+                if (prompt) {
+                    folderPrompts[path] = prompt
+                } else {
+                    delete folderPrompts[path]
+                }
+                settings.folderPrompts = folderPrompts
             }
             if (parsed.data.defaultSessionBaseDir !== undefined) {
                 const dir = parsed.data.defaultSessionBaseDir?.replace(/\/+$/, '') ?? ''

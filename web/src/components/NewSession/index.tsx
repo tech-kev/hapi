@@ -1,5 +1,5 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { ApiClient } from '@/api/client'
 import { apiErrorMessage } from '@/api/client'
 import type { Machine } from '@/types/api'
@@ -71,6 +71,7 @@ export function NewSession(props: {
         staleTime: 30_000,
         retry: false
     })
+    const queryClient = useQueryClient()
     const hubPeerSpawnDefaults = hubSettingsQuery.data?.peerSpawnDefaults
     // Block Create until hub peerSpawnDefaults settle once. Fresh browsers would
     // otherwise POST mount defaults (default permission) before seeding and bypass a
@@ -96,6 +97,8 @@ export function NewSession(props: {
     const [sessionType, setSessionType] = useState<SessionType>('simple')
     const [worktreeName, setWorktreeName] = useState('')
     const [directoryCreationConfirmed, setDirectoryCreationConfirmed] = useState(false)
+    // SOF-22: edited instructions for the chosen folder; null = show the stored ones.
+    const [folderInstructions, setFolderInstructions] = useState<string | null>(null)
     const [error, setError] = useState<string | null>(null)
     const claudeImportApiAdapter = useMemo<LocalSessionImportApi>(() => ({
         getLocalSessions: (_flavor, cwd, adapterMachineId) => props.api.getClaudeSessions(cwd ?? null, adapterMachineId ?? null),
@@ -233,6 +236,9 @@ export function NewSession(props: {
     )
 
     const trimmedDirectory = directory.trim()
+    const storedFolderInstructions = hubSettingsQuery.data?.folderPrompts?.[trimmedDirectory.replace(/\/+$/, '')] ?? ''
+    // Edits belong to the folder they were made for.
+    useEffect(() => setFolderInstructions(null), [trimmedDirectory])
     const deferredDirectory = useDeferredValue(trimmedDirectory)
     const allPaths = useDirectorySuggestions(machineId, sessions, recentPaths)
 
@@ -565,6 +571,15 @@ export function NewSession(props: {
             const resolvedModel = model !== 'auto' ? model : undefined
             const resolvedEffort = effort !== 'auto' ? effort : undefined
 
+            // Saved before the spawn so the first session already starts with them.
+            if (folderInstructions !== null && folderInstructions.trim() !== storedFolderInstructions.trim()) {
+                const updated = await props.api.updateHubSettings({
+                    folderPrompt: { path: trimmedDirectory, prompt: folderInstructions.trim() || null }
+                })
+                queryClient.setQueryData(queryKeys.hubSettings, updated)
+                setFolderInstructions(null)
+            }
+
             if (selectedClaudeImportSession) {
                 setIsImportingClaudeSession(true)
                 // The reopen launches with the persisted session config, so the
@@ -671,6 +686,21 @@ export function NewSession(props: {
                 onPathClick={handlePathClick}
                 onChooseFolder={props.onChooseFolder ? handleChooseFolderClick : undefined}
             />
+            {trimmedDirectory ? (
+                <details className="px-3 py-2 text-xs" open={Boolean(storedFolderInstructions) || undefined}>
+                    <summary className="cursor-pointer select-none font-medium text-[var(--app-hint)]">
+                        {t('newSession.folderInstructions')}
+                    </summary>
+                    <textarea
+                        aria-label={t('newSession.folderInstructions')}
+                        value={folderInstructions ?? storedFolderInstructions}
+                        onChange={(event) => setFolderInstructions(event.target.value)}
+                        disabled={isFormDisabled}
+                        rows={4}
+                        className="mt-2 w-full resize-y rounded-md border border-[var(--app-border)] bg-[var(--app-bg)] p-2 font-mono text-sm text-[var(--app-fg)] focus:outline-none focus:ring-2 focus:ring-[var(--app-link)] disabled:opacity-50"
+                    />
+                </details>
+            ) : null}
             <SessionTypeSelector
                 sessionType={sessionType}
                 worktreeName={worktreeName}

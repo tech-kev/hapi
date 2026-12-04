@@ -38,6 +38,42 @@ function getNamespace(token: string | null): string | null {
     }
 }
 
+/** Global instructions for every session's system prompt (SOF-22). */
+function GlobalInstructionsEditor(props: {
+    stored: string
+    isSaving: boolean
+    error: string | null
+    onSave: (text: string) => void
+}) {
+    const { t } = useTranslation()
+    const [text, setText] = useState(props.stored)
+    return (
+        <SettingsRow
+            label={t('settings.general.instructions.global')}
+            description={props.error ?? t('settings.general.instructions.global.desc')}
+        >
+            <textarea
+                aria-label={t('settings.general.instructions.global')}
+                value={text}
+                onChange={(event) => setText(event.target.value)}
+                disabled={props.isSaving}
+                rows={12}
+                className="mt-2 w-full resize-y rounded-lg border border-[var(--app-border)] bg-[var(--app-bg)] p-2 font-mono text-sm text-[var(--app-fg)]"
+            />
+            <div className="mt-2 flex justify-end">
+                <button
+                    type="button"
+                    onClick={() => props.onSave(text)}
+                    disabled={props.isSaving || text.trim() === props.stored.trim()}
+                    className="rounded-lg bg-[var(--app-button)] px-3 py-1.5 text-sm text-[var(--app-button-text)] disabled:opacity-50"
+                >
+                    {t('button.save')}
+                </button>
+            </div>
+        </SettingsRow>
+    )
+}
+
 export default function SettingsGeneralPage() {
     const { t, locale, setLocale } = useTranslation()
     const { api, token } = useAppContext()
@@ -220,6 +256,19 @@ export default function SettingsGeneralPage() {
                             </SettingsRow>
                         </>
                     ) : null}
+                </SettingsSection>
+            ) : null}
+            {isOwner && hubSettingsQuery.data ? (
+                <SettingsSection title={t('settings.general.instructions.title')}>
+                    <GlobalInstructionsEditor
+                        key={hubSettingsQuery.data.systemPrompt ?? ''}
+                        stored={hubSettingsQuery.data.systemPrompt ?? ''}
+                        isSaving={hubSettingsMutation.isPending}
+                        error={hubSettingsMutation.error instanceof Error && hubSettingsMutation.variables?.systemPrompt !== undefined
+                            ? hubSettingsMutation.error.message
+                            : null}
+                        onSave={(text) => hubSettingsMutation.mutate({ systemPrompt: text.trim() || null })}
+                    />
                 </SettingsSection>
             ) : null}
             {isOwner && hubSettingsQuery.data ? (

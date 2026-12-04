@@ -12,7 +12,8 @@ import { useLongPress } from '@/hooks/useLongPress'
 import { useAnchoredMenu } from '@/hooks/useAnchoredMenu'
 import { sessionArchiveMutationKey } from '@/hooks/mutations/useSessionActions'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
-import { ArchiveIcon, CopyIcon, PlusIcon } from '@/components/icons'
+import { ArchiveIcon, CopyIcon, InstructionsIcon, MoreHorizontalIcon, PlusIcon } from '@/components/icons'
+import { FolderInstructionsDialog } from '@/components/FolderInstructionsDialog'
 
 // Same liveness the hub archive route accepts.
 export function isArchivable(session: SessionSummary): boolean {
@@ -42,6 +43,7 @@ export function ProjectGroupRow(props: {
     const queryClient = useQueryClient()
     const [menuPoint, setMenuPoint] = useState<{ x: number; y: number } | null>(null)
     const [confirmOpen, setConfirmOpen] = useState(false)
+    const [instructionsOpen, setInstructionsOpen] = useState(false)
     const liveSessions = props.sessions.filter(isArchivable)
 
     const closeMenu = () => setMenuPoint(null)
@@ -125,6 +127,20 @@ export function ProjectGroupRow(props: {
                 onContextMenu={onContextMenu}
             >
                 {props.children}
+                <button
+                    type="button"
+                    aria-label={t('sessions.group.menu')}
+                    title={t('sessions.group.menu')}
+                    aria-haspopup="menu"
+                    onClick={(event) => {
+                        event.stopPropagation()
+                        const rect = event.currentTarget.getBoundingClientRect()
+                        setMenuPoint({ x: rect.left, y: rect.bottom })
+                    }}
+                    className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-[var(--app-hint)] hover:bg-[var(--app-subtle-bg)] hover:text-[var(--app-fg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-link)]"
+                >
+                    <MoreHorizontalIcon className="h-4 w-4" />
+                </button>
             </div>
 
             {menuPoint ? (
@@ -155,6 +171,12 @@ export function ProjectGroupRow(props: {
                             {t('sessions.group.new')}
                         </button>
                     ) : null}
+                    {api ? (
+                        <button type="button" role="menuitem" className={itemClassName} onClick={run(() => setInstructionsOpen(true))}>
+                            <InstructionsIcon className={iconClassName} />
+                            {t('folderSettings.instructions.menu')}
+                        </button>
+                    ) : null}
                     {api && liveSessions.length > 0 ? (
                         <button type="button" role="menuitem" className={itemClassName} onClick={run(() => setConfirmOpen(true))}>
                             <ArchiveIcon className={iconClassName} />
@@ -162,6 +184,15 @@ export function ProjectGroupRow(props: {
                         </button>
                     ) : null}
                 </div>
+            ) : null}
+
+            {instructionsOpen && api ? (
+                <FolderInstructionsDialog
+                    api={api}
+                    directory={directory}
+                    displayName={displayName}
+                    onClose={() => setInstructionsOpen(false)}
+                />
             ) : null}
 
             {confirmOpen ? (

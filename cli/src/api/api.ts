@@ -1,6 +1,7 @@
 import axios from 'axios'
 import type { AgentState, CreateMachineResponse, CreateSessionResponse, RunnerState, Machine, MachineMetadata, Metadata, Session } from '@/api/types'
 import { applyHubSessionSummaryContract } from '@/modules/common/sessionSummaryInstruction'
+import { applyHubUserInstructions } from '@/modules/common/userInstructions'
 import type { LocalResumeTarget, LocalResumeTargetByAgentResponse, ResumableSession } from '@hapi/protocol'
 import {
     AgentStateSchema,
@@ -92,6 +93,7 @@ export class ApiClient {
         if (typeof parsed.data.sessionSummaryContract === 'boolean') {
             applyHubSessionSummaryContract(parsed.data.sessionSummaryContract)
         }
+        applyHubUserInstructions(parsed.data.userInstructions)
 
         const raw = parsed.data.session
 
@@ -148,6 +150,7 @@ export class ApiClient {
         if (typeof parsed.data.sessionSummaryContract === 'boolean') {
             applyHubSessionSummaryContract(parsed.data.sessionSummaryContract)
         }
+        applyHubUserInstructions(parsed.data.userInstructions)
 
         const raw = parsed.data.session
         const metadata = (() => {

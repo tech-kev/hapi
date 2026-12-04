@@ -2,6 +2,7 @@ import { trimIdent } from "@/utils/trimIdent";
 import { withSessionJobInstruction } from "@/modules/common/sessionJobInstruction";
 import { withSessionSummaryInstruction } from "@/modules/common/sessionSummaryInstruction";
 import { buildTitleInstruction } from "@/modules/common/titleInstruction";
+import { withUserInstructions } from "@/modules/common/userInstructions";
 
 /**
  * Base system prompt shared across all configurations
@@ -17,5 +18,5 @@ const BASE_SYSTEM_PROMPT = (() => trimIdent(`
  * commit messages (Claude's own includeCoAuthoredBy setting stays in charge).
  */
 export function getSystemPrompt(): string {
-    return withSessionSummaryInstruction(withSessionJobInstruction(BASE_SYSTEM_PROMPT));
+    return withUserInstructions(withSessionSummaryInstruction(withSessionJobInstruction(BASE_SYSTEM_PROMPT)));
 }

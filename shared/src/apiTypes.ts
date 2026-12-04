@@ -75,7 +75,9 @@ export type CliMessagesResponse = z.infer<typeof CliMessagesResponseSchema>
 export const CreateSessionResponseSchema = z.object({
     session: SessionSchema,
     /** Hub opt-in for AGENT_NOTIFY_SUMMARY prompt injection (default off when omitted). */
-    sessionSummaryContract: z.boolean().optional()
+    sessionSummaryContract: z.boolean().optional(),
+    /** Operator instructions from hub settings (global + the session folder's), appended to the system prompt. */
+    userInstructions: z.string().optional()
 })
 
 export type CreateSessionResponse = z.infer<typeof CreateSessionResponseSchema>
@@ -93,7 +95,11 @@ export const HubSettingsResponseSchema = z.object({
     followUpDefault: MessageDeliveryModeSchema.optional(),
     peerSpawnDefaults: ResolvedPeerSpawnDefaultsSchema,
     /** Directory new sessions start in; the form only asks for the folder name below it. */
-    defaultSessionBaseDir: z.string().nullable().optional()
+    defaultSessionBaseDir: z.string().nullable().optional(),
+    /** Instructions every session gets in its system prompt (set in the web UI, not by agents). */
+    systemPrompt: z.string().optional(),
+    /** Folder path → instructions for sessions in that folder or below it. */
+    folderPrompts: z.record(z.string(), z.string()).optional()
 })
 
 export type HubSettingsResponse = z.infer<typeof HubSettingsResponseSchema>
@@ -108,7 +114,14 @@ export const UpdateHubSettingsRequestSchema = z
         /** Absolute path, or null to clear. */
         defaultSessionBaseDir: z.string().trim().max(4096)
             .refine((value) => value === '' || value.startsWith('/'), { message: 'Must be an absolute path' })
-            .nullable().optional()
+            .nullable().optional(),
+        /** Empty or null clears. */
+        systemPrompt: z.string().max(100_000).nullable().optional(),
+        /** Sets (or with an empty/null prompt clears) the instructions of one folder. */
+        folderPrompt: z.object({
+            path: z.string().trim().min(1).max(4096).refine((value) => value.startsWith('/'), { message: 'Must be an absolute path' }),
+            prompt: z.string().max(100_000).nullable()
+        }).optional()
     })
     .refine(
         (data) =>
@@ -117,7 +130,9 @@ export const UpdateHubSettingsRequestSchema = z
             || data.translateInputByDefault !== undefined
             || data.followUpDefault !== undefined
             || data.peerSpawnDefaults !== undefined
-            || data.defaultSessionBaseDir !== undefined,
+            || data.defaultSessionBaseDir !== undefined
+            || data.systemPrompt !== undefined
+            || data.folderPrompt !== undefined,
         { message: 'At least one hub setting field is required' }
     )
 

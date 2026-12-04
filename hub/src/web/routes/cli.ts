@@ -12,6 +12,8 @@ import {
 } from '@hapi/protocol'
 import { getConfiguration } from '../../configuration'
 import { readSessionSummaryContractEnabled } from '../../config/sessionSummaryContract'
+import { getSettingsFile, readSettingsOrThrowCached } from '../../config/settings'
+import { buildUserInstructions } from '../../config/userInstructions'
 import { stripExternalRefsWhenAwarenessDisabled, externalRefsInMetadataValid } from '../../sync/externalRefsPolicy'
 import { cliMetadataWaitingValid } from '../../sync/waitingMetadataPolicy'
 import { mapExternalRefRouteError } from '../../sync/externalRefErrors'
@@ -69,6 +71,17 @@ function resolveMachineForNamespace(
         return { ok: false, status: 403, error: 'Machine access denied' }
     }
     return { ok: false, status: 404, error: 'Machine not found' }
+}
+
+/** Operator instructions (SOF-22) for the session's folder; a settings read error only drops them. */
+async function readUserInstructions(dataDir: string, session: Session): Promise<string | undefined> {
+    try {
+        const settings = await readSettingsOrThrowCached(getSettingsFile(dataDir))
+        const path = (session.metadata as { path?: unknown } | null)?.path
+        return buildUserInstructions(settings, typeof path === 'string' ? path : null)
+    } catch {
+        return undefined
+    }
 }
 
 export function createCliRoutes(getSyncEngine: () => SyncEngine | null, store?: Store): Hono<CliEnv> {
@@ -186,7 +199,8 @@ export function createCliRoutes(getSyncEngine: () => SyncEngine | null, store?: 
                 )
             const dataDir = getConfiguration().dataDir
             const sessionSummaryContract = await readSessionSummaryContractEnabled(dataDir)
-            return c.json({ session, sessionSummaryContract })
+            const userInstructions = await readUserInstructions(dataDir, session)
+            return c.json({ session, sessionSummaryContract, ...(userInstructions ? { userInstructions } : {}) })
         } catch (error) {
             if (error instanceof SessionIdentityConflictError) {
                 return c.json({ error: error.message }, 409)
@@ -326,9 +340,11 @@ app.post('/sessions/:id/prepare-local-resume', async (c) => {
         }
         const dataDir = getConfiguration().dataDir
         const sessionSummaryContract = await readSessionSummaryContractEnabled(dataDir)
+        const userInstructions = await readUserInstructions(dataDir, resolved.session)
         return c.json({
             session: resolved.session,
-            sessionSummaryContract
+            sessionSummaryContract,
+            ...(userInstructions ? { userInstructions } : {})
         })
     })
 
