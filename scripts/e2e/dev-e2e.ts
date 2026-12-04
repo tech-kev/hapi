@@ -2,7 +2,7 @@
 /**
  * G5 end-to-end check against the DEV hub (never prod).
  *
- *   bun scripts/e2e/dev-e2e.ts [--resumes N] [--skip-fork]
+ *   bun scripts/e2e/dev-e2e.ts [--resumes N] [--skip-fork] [--session <id>]
  *
  * Steps:
  *   (a) spawn a Claude session in YOLO mode, ask it to remember APFELBAUM and create yolo.txt
@@ -33,6 +33,8 @@ if (HUB.includes(':3006')) {
 const args = process.argv.slice(2)
 const resumes = Number(args[args.indexOf('--resumes') + 1] ?? 1) || 1
 const skipFork = args.includes('--skip-fork')
+// Reuse an existing E2E session (already holding the word) and only run (e) + (d).
+const reuseSession = args.includes('--session') ? args[args.indexOf('--session') + 1] : null
 
 function readKeyValueFile(path: string): Record<string, string> {
     const out: Record<string, string> = {}
@@ -145,6 +147,19 @@ async function ask(sessionId: string, text: string): Promise<string> {
     throw new Error(`timeout waiting for reply to: ${text.slice(0, 40)}`)
 }
 
+/** Send a slash command (e.g. /clear) and wait until Claude is idle again. */
+async function command(sessionId: string, text: string): Promise<void> {
+    await api('POST', `/sessions/${sessionId}/messages`, { text, localId: `e2e-cmd-${Date.now()}` })
+    const deadline = Date.now() + TURN_TIMEOUT_MS
+    await sleep(5000)
+    while (Date.now() < deadline) {
+        const s = await session(sessionId)
+        if (!s.thinking) { await sleep(3000); if (!(await session(sessionId)).thinking) return }
+        await sleep(2000)
+    }
+    throw new Error(`timeout waiting for ${text}`)
+}
+
 async function waitActive(sessionId: string, active: boolean, timeoutMs = 90_000): Promise<void> {
     const deadline = Date.now() + timeoutMs
     while (Date.now() < deadline) {
@@ -161,13 +176,7 @@ function check(step: string, ok: boolean, detail: string): void {
     console.log(`${ok ? 'PASS' : 'FAIL'} ${step}: ${detail}`)
 }
 
-async function main(): Promise<void> {
-    await login()
-    const machines = await api<any>('GET', '/machines')
-    const list: any[] = machines.machines ?? machines
-    const machine = list.find((m) => m.active !== false) ?? list[0]
-    if (!machine) throw new Error('no machine online (is hapi-dev-runner running?)')
-
+async function runSpawnAndResume(machine: any): Promise<string> {
     const runDir = join(WORKSPACE, new Date().toISOString().replace(/[:.]/g, '-'))
     mkdirSync(runDir, { recursive: true })
     console.log(`machine ${machine.id}, workspace ${runDir}`)
@@ -190,7 +199,6 @@ async function main(): Promise<void> {
     const file = join(runDir, 'yolo.txt')
     const content = existsSync(file) ? readFileSync(file, 'utf-8').trim() : '<missing>'
     check('b file', content === 'ok', `yolo.txt=${JSON.stringify(content)}`)
-    const firstUser = (await messages(sessionId)).find((m) => role(m) === 'user')
 
     // (c) end + resume (N times)
     for (let i = 1; i <= resumes; i++) {
@@ -203,15 +211,42 @@ async function main(): Promise<void> {
         check(`c resume #${i}`, r.toUpperCase().includes(WORD), `session ${sessionId}: ${JSON.stringify(r.slice(0, 80))}`)
     }
 
+    return sessionId
+}
+
+async function main(): Promise<void> {
+    await login()
+    const machines = await api<any>('GET', '/machines')
+    const list: any[] = machines.machines ?? machines
+    const machine = list.find((m) => m.active !== false) ?? list[0]
+    if (!machine) throw new Error('no machine online (is hapi-dev-runner running?)')
+
+    let sessionId: string
+    if (reuseSession) {
+        sessionId = reuseSession
+        const s = await session(sessionId)
+        if (!s.active) {
+            const resumed = await api<any>('POST', `/sessions/${sessionId}/resume`)
+            sessionId = resumed.sessionId ?? sessionId
+            await waitActive(sessionId, true)
+        }
+    } else {
+        sessionId = await runSpawnAndResume(machine)
+    }
+
     // (e) fork from the first message (before /clear so the source transcript has the word)
     if (!skipFork) {
         try {
-            const body = firstUser?.localId ? { messageLocalId: firstUser.localId } : { latestCompleted: true }
+            // A fork at message N keeps the turns before N, so fork at the
+            // second user message to keep exactly the first turn.
+            const users = (await messages(sessionId)).filter((m) => role(m) === 'user' && m.localId)
+            const second = users[1]
+            const body = second?.localId ? { messageLocalId: second.localId } : { latestCompleted: true }
             const fork = await api<any>('POST', `/sessions/${sessionId}/fork`, body)
             const forkId: string = fork.sessionId
             await waitActive(forkId, true)
             const r = await ask(forkId, 'Welches Wort solltest du dir merken? Antworte nur mit dem Wort.')
-            check('e fork', r.toUpperCase().includes(WORD), `fork ${forkId} (${firstUser?.localId ? 'first message' : 'latest'}): ${JSON.stringify(r.slice(0, 80))}`)
+            check('e fork', r.toUpperCase().includes(WORD), `fork ${forkId} (${second?.localId ? 'after first turn' : 'latest'}): ${JSON.stringify(r.slice(0, 80))}`)
             await api('POST', `/sessions/${forkId}/archive`).catch(() => undefined)
         } catch (error) {
             check('e fork', false, error instanceof Error ? error.message : String(error))
@@ -219,9 +254,8 @@ async function main(): Promise<void> {
     }
 
     // (d) /clear
-    const cleared = await api<any>('POST', `/sessions/${sessionId}/clear`)
-    sessionId = cleared.sessionId ?? sessionId
-    await sleep(3000)
+    // Claude sessions handle /clear natively (the hub /clear route is for shared sessions).
+    await command(sessionId, '/clear')
     const rc = await ask(sessionId, 'Welches Wort solltest du dir merken? Wenn du es nicht weißt, antworte nur mit UNBEKANNT.')
     check('d clear', !rc.toUpperCase().includes(WORD), JSON.stringify(rc.slice(0, 80)))
 

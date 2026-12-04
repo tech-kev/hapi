@@ -16,7 +16,7 @@ Upstream: `tiann/hapi`. Basis ist Commit `310bc538` (lokaler Tag `base-upstream`
 - [x] 0.6 Prod-Betrieb als Dateien (`ops/`)
 - [x] 0.7 `CLAUDE.md`
 - [x] 0.8 Eigene Workflows (ci, android, release)
-- [ ] Gate Stufe 0, Tag `stage-0`
+- [x] Gate Stufe 0, Tag `stage-0`
 
 ### Stufe 1: Fixes
 - [ ] 1.1 Co-Authored-By/hapi.run-Auftrag aus dem System-Prompt entfernen
@@ -95,6 +95,16 @@ Baseline-Fehlschläge insgesamt: **hub 1, web 8**. Für G2 zählen nur Fehlschl�
 | relay | 1 254 |
 | website | 3 373 |
 | **Summe** | **422 285** |
+
+## Gate-Protokoll
+
+| Stufe | G1 | G2 | G3/G4 | G5 | G6 | G7 |
+|---|---|---|---|---|---|---|
+| 0 | grün | keine neuen Fehlschläge: cli 1 Timing-Flake (`sessionScanner` 3,5-s-Fenster unter IO-Last, einzeln grün), hub 0 (Cursor-Flake diesmal grün), web 8 (Baseline), shared/relay 0, parity 49/49 | Build sauber (`0.37.1-kev.0`, `91ae5354` und Folgecommits), Health ok (erster Start brauchte 180 s wegen IO) | a–c ok (Lauf 1), e (Fork nach dem ersten Turn) und d (`/clear` → UNBEKANNT) ok (Lauf 2 mit `--session`) | n/a | unverändert |
+
+**Umgebung:** Die Root-Platte der VM hängt zeitweise (IO-Pressure ca. 95 %, `jbd2`/Flush-Worker blockiert). Builds, Tests und Commits dauern dann ein Vielfaches. Zeitkritische Tests (feste Timeouts) können deshalb flaky sein.
+
+**Claude-Kontingent:** Die E2E-Läufe verbrauchen das 5-Stunden-Kontingent des Kontos (Stand 98 %, Reset 07:20). Das Skript hat deshalb `--session <id>`, um einzelne Schritte nachzuholen.
 
 ## Entscheidungen
 
