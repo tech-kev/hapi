@@ -35,7 +35,7 @@ Upstream: `tiann/hapi`. Basis ist Commit `310bc538` (lokaler Tag `base-upstream`
 - [x] Gate Stufe 3 (mit G6), Tag `stage-3`
 
 ### Stufe 4: Flotten-Funktionen entfernen
-- [ ] 4.1 Kartierung
+- [x] 4.1 Kartierung
 - [ ] 4.2 Entfernen
 - [ ] Gate Stufe 4 (mit G6), Tag `stage-4`
 
@@ -203,6 +203,20 @@ Die Kartierung lief per Subagent, siehe Abschnitt „Kartierung“ unten. Was en
 **Toter Rest (räumt 7.1 bzw. 6.6 ab):** Web: Listen-Fork in `SessionList` (nur Codex meldete `forkCurrent`), `setModelReasoningEffort`/`collaborationMode` in `useSessionActions`, `codexStatusLabels`/`codexSlashCommands`-Zweige für andere Flavors. Hub: `prepareOnly`/`preparationLease` in `rpcGateway.killSession` (nur für die OpenCode-Drain-Route). CLI: `prepareSessionStop` im Runner ist ein No-op, `utils/isLinkedGitWorktree`. Android: Codex-Plan-Aktionen und agentenspezifische Felder im New-Session-Formular.
 
 **Datenbank:** keine Migration. Spalten und Tabellen der entfernten Agenten (z. B. Codex-Thread-IDs in den Metadaten) bleiben unangetastet.
+
+## 4.1 Kartierung der Flotten-Funktionen (Stand `stage-3`)
+
+| Funktion | Dateien | Abhängigkeiten / Verflechtung | Datenbank |
+|---|---|---|---|
+| **Peers** (`list_peers`, `inspect_peer`, `ping_peer`, `spawn_peer`; `archive_peer` und `search_peers` gibt es im Code nicht) | CLI: MCP-Tools in `claude/utils/startHappyServer.ts`, `modules/common/peerTools.ts`, `modules/pingPeer/*`, `modules/spawnPeer/*`, Befehle `pingPeer`, `inspectPeer`, `spawnPeer`, `setMode` (+ Registry); Hub: `config/peerSpawnDefaults.ts`, Peer-Defaults in `routes/machines.ts` und `routes/hubSettings`; Shared: `peerSpawnDefaults.ts`, `peerParentStamp`; Web: Peer-Defaults in `routes/settings/general.tsx`, `NewSession/preferences.ts`; Android: keine Peer-UI außer Mentions | `modules/activity/activity.ts` nutzt die HTTP-Helfer aus `pingPeer` (Token, JWT, Header) → werden nach `modules/common/hubHttp.ts` verschoben. Jeder Maschinen-Spawn liest `peerSpawnDefaults` (Agent, Permission, Modell) → wird auf feste Claude-Defaults reduziert | keine Tabelle; Key `peerSpawnDefaults` in `settings.json` bleibt stehen |
+| **Citation-Steer** | `shared/src/sessionCitation.ts` (Steer-Text), `cli/src/claude/utils/systemPrompt.ts`, Web `lib/sessionReference.ts` (Steer-Suffix), Composer-@Mentions (Web `HappyComposer`, Android `Mentions.kt`) | Steer verweist auf `inspect_peer`. `extractSessionCitationIds`/`normalizeSessionIdPrefix` nutzt auch die Session-Suche → bleiben | keine |
+| **Session-Gruppen** | Hub: `groupLeaderId` in `routes/machines.ts`, `syncEngine` (Spawn-Arg `groupLeaderId`), `sessionCache.transferGroupMembership`; Web: `lib/sessionGroups.ts`, `DissolveGroupDialog`, Gruppen-Code in `SessionList` | nur über `spawn_peer` entstanden | Feld `groupLeaderId` in `sessions.metadata` (JSON) bleibt |
+| **Boards** | nicht vorhanden (nur der AGY-`/swarm`-Befehl, Rest in `shared/src/slashCommands.ts`) | – | – |
+| **Work-Graph / Work-Ads / A2A** (dasselbe: A2A-RFC Layer 1) | Hub: `routes/workGraph.ts`, `store/workGraph.ts`, `store/workGraphStore.ts`, `sync/workGraphNotifyIngest.ts`, Aufrufe in `syncEngine`, `sessionCache`, `startHub.ts` (Principal), Capability `workGraph` in `server.ts`; Shared: `workGraph.ts`; Web: Typen in `types/api.ts`; Android: Typen in `ApiResponses.kt` | `AGENT_NOTIFY_SUMMARY` bleibt (Push nutzt es), nur die Work-Ad-Ableitung fällt weg | `events`, `event_links` bleiben (Migration v22→v23) |
+| **Voice-Assistent** | Hub: `routes/voice.ts`, `qwenProxyHandler.ts`, Gemini-Proxy + WS-Upgrade in `server.ts`, `voiceSystemPromptParam.ts`, `config/providerCredentials.ts`, Voice-Keys in `settings.ts`; Shared: `voice.ts`, `voicePersonality.ts`, `voicePickerCatalog.ts`, `voicePromptLayers.ts`; Web: `realtime/**`, `api/voice.ts`, `routes/settings/voice.tsx`, Voice-Hooks und -Libs, Verflechtung in `App.tsx`, `router.tsx`, `SessionChat`, `HappyComposer`, `ComposerButtons` | npm: `@elevenlabs/client`, `@elevenlabs/react` | keine; Provider-Keys in `settings.json` bleiben stehen |
+| **Diktat-Provider** | Web: `hooks/useDictation.ts`, `useRealtimeDictation.ts`, `useVoiceInputPreferences.ts`, `lib/dictationSend.ts`, `lib/composerDictateShortcut.ts`, `components/settings/transcriptionProviders.ts`, `TranscriptionProviderOnboard.tsx`; Hub: `/voice/transcription*`; Android: `Dictation.kt`, `MediaRecorderDictation.kt`, `RECORD_AUDIO` im Manifest, Composer-Button | hängt an denselben Hub-Routen und Provider-Keys wie Voice | keine |
+
+**Plan 4.2:** Peers samt Citation-Steer, Gruppen, Work-Graph, Voice und Diktat komplett aus CLI, Hub, Web, Shared und Android entfernen. Datenbank-Tabellen und alte `settings.json`-Keys bleiben. Der Hub ignoriert unbekannte Settings-Keys bereits. Toter Rest wird nach dem Entfernen hier ergänzt.
 
 ## Analyse 0.5: Zugriffe des Hubs außerhalb von HAPI_HOME
 
