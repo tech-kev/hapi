@@ -134,6 +134,7 @@ Baseline-Fehlschl채ge insgesamt: **hub 1, web 8**. F체r G2 z채hlen nur Fehlschl�
 - **Asset-Namen** (stabil, f체r Obtainium): `hapi-linux-x64`, `hapi-linux-x64.sha256`, `hapi-linux-x64.build-info.json`, `hapi-android.apk`, `hapi-android-dev.apk`.
 - **shellcheck** v0.10.0 liegt portabel unter `~/.local/bin/shellcheck` (ohne sudo).
 - **E2E (G5):** `scripts/e2e/dev-e2e.ts` l채uft gegen `http://127.0.0.1:3007`. Die Sessions arbeiten in `~/projekte-dev/e2e/<lauf>`.
+- **Dev im LAN (2026-12-04, auf Kevins Wunsch):** `/etc/hapi/dev.env` hat `HAPI_LISTEN_HOST=0.0.0.0` und `HAPI_PUBLIC_URL=http://192.168.0.221:3007`, damit die Dev-UI vom PC ohne SSH-Tunnel erreichbar ist. Das ist Klartext-HTTP im LAN, Web-Push/PWA brauchen weiterhin `localhost` oder HTTPS. Sicherung der vorherigen Datei: `~/hapi-secrets/dev.env.bak-20261204`.
 
 ## 1.1 Texte, die HAPI an Claude anh채ngt
 
