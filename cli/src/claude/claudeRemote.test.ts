@@ -1617,11 +1617,30 @@ describe('claudeRemote compact summary promotion', () => {
     } as unknown as SDKMessage;
 
     let transcriptDir: string | null = null;
+    // Transcripts are written under getProjectPath(), i.e. the Claude config
+    // dir. Point it at a throwaway dir so runs never touch ~/.claude/projects.
+    let claudeConfigDir: string | null = null;
+    let previousClaudeConfigDir: string | undefined;
+
+    beforeEach(async () => {
+        previousClaudeConfigDir = process.env.CLAUDE_CONFIG_DIR;
+        claudeConfigDir = await mkdtemp(join(tmpdir(), 'claude-config-'));
+        process.env.CLAUDE_CONFIG_DIR = claudeConfigDir;
+    });
 
     afterEach(async () => {
         if (transcriptDir) {
             await rm(transcriptDir, { recursive: true, force: true });
             transcriptDir = null;
+        }
+        if (previousClaudeConfigDir === undefined) {
+            delete process.env.CLAUDE_CONFIG_DIR;
+        } else {
+            process.env.CLAUDE_CONFIG_DIR = previousClaudeConfigDir;
+        }
+        if (claudeConfigDir) {
+            await rm(claudeConfigDir, { recursive: true, force: true });
+            claudeConfigDir = null;
         }
     });
 
