@@ -228,6 +228,42 @@ describe('alive incremental events', () => {
         }
     })
 
+    it('keeps a session idle for a prompt scheduled later and marks the turn on release', async () => {
+        const store = new Store(':memory:')
+        const io = { of: () => ({ to: () => ({ emit() {} }) }) }
+        const engine = new SyncEngine(store, io as never, new RpcRegistry(), { broadcast() {} } as never)
+        try {
+            const session = engine.getOrCreateSession(
+                'session-scheduled-idle',
+                { path: '/tmp/project', host: 'localhost' },
+                { requests: {}, completedRequests: {} },
+                'default'
+            )
+            engine.handleSessionAlive({ sid: session.id, time: Date.now(), thinking: false })
+
+            const scheduledAt = Date.now() + 60_000
+            await engine.sendMessage(session.id, {
+                text: 'later',
+                localId: 'scheduled-later',
+                scheduledAt,
+                sentFrom: 'webapp'
+            })
+            expect(engine.getSession(session.id)?.thinking).toBe(false)
+
+            const releaseNow = Date.now
+            Date.now = () => scheduledAt + 1
+            try {
+                engine.handleSessionAlive({ sid: session.id, time: scheduledAt, thinking: false })
+                ;(engine as unknown as { expireInactive(): void }).expireInactive()
+            } finally {
+                Date.now = releaseNow
+            }
+            expect(engine.getSession(session.id)?.thinking).toBe(true)
+        } finally {
+            engine.stop()
+        }
+    })
+
     it('does not revive inactive sessions or refresh liveness when marking queued thinking', () => {
         const store = new Store(':memory:')
         const events: SyncEvent[] = []

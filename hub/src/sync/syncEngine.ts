@@ -1561,7 +1561,11 @@ export class SyncEngine {
         this.sessionCache.reconcileKeepaliveIdle()
         // Piggybacked on the inactivity tick; not a logical part of expireInactive
         // but shares its 5s cadence (avoids a second timer).
-        this.messageService.releaseMatureScheduledMessages(Date.now(), new Set(this.historyActionsInFlight))
+        const matured = this.messageService.releaseMatureScheduledMessages(Date.now(), new Set(this.historyActionsInFlight))
+        // A scheduled prompt starts its turn when it is released, not when it was sent.
+        for (const sessionId of matured) {
+            this.markPromptQueued(sessionId, Date.now())
+        }
         this.reconcileDerivedToolWork()
     }
 
@@ -1682,7 +1686,10 @@ export class SyncEngine {
         if (this.historyActionsInFlight.has(sessionId)) {
             throw new Error('Conversation history action already in progress')
         }
-        if (!this.sessionCache.getSession(sessionId)?.thinking) {
+        // A prompt scheduled for later must not show the agent as working now;
+        // the release tick marks the turn when it is delivered.
+        const deferred = payload.scheduledAt != null && payload.scheduledAt > Date.now()
+        if (!deferred && !this.sessionCache.getSession(sessionId)?.thinking) {
             this.automaticTitleSuggestionService.onTurnStarted(sessionId)
         }
         const steer = await this.followUpSteers(sessionId, payload)
@@ -1700,8 +1707,19 @@ export class SyncEngine {
                 { touchUpdatedAt: false })
             this.sessionCache.refreshSession(actualSessionId)
         }
+        if (deferred) {
+            this.sessionCache.recordSessionActivity(actualSessionId, Date.now())
+            return
+        }
         this.sessionCache.markMessageQueued(actualSessionId, Date.now(), activeTurnStartedAt)
         this.sessionCache.recordSessionActivity(actualSessionId, Date.now())
+    }
+
+    private markPromptQueued(sessionId: string, now: number): void {
+        if (!this.sessionCache.getSession(sessionId)?.thinking) {
+            this.automaticTitleSuggestionService.onTurnStarted(sessionId)
+        }
+        this.sessionCache.markMessageQueued(sessionId, now, now)
     }
 
     /**

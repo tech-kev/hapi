@@ -1251,7 +1251,7 @@ export class MessageService {
      * has already shift()-ed the row when cancel arrives, a non-positive cancel
      * ACK leaves the row indeterminate; only an explicit consumed ACK stamps it
      * invoked. See messageService.test.ts "cancel × mature race". */
-    releaseMatureScheduledMessages(now: number, skipSessionIds?: ReadonlySet<string>): void {
+    releaseMatureScheduledMessages(now: number, skipSessionIds?: ReadonlySet<string>): ReadonlySet<string> {
         const mature = this.store.messages.getMatureScheduledMessages(now)
         const maturedSessionIds = new Set<string>()
         const deliveryGateBySession = new Map<string, boolean>()
@@ -1292,5 +1292,6 @@ export class MessageService {
         for (const sessionId of maturedSessionIds) {
             this.publisher.emit({ type: 'scheduled-matured', sessionId })
         }
+        return maturedSessionIds
     }
 }
