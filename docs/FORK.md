@@ -37,7 +37,7 @@ Upstream: `tiann/hapi`. Basis ist Commit `310bc538` (lokaler Tag `base-upstream`
 ### Stufe 4: Flotten-Funktionen entfernen
 - [x] 4.1 Kartierung
 - [x] 4.2 Entfernen
-- [ ] Gate Stufe 4 (mit G6), Tag `stage-4`
+- [x] Gate Stufe 4 (mit G6), Tag `stage-4`
 
 ### Stufe 5: Login mit Benutzername und Passwort
 - [ ] 5.1 Admin-Konto im Hub · 5.2 `hapi setup` · 5.3 Login-Endpunkt · 5.4 Token-Login raus · 5.5 Web-UI · 5.6 Android · 5.7 Dev-Konto · 5.8 Tests
@@ -100,6 +100,7 @@ Baseline-Fehlschläge insgesamt: **hub 1, web 8**. Für G2 zählen nur Fehlschl�
 
 | Stufe | G1 | G2 | G3/G4 | G5 | G6 | G7 |
 |---|---|---|---|---|---|---|
+| 4 | grün | hub 0 (1579 ok), cli 0 (1908 ok), shared 0, web 8 Baseline, parity 49/49 (Goldens neu: kürzerer Prompt, weniger Tools) | `3f443a26f386, clean`, Health ok | 6/6 | `android` grün (Run 47381387732), `ci` grün | unverändert |
 | 3 | grün | hub 0 (1721 ok), cli 0 (2198 ok), shared 0 (498 ok), web 8 Baseline + 1 Flake (`shiki-loader`, einzeln grün), parity 49/49 (Goldens neu erzeugt) | `3212e8266590, clean`, Health ok | 6/6 | `android` grün (Run 47372007395) | unverändert |
 | 2 | grün | hub 0 (2248 ok), cli 0 (6172 ok), shared 0, web 8 Baseline + 1 Flake (`shiki-loader` nur im Volllauf, einzeln grün, Ursache: Lockfile-Neuauflösung von `@shikijs/*` nach Entfernen der Workspaces), parity 49/49 | `4dd65d5df320, clean`, Health ok (Units ohne `--no-relay`) | 6/6 | n/a | unverändert |
 | 1 | grün | cli 0, hub 0, web 8 (Baseline), shared/relay 0, parity 49/49 | `0.37.1-kev.0 (6cab1bbda962, clean)`, Health ok | 8/8 inkl. **3 Resumes hintereinander** (APFELBAUM jedes Mal), Fork, `/clear` | n/a | unverändert |
