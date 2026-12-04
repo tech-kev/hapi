@@ -26,7 +26,7 @@ Upstream: `tiann/hapi`. Basis ist Commit `310bc538` (lokaler Tag `base-upstream`
 - [x] Gate Stufe 1, Tag `stage-1`
 
 ### Stufe 2: Randmodule entfernen
-- [ ] iOS · Relay/Tunnel · Benachrichtigungskanäle · iOS-Push/Push-Relay · Passkeys · website/Docs-Site · Promo
+- [x] iOS · Relay/Tunnel · Benachrichtigungskanäle · iOS-Push/Push-Relay · Passkeys (Android-UI erst in 5.6) · website/Docs-Site · Promo
 - [ ] Gate Stufe 2, Tag `stage-2`
 
 ### Stufe 3: Nur noch Claude Code
@@ -168,6 +168,18 @@ PR #1934 diente nur als Referenz (lokaler Branch `pr-1934`), es gab keinen Cherr
 - Fork (`forkedFrom` bzw. `--fork-session`), Rewind (`metadata.claudeRewind`) und `/clear` (remote über `clearSessionId`, lokal im Hook `source=clear`) entschärfen den Guard. Danach werden neue IDs normal übernommen.
 - **Grenze:** Der Guard gilt nur für den ersten Resume eines Prozesses, also den Pfad Reopen/Resume vom Hub. Turns, die nach einem Mismatch in B laufen, sind beim nächsten Resume nicht dabei, weil dann A fortgesetzt wird. Das Event weist darauf hin.
 - Tests: `cli/src/claude/session.resumeGuard.test.ts` (10 Fälle).
+
+## Stufe 2: Randmodule entfernt
+
+Die Kartierung lief per Subagent, siehe Abschnitt „Kartierung“ unten. Was entfernt wurde:
+- **iOS:** `ios/`, `hub/src/push-ios` (APNs), iOS-Plattform in `/api/devices/register` (nur noch `phone`/`wear`), pbxproj in den Release-Skripten. Alte `fcm_devices`-Zeilen mit `platform='ios'` bleiben in der DB und werden nie ausgewählt.
+- **Relay/Tunnel:** `relay/`, `hub/src/tunnel`, tunwg (Download-Skript, `shared/tools/tunwg`, eingebettete Assets in der CLI), `--relay`/`--no-relay`, die Relay-Startseite und die QR-Codes im Hub, `HAPI_RELAY_*`, `HAPI_OFFICIAL_WEB_URL`. Unbekannte Flags ignoriert `hapi hub` weiterhin, `--no-relay` in den Units schadet also nicht. Ab Stufe 2 steht es nicht mehr in den Units.
+- **Benachrichtigungen:** Telegram (Bot, initData-Login, `/api/bind`, Web-Mini-App-Code) und ServerChan sind raus. WxPusher, WeCom und QQ gab es im Code nicht. Die `users`-Tabelle bleibt, ihr Code ist entfernt. Alte Keys in `settings.json` werden ignoriert und bleiben in der Datei stehen.
+- **Push-Relay:** `hub/src/push-native`, `androidRelayService`. `HAPI_ANDROID_PUSH` kennt nur noch `auto|fcm|off`, wobei `auto` FCM bedeutet, wenn ein Service-Account gesetzt ist, sonst off.
+- **Passkeys:** `shared/src/passkey.ts`, Hub-Routen, Web-UI, Passkey-Site, `@simplewebauthn/*`. Die Tabelle `passkey_credentials` bleibt; `PASSKEY_CREDENTIALS_TABLE_SQL` braucht die Migration v35→v36 weiterhin. **Ausnahme Android:** Die Passkey-UI der App wird erst in 5.6 entfernt, zusammen mit dem Umbau von Login und Pairing. Es sind dieselben Screens; die Hub-Seite ist schon weg.
+- **website/ und Docs-Site:** `website/`, `docs/.vitepress`, `docs/package.json`, `docs/public`, `build:site`. `docs/` ist reines Markdown. Gelöscht wurden außerdem `native-apps.md`, `why-hapi.md`, `faq.md`, `privacy.md`, `index.md`, die Scroll-Profile und die Performance-JSON. `notifications.md` ist für den Fork neu geschrieben. Den Rest der Doku überarbeitet 7.2.
+- **Promo:** `nativeAppPromo` samt Button, Sheet und Store-Links. Der About-Link zeigt jetzt auf das Fork-Repo.
+- **Web-Login** bis Stufe 5: nur Token-Login (`accessToken`). Telegram-, Bind- und Passkey-Modi sind raus.
 
 ## Analyse 0.5: Zugriffe des Hubs außerhalb von HAPI_HOME
 
