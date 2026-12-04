@@ -136,6 +136,8 @@ Baseline-Fehlschläge insgesamt: **hub 1, web 8**. Für G2 zählen nur Fehlschl�
 - **E2E (G5):** `scripts/e2e/dev-e2e.ts` läuft gegen `http://127.0.0.1:3007`. Die Sessions arbeiten in `~/projekte-dev/e2e/<lauf>`. Ein bestandener Lauf löscht seine Sessions, das Lauf-Verzeichnis und Claudes Transkripte (`~/.claude/projects/-home-kevin-projekte-dev-e2e-*`) wieder, `--keep` behält sie. Ein fehlgeschlagener Lauf bleibt zum Debuggen liegen. `--cleanup` entfernt alle Reste unter `~/projekte-dev/e2e`.
 - **Dev im LAN (2026-12-04, auf Kevins Wunsch):** `/etc/hapi/dev.env` hat `HAPI_LISTEN_HOST=0.0.0.0` und `HAPI_PUBLIC_URL=http://192.168.0.221:3007`, damit die Dev-UI vom PC ohne SSH-Tunnel erreichbar ist. Das ist Klartext-HTTP im LAN, Web-Push/PWA brauchen weiterhin `localhost` oder HTTPS. Sicherung der vorherigen Datei: `~/hapi-secrets/dev.env.bak-20261204`.
 
+- **Deutsche Übersetzung (2026-12-04):** Web `web/src/lib/locales/de.ts` und Android `values-de/strings.xml`. Im Web fehlen bewusst die Keys entfernter Features (Codex-/Pi-/OpenCode-/Cursor-Import, Voice), dort greift der englische Fallback. Android ist vollständig, weil Lint `MissingTranslation` prüft. Neue Web-Keys gehören in `en.ts` und `de.ts`. Ansprache: „du“, „Rechner“ für machine, „Entwürfe“ für Scratchlist.
+
 ## 1.1 Texte, die HAPI an Claude anhängt
 
 Der Auftrag „Co-Authored-By: HAPI / via [HAPI](https://hapi.run)“ und `shouldIncludeCoAuthoredBy` sind entfernt. Für Attributionen gilt damit allein Claudes eigene Einstellung `includeCoAuthoredBy`. Die Parity-Goldens sind angepasst (15 Dateien, 17 Vorkommen).
