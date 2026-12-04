@@ -57,7 +57,7 @@ describe('GET/PUT /api/hub-settings', () => {
         expect((await put({ defaultSessionBaseDir: 'relative/dir' })).status).toBe(400)
         const set = await put({ defaultSessionBaseDir: '/home/kevin/projekte/' })
         expect(set.status).toBe(200)
-        expect((await set.json()).defaultSessionBaseDir).toBe('/home/kevin/projekte')
+        expect(((await set.json()) as { defaultSessionBaseDir?: string }).defaultSessionBaseDir).toBe('/home/kevin/projekte')
 
         const cleared = await put({ defaultSessionBaseDir: null })
         expect(await cleared.json()).not.toHaveProperty('defaultSessionBaseDir')
