@@ -72,6 +72,7 @@ import app.hapi.companion.feature.share.ShareTargetController
 import app.hapi.companion.feature.settings.SettingsGeneralScreen
 import app.hapi.companion.feature.settings.SettingsHubScreen
 import app.hapi.companion.feature.settings.SettingsViewModel
+import app.hapi.companion.feature.settings.WebSettingsSync
 import app.hapi.companion.feature.settings.StorageScreen
 import app.hapi.companion.feature.settings.StorageViewModel
 import app.hapi.companion.feature.settings.UsageScreen
@@ -863,6 +864,7 @@ private class SettingsViewModelHolder(
         fetchHealth = { hubGraph.session.api.health() },
         scope = scope,
         probeHealth = probeHealth,
+        webSettingsSync = WebSettingsSync.create(graph, hubGraph.session.api),
     )
 
     override fun onCleared() {

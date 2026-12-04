@@ -49,6 +49,8 @@ class SettingsViewModel(
     private val scope: CoroutineScope,
     /** Kick off the About hub probe eagerly (default) or skip it. */
     probeHealth: Boolean = true,
+    /** Mirrors appearance/language changes to the hub for the web UI (SOF-16). */
+    private val webSettingsSync: WebSettingsSync? = null,
 ) {
 
     val themeSettings: StateFlow<ThemeSettings> = themePrefs.settings
@@ -76,7 +78,10 @@ class SettingsViewModel(
     }
 
     fun setThemeMode(mode: ThemeMode) {
-        scope.launch { themePrefs.setMode(mode) }
+        scope.launch {
+            themePrefs.setMode(mode)
+            runCatching { webSettingsSync?.pushThemeMode(mode) }
+        }
     }
 
     fun setDynamicColor(enabled: Boolean) {
@@ -84,11 +89,17 @@ class SettingsViewModel(
     }
 
     fun setPreset(preset: ColorThemePreset) {
-        scope.launch { themePrefs.setPreset(preset) }
+        scope.launch {
+            themePrefs.setPreset(preset)
+            runCatching { webSettingsSync?.pushPreset(preset) }
+        }
     }
 
     fun setLanguage(language: AppLanguage) {
-        scope.launch { languagePrefs.setLanguage(language) }
+        scope.launch {
+            languagePrefs.setLanguage(language)
+            runCatching { webSettingsSync?.pushLanguage(language) }
+        }
     }
 
     fun retryHubInfo() {

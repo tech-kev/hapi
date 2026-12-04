@@ -38,6 +38,7 @@ import app.hapi.protocol.wire.RenameSessionRequest
 import app.hapi.protocol.wire.SetSessionTranslateInputRequest
 import app.hapi.protocol.wire.FeaturesResponse
 import app.hapi.protocol.wire.HubSettingsResponse
+import app.hapi.protocol.wire.WebSettingsResponse
 import app.hapi.protocol.wire.ReopenSessionResponse
 import app.hapi.protocol.wire.ResumeSessionRequest
 import app.hapi.protocol.wire.ResumeSessionResponse
@@ -382,6 +383,20 @@ class HapiApi internal constructor(
     /** `GET /api/hub-settings`. */
     override suspend fun getHubSettings(): HubSettingsResponse =
         request("GET", url("api", "hub-settings").build())
+
+    /** `GET /api/web-settings` — settings shared with the web UI. */
+    suspend fun getWebSettings(): WebSettingsResponse =
+        request("GET", url("api", "web-settings").build())
+
+    /** `PUT /api/web-settings` — patch: a value sets the key, null removes it. */
+    suspend fun updateWebSettings(patch: Map<String, String?>): WebSettingsResponse =
+        request(
+            "PUT",
+            url("api", "web-settings").build(),
+            jsonBody(buildJsonObject {
+                put("settings", JsonObject(patch.mapValues { (_, value) -> value?.let(::JsonPrimitive) ?: JsonNull }))
+            }),
+        )
 
     /** `PATCH /api/sessions/:id/summary` (1–255 chars). */
     suspend fun updateSessionSummary(sessionId: String, text: String) {

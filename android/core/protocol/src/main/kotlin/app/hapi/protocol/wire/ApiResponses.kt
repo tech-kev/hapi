@@ -389,6 +389,16 @@ data class HubSettingsResponse(
     val defaultSessionBaseDir: String? = null,
 )
 
+/**
+ * `GET`/`PUT /api/web-settings` — settings shared with the web UI (SOF-16):
+ * localStorage key → value; [revision] is 0 until a client first uploads.
+ */
+@Serializable
+data class WebSettingsResponse(
+    val settings: Map<String, String> = emptyMap(),
+    val revision: Long = 0,
+)
+
 /** `inputTranslation` in `GET /api/features` — true when the hub has a translation provider. */
 @Serializable
 data class InputTranslationFeature(

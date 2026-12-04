@@ -14,15 +14,21 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import app.hapi.companion.di.AppGraph
 import app.hapi.companion.di.LocalAppGraph
 import app.hapi.companion.fcm.PushNotifications
 import app.hapi.companion.feature.settings.ThemeMode
 import app.hapi.companion.feature.settings.ThemeSettings
+import app.hapi.companion.feature.settings.WebSettingsSync
 import app.hapi.companion.feature.share.parseSharedIntent
 import app.hapi.companion.push.PushBinding
 import app.hapi.companion.ui.theme.HapiTheme
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -91,6 +97,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         maybeRequestNotificationPermission()
+        syncWebSettingsWhileResumed()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -125,6 +132,26 @@ class MainActivity : AppCompatActivity() {
      * at all ([PushBinding.isAvailable]). Waiting on the roster flow means a
      * fresh pairing in this very session triggers the prompt right away.
      */
+    /**
+     * Takes over appearance and language set in the web UI (SOF-16) each time
+     * the app comes to the foreground with a signed-in hub.
+     */
+    private fun syncWebSettingsWhileResumed() {
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                appGraph.activeHubGraph.filterNotNull().collectLatest { hub ->
+                    try {
+                        WebSettingsSync.create(appGraph, hub.session.api).pull()
+                    } catch (cancellation: CancellationException) {
+                        throw cancellation
+                    } catch (_: Exception) {
+                        // Offline or older hub: local settings stay as they are.
+                    }
+                }
+            }
+        }
+    }
+
     private fun maybeRequestNotificationPermission() {
         if (Build.VERSION.SDK_INT < 33) return
         if (!PushBinding.isAvailable(this)) return
