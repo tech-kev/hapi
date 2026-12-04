@@ -216,9 +216,15 @@ async function runSpawnAndResume(machine: any): Promise<string> {
 
 async function main(): Promise<void> {
     await login()
-    const machines = await api<any>('GET', '/machines')
-    const list: any[] = machines.machines ?? machines
-    const machine = list.find((m) => m.active !== false) ?? list[0]
+    // The runner may still be registering right after a deploy.
+    let machine: any = null
+    const machineDeadline = Date.now() + 180_000
+    while (!machine && Date.now() < machineDeadline) {
+        const machines = await api<any>('GET', '/machines')
+        const list: any[] = machines.machines ?? machines
+        machine = list.find((m) => m.active !== false) ?? null
+        if (!machine) await sleep(3000)
+    }
     if (!machine) throw new Error('no machine online (is hapi-dev-runner running?)')
 
     let sessionId: string
