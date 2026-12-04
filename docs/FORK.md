@@ -1,0 +1,145 @@
+# HAPI-Fork tech-kev/hapi: Arbeitsstand
+
+Schlanker, selbst gehosteter HAPI **nur für Claude Code**. Prod und Dev sind getrennt, der Login läuft über Benutzername und Passwort, dazu kommt eine eigene Android-App mit FCM-Push.
+Upstream: `tiann/hapi`. Basis ist Commit `310bc538` (lokaler Tag `base-upstream`, Version 0.37.1).
+
+> Neue Session oder nach einem Context-Compacting: zuerst `CLAUDE.md`, dann diese Datei lesen und beim ersten offenen `[ ]` weitermachen.
+
+## Checkliste
+
+### Stufe 0: Grundlage
+- [x] 0.1 Baseline (Dienste, Tag `base-upstream`, Typecheck/Tests, Versionen, Zeilenzahlen)
+- [x] 0.2 Claude Code gepinnt (`DISABLE_AUTOUPDATER=1`)
+- [x] 0.3 Versionierung `0.37.1-kev.N` plus `--version` mit Hash und dirty-Status, dazu `build-info.json`
+- [x] 0.4 `scripts/deploy-dev.sh` und die Dev-User-Units
+- [x] 0.5 Analyse der Zugriffe des Hubs außerhalb von HAPI_HOME
+- [x] 0.6 Prod-Betrieb als Dateien (`ops/`)
+- [x] 0.7 `CLAUDE.md`
+- [x] 0.8 Eigene Workflows (ci, android, release)
+- [ ] Gate Stufe 0, Tag `stage-0`
+
+### Stufe 1: Fixes
+- [ ] 1.1 Co-Authored-By/hapi.run-Auftrag aus dem System-Prompt entfernen
+- [ ] 1.2 Ausgehende Verbindungen standardmäßig aus
+- [ ] 1.3 Absicherung gegen Kontextverlust beim Resume (#1933)
+- [ ] 1.4 `hapi doctor` maskiert Secrets generisch
+- [ ] Gate Stufe 1, Tag `stage-1`
+
+### Stufe 2: Randmodule entfernen
+- [ ] iOS · Relay/Tunnel · Benachrichtigungskanäle · iOS-Push/Push-Relay · Passkeys · website/Docs-Site · Promo
+- [ ] Gate Stufe 2, Tag `stage-2`
+
+### Stufe 3: Nur noch Claude Code
+- [ ] Andere Agenten entfernen (cli, hub, web, shared, android)
+- [ ] Alte Sessions entfernter Flavors bleiben lesbar
+- [ ] Gate Stufe 3 (mit G6), Tag `stage-3`
+
+### Stufe 4: Flotten-Funktionen entfernen
+- [ ] 4.1 Kartierung
+- [ ] 4.2 Entfernen
+- [ ] Gate Stufe 4 (mit G6), Tag `stage-4`
+
+### Stufe 5: Login mit Benutzername und Passwort
+- [ ] 5.1 Admin-Konto im Hub · 5.2 `hapi setup` · 5.3 Login-Endpunkt · 5.4 Token-Login raus · 5.5 Web-UI · 5.6 Android · 5.7 Dev-Konto · 5.8 Tests
+- [ ] Gate Stufe 5 (mit G6), Tag `stage-5`
+
+### Stufe 6: Eigene Android-App
+- [ ] 6.1 applicationId und Dev-Variante · 6.2 Firebase-Secret · 6.3 Push direkt über FCM · 6.4 Signierung · 6.5 Testlauf release.yml · 6.6 UI-Reste
+- [ ] Gate Stufe 6 (mit G6), Tag `stage-6`
+
+### Stufe 7: Aufräumen und Release
+- [ ] 7.1 Toter Code und Abhängigkeiten · 7.2 README/Doku · 7.3 Release v0.37.1-kev.1 · 7.4 Endzustand
+
+## Baseline (Stufe 0.1, 2026-12-04)
+
+**Versionen:** Bun 1.4.4 · Claude Code 2.1.283 (npm-global, `~/.npm-global/bin/claude`) · HAPI 0.37.1 (Upstream, `/usr/local/bin/hapi`) · JDK Temurin 17.0.21 (`~/.local/share/jdk17`) · kein Android SDK lokal. Android-Builds laufen deshalb nur in GitHub Actions.
+
+**Alte User-Dienste (Referenz für G7)**, erfasst mit `systemctl --user` und `XDG_RUNTIME_DIR=/run/user/1000`:
+
+| Unit | ActiveState/SubState | UnitFileState |
+|---|---|---|
+| hapi-hub.service | active/running (MainPID 3183, seit 03:57:08) | enabled |
+| hapi-runner.service | activating/auto-restart (Neustartschleife, über 300 Neustarts, Result=success) | enabled |
+
+G7 vergleicht ActiveState/SubState-Klasse und UnitFileState. Der Runner war schon vor dem Umbau in einer Neustartschleife. Dieser Zustand ist die Referenz.
+
+**Typecheck:** `bun run typecheck` grün (cli, web, hub, relay).
+
+**Tests**, nacheinander ausgeführt:
+
+| Paket | Ergebnis |
+|---|---|
+| cli (vitest) | 375 Dateien ok, 10 übersprungen · 6166 ok / 44 übersprungen / 0 rot |
+| hub (bun test) | 2373 ok / 3 übersprungen / **1 rot**: `AcpVerifyProbe … joins augmented PATH with path.delimiter` (Cursor, vorher schon rot) |
+| web (vitest) | 422 Dateien ok, **3 rot** · 5065 ok / **8 rot** / 1 expected-fail |
+| shared (bun test) | 640 ok / 0 rot |
+| relay (bun test) | 118 ok / 0 rot |
+
+Die 8 roten Web-Tests waren schon vorher rot. Ursache ist die Locale `LANG=de_DE.UTF-8` dieser VM (Zahlenformat `437.396` statt `437,396`):
+- `SystemMessage.test.tsx`: 2 Tests (common compaction information presentation)
+- `SystemMessage.compact-summary-card.test.tsx`: 4 Tests (labels only available valid facts)
+- `SessionExportDialog.test.tsx`: 2 Tests (large export confirmation)
+
+Baseline-Fehlschläge insgesamt: **hub 1, web 8**. Für G2 zählen nur Fehlschläge außerhalb dieser Liste.
+
+**Zeilenzahl ohne Tests** (`scripts/loc.sh`; nur getrackte Quelltexte ts/tsx/js/kt/swift/css/sql/sh/gradle/xml, ohne `*.test.*`, `*.spec.*`, `test/`, `tests/`, `androidTest/`, `fixtures/`, `corpus/`, `e2e/`):
+
+| Verzeichnis | Zeilen vorher |
+|---|---|
+| cli | 112 189 |
+| hub | 51 111 |
+| web | 115 094 |
+| shared | 10 714 |
+| android | 63 555 |
+| ios | 64 995 |
+| relay | 1 254 |
+| website | 3 373 |
+| **Summe** | **422 285** |
+
+## Entscheidungen
+
+- **Versionsschema:** `0.37.1-kev.N`. Der Entwicklungsstand vor dem ersten Release ist `0.37.1-kev.0`, das erste Release `0.37.1-kev.1`. Die Version steht in `cli/package.json`, `shared/src/buildInfo.ts` und `android/app/build.gradle.kts`.
+- **`hapi --version`** gibt `hapi version: <v> (<hash12>, clean|dirty[, tag <t>])` aus, bei Läufen aus dem Quelltext `(source)`. Die Werte setzt `bun build --define` in `cli/scripts/build-executable.ts`. Der Git-Zustand wird vor allen Build-Schritten gelesen, generierte Dateien sind gitignored. Als Tag zählt nur ein Tag, der genau auf HEAD zeigt, `v*-kev.*` hat Vorrang.
+- **`build-info.json`** liegt neben der Binärdatei: `version, gitHash, dirty, tag, target, file, sha256, builtAt`.
+- **Dev-Release-Verzeichnis:** `<version>-<hash>`. Dirty-Builds bekommen zusätzlich `-dirty-<zeitstempel>`, damit sie saubere Releases nie überschreiben. Promoten lassen sie sich ohnehin nicht.
+- **Runner unter systemd:** zusätzlich `HAPI_DISABLE_VERSION_HANDOFF=1`, weil `deploy-dev.sh` bzw. `hapi-promote` den Runner explizit neu startet. Ein mtime-basierter Selbst-Handoff unter systemd würde mit dem Supervisor konkurrieren.
+- **`hapi-promote <release>`** akzeptiert den Verzeichnisnamen (`0.37.1-kev.1-<hash>`) oder einen Tag (`v0.37.1-kev.1`). Ein Tag wird zum neuesten sauberen Dev-Build mit diesem Tag aufgelöst. Der Prod-Release-Name ist der Dev-Verzeichnisname. `previous` ist ein Symlink für `--rollback`.
+- **`--rollback`** stellt das Backup wieder her, das beim Verlassen der vorherigen Version entstanden ist, weil dieses Schema zur alten Binärdatei passt. Vorher sichert es den aktuellen Stand als `*-pre-rollback.tar.gz`.
+- **Erster Promote ohne Konto:** Der Hub startet und `/health` antwortet auch ohne Admin-Konto (Stufe 5 sorgt dafür). Das Konto wird danach mit `hapi setup` angelegt.
+- **Prod-Hub-Härtung:** siehe `ops/systemd/hapi-prod-hub.service`, `systemd-analyze security` ergibt 1.3. `MemoryDenyWriteExecute` bleibt aus (Bun-JIT). Die Prod-Runner-Unit ist bewusst nicht gesandboxt, Begründung in `ops/README.md`.
+- **Workflows:** Die Actions sind auf Commit-SHAs gepinnt (checkout v7.0.1, setup-bun v2.2.0, setup-java v6.3.0, setup-gradle v6.4.1, upload-artifact v7.0.2, download-artifact v8.0.2). Das GitHub-Release legt `gh release create` an, ohne Fremd-Action. `android.yml` baut bis Stufe 6 `assembleDebug`, ab Stufe 6 (Flavors) `assembleDevDebug`.
+- **Asset-Namen** (stabil, für Obtainium): `hapi-linux-x64`, `hapi-linux-x64.sha256`, `hapi-linux-x64.build-info.json`, `hapi-android.apk`, `hapi-android-dev.apk`.
+- **shellcheck** v0.10.0 liegt portabel unter `~/.local/bin/shellcheck` (ohne sudo).
+- **E2E (G5):** `scripts/e2e/dev-e2e.ts` läuft gegen `http://127.0.0.1:3007`. Die Sessions arbeiten in `~/projekte-dev/e2e/<lauf>`.
+
+## Analyse 0.5: Zugriffe des Hubs außerhalb von HAPI_HOME
+
+Quelle: Code-Analyse von `hub/src`. Der Hub importiert zur Laufzeit nichts aus `cli/src`, aus `shared` nur reinen Code (plus Lock-Verzeichnis neben `settings.json`).
+
+**HAPI_HOME-Auflösung:** `hub/src/configuration.ts` (`HAPI_HOME`, `~` wird expandiert, Fallback `~/.hapi`, `DB_PATH` optional). Daneben gibt es abweichende Resolver:
+- `scratchlistAttachments/storage.ts` expandiert `~` nicht → **wird repariert**.
+- `cursor/*` mit Fallback `tmpdir()/hapi` → entfällt in Stufe 3.
+- `tunnel/tunnelManager.ts` → entfällt in Stufe 2.
+
+| Bereich | Art | Ziel | Schicksal |
+|---|---|---|---|
+| core `configuration.ts` | fs | `~/.hapi`-Fallback, `DB_PATH` | bleibt (Prod setzt `HAPI_HOME`) |
+| core `web/server.ts` | fs | `web/dist` relativ zu cwd, nur in Dev ohne eingebettete Assets | bleibt (Binärdatei nutzt eingebettete Assets) |
+| scratchlist | fs | eigene HAPI_HOME-Auflösung ohne `~` | Fix auf `configuration.dataDir` |
+| fcm (direkt) | fs/net | Service-Account-JSON (Pfad konfigurierbar), `oauth2.googleapis.com`, `fcm.googleapis.com` | bleibt |
+| fcm `androidPushConfig.ts` | net-cfg | Default `auto` → Relay `push.hapi.run` | Stufe 1.2/2: Default aus, nur `fcm` |
+| push-native relay | net | `push.hapi.run` | Stufe 2 raus |
+| push-ios / APNs | fs/net | `.p8`, `api.push.apple.com` | Stufe 2 raus |
+| Web-Push | net | Push-Endpunkte der Browser | bleibt |
+| telegram / serverchan | net | `api.telegram.org`, `sctapi.ftqq.com` | Stufe 2 raus (WxPusher/WeCom/QQ gibt es im Hub nicht) |
+| tunnel / relay | spawn/net/fs | `tunwg`, `relay.hapi.run`, `app.hapi.run` | Stufe 2 raus |
+| voice | net | OpenAI, Deepgram, Groq, ElevenLabs, Gemini Live, Qwen | Stufe 4 raus |
+| titleSuggestion / inputTranslation | net | nur bei gesetzten Provider-Variablen | bleibt (opt-in, Default aus) |
+| cursor | fs/spawn | `~/.cursor/**`, `tmpdir`, `agent acp`, `taskkill` | Stufe 3 raus |
+| codexExtras | fs/spawn | `Codex.app`, `pwsh`, `osascript`, `pgrep`, `open` | Stufe 3 raus |
+
+**Ergebnis nach Stufe 2–4:** Der Hub startet keine Prozesse mehr. Dateisystemzugriffe gibt es nur noch in HAPI_HOME und auf die FCM-Service-Account-Datei (nur lesend). Git- und Dateiansicht sowie das Terminal laufen per RPC über die CLI, der Hub braucht also keinen Zugriff auf Arbeitsverzeichnisse. Ausgehend bleibt nur HTTPS zu Web-Push-Endpunkten und FCM. Daraus folgt die Härtung in `ops/systemd/hapi-prod-hub.service` (`ProtectSystem=strict`, `ProtectHome=yes`, `ReadWritePaths=/var/lib/hapi/prod`, keine Capabilities, Syscall-Filter).
+
+## Offen
+
+_(noch nichts)_
