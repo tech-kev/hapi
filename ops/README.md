@@ -24,6 +24,46 @@ scripts/deploy-dev.sh ─► /opt/hapi/dev/releases/<v>-<hash>/{hapi,build-info.
 sudo hapi-promote <v> ────┴─► /opt/hapi/prod/releases/<v>/ ─► current ─► hapi-prod-hub + hapi-prod-runner
 ```
 
+## Host layout
+
+The VM is `192.168.0.221`. Both hubs bind to `0.0.0.0` (`HAPI_LISTEN_HOST` in the env files) and are reachable in the LAN over plain HTTP.
+
+```
+                 Browser / phone (LAN)
+                  │                 │
+          :3006 (prod)        :3007 (dev)
+                  │                 │
+┌─ PROD (system units, root-managed) ───┐  ┌─ DEV (kevin's user units) ────────┐
+│ hapi-prod-hub      runs as hapi       │  │ hapi-dev-hub      runs as kevin   │
+│   data:   /var/lib/hapi/prod          │  │   data:   /var/lib/hapi/dev       │
+│   config: /etc/hapi/prod.env          │  │   config: /etc/hapi/dev.env       │
+│        ▲ Socket.IO (/cli)             │  │        ▲                          │
+│ hapi-prod-runner   runs as kevin      │  │ hapi-dev-runner   runs as kevin   │
+│   workspace: ~/projekte               │  │   workspace: ~/projekte-dev       │
+│   state:  /var/lib/hapi/prod-runner   │  │   state:  /var/lib/hapi/dev       │
+│   config: /etc/hapi/prod-runner.env   │  │                                   │
+│   spawns Claude Code sessions         │  │   spawns Claude Code sessions     │
+└───────────────────────────────────────┘  └───────────────────────────────────┘
+  binary: /opt/hapi/prod/current            binary: /opt/hapi/dev/current
+   → releases/<release>/ (root:root)         → releases/<version>-<hash>/ (kevin)
+  changed only by sudo hapi-promote          changed by scripts/deploy-dev.sh
+```
+
+- **Source vs. running code.** `~/projekte/hapi` is the git working copy (`origin` = tech-kev/hapi, `upstream` = tiann/hapi). Neither instance runs from it: `deploy-dev.sh` copies a build into `/opt/hapi/dev/releases/`, and `hapi-promote` copies that into `/opt/hapi/prod/releases/`. Branch switches, `git pull` or a broken tree in the repo do not affect the running hubs.
+- **Developing HAPI from HAPI.** `~/projekte` is the prod runner's workspace, so a prod session can work in `~/projekte/hapi`. `deploy-dev.sh` is safe from there. `hapi-promote` restarts the prod hub and runner and interrupts every prod session, including the one doing the work; run it from an SSH shell while no agent is busy. Sessions can be resumed afterwards.
+- **`~/projekte-dev`** only holds scratch dirs for dev sessions (tests, E2E runs). It contains no code.
+- **CLI.** `/usr/local/bin/hapi` is a symlink to `/opt/hapi/prod/current/hapi`.
+- **Root boundary.** Promote and rollback need root (`/opt/hapi/prod`, `/var/lib/hapi/prod`, `/var/backups/hapi` and the system units are not kevin's). Without root only `hapi-promote --list` and `--dry-run` work. Agents never use sudo, so a session cannot change prod.
+- **Removed:** the old upstream test install (user units `hapi-hub`/`hapi-runner`, `~/.hapi`, `~/.local/share/hapi`) was deleted on 2026-12-04. Happy (`~/.happy`) is separate and still installed.
+
+## Release and update flow
+
+1. Develop on `main`, push, wait for `ci` (and `android` if `android/` changed), deploy to dev with `scripts/deploy-dev.sh` and test on port 3007.
+2. Release (agent): bump the version to `0.37.1-kev.N` in `cli/package.json`, `bun.lock`, `shared/src/buildInfo.ts` and `android/app/build.gradle.kts`; commit as `release: 0.37.1-kev.N`; tag `v0.37.1-kev.N`; push `main` and the tag. `release.yml` publishes the binary and both APKs.
+3. Build the tagged tree on dev (`scripts/deploy-dev.sh` with HEAD on the tag, clean) so a promotable dev release exists, then check it with `ops/hapi-promote --dry-run v0.37.1-kev.N`.
+4. Promote (Kevin): `sudo hapi-promote v0.37.1-kev.N`. Roll back with `sudo hapi-promote --rollback`.
+5. Android: Obtainium picks up `hapi-android.apk` from the GitHub release.
+
 ## Files in this directory
 
 - `systemd/user/hapi-dev-{hub,runner}.service`: dev user units. `deploy-dev.sh` installs them into `~/.config/systemd/user/`.

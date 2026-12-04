@@ -10,6 +10,8 @@ extra notification channels, fleet features (peers, groups, boards, voice, …).
 Kept: Claude sessions, scratchlist, session jobs, fork/branch/rewind/export,
 file + git view, web terminal, Web-Push, direct FCM, own Android app.
 
+**Server layout and the release/update flow live in `ops/README.md`** (sections
+"Host layout" and "Release and update flow").
 **Working state, checklist and decisions live in `docs/FORK.md`.** After a context
 reset or in a new session: read this file and `docs/FORK.md` first, then continue
 with the next open item.
