@@ -1,0 +1,64 @@
+# CLAUDE.md — HAPI fork (tech-kev/hapi)
+
+@AGENTS.md
+
+## Purpose
+
+Lean, self-hosted HAPI for **Claude Code only**. Fork of `tiann/hapi` (AGPL-3.0).
+Removed (see docs/FORK.md): other agents, iOS, relay/tunnel, passkeys, website,
+extra notification channels, fleet features (peers, groups, boards, voice, …).
+Kept: Claude sessions, scratchlist, session jobs, fork/branch/rewind/export,
+file + git view, web terminal, Web-Push, direct FCM, own Android app.
+
+**Working state, checklist and decisions live in `docs/FORK.md`.** After a context
+reset or in a new session: read this file and `docs/FORK.md` first, then continue
+with the next open item.
+
+## Prod / Dev rules
+
+- **Port 3006 is prod: never touch it** (no curl, no restart, no config edits).
+- Never modify `/opt/hapi/prod`, `/var/lib/hapi/prod`, `/etc/hapi/prod*.env`,
+  `/etc/hapi/fcm-prod.json`, `/var/backups/hapi`.
+- Dev (port 3007, `/opt/hapi/dev`, `/var/lib/hapi/dev`, `/etc/hapi/dev.env`) is
+  deployed **only** via `scripts/deploy-dev.sh [deploy|build|restart|status|logs]`.
+- Prod updates happen **exclusively by Kevin** via `sudo hapi-promote <release>`
+  (see `ops/README.md`). Agents never use sudo.
+- Do not touch the old test install (user units `hapi-hub`/`hapi-runner`,
+  `/usr/local/bin/hapi`, `~/.hapi`, `~/.local/share/hapi`) or Happy (`~/.happy`).
+
+## Secrets
+
+- Never print, log or commit: `CLI_API_TOKEN`, passwords, keystore + password,
+  Firebase service-account JSON, `google-services.json`, dev credentials.
+- Load env files only inside scripts (`set -a; . /etc/hapi/dev.env; set +a`),
+  never `cat`/`echo` them. Secret material lives in `~/hapi-secrets/` (600).
+- GitHub secrets are set via `gh secret set NAME < file`, never via argv.
+
+## Git
+
+- Push only to `origin` (tech-kev/hapi): branch `main`, tags `v*-kev.*`, `stage-N`.
+- No force-push, nothing to `upstream`, no issues/PRs at tiann/hapi.
+- One commit per finished task. No "Co-Authored-By: HAPI" / hapi.run lines.
+
+## Database
+
+Never edit or delete existing migrations; new ones are additive only. Data and
+tables of removed features stay. Old sessions with removed agent flavors must
+still render read-only (not resumable).
+
+## Tests and gate
+
+Run test suites **one after another, never in parallel** (they share
+`/tmp/hapi-test-config.json`). Gate at the end of each stage:
+
+1. `bun run typecheck` green
+2. `bun run test:<pkg>` for each package: no new failures vs. baseline in docs/FORK.md
+3. Binary builds (`scripts/deploy-dev.sh build`)
+4. `scripts/deploy-dev.sh` works and `http://127.0.0.1:3007/health` answers
+5. E2E against dev via hub API: `bun scripts/e2e/dev-e2e.ts` (YOLO session,
+   resume memory, `/clear`, fork)
+6. If `android/` changed: GitHub workflow `android` green on the pushed commit
+7. Old user units `hapi-hub`/`hapi-runner` unchanged vs. the state in docs/FORK.md
+
+Fix rule: max. 3 repair attempts per red check, then `git revert` the task and
+record it under "Offen" in docs/FORK.md.
