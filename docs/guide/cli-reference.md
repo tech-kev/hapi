@@ -182,7 +182,6 @@ hapi codex-desktop remove            # Undo the setup without stopping the daemo
 hapi codex-desktop remove --restart  # Undo and reopen ChatGPT to apply the change
 ```
 
-See [desktop shared sessions](./codex-shared-sessions#experimental-external-desktop-bridge-macos)
 for prerequisites and troubleshooting.
 
 ## Peer sessions

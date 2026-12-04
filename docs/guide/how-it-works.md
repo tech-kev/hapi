@@ -40,7 +40,6 @@ hapi runner start # Run background service for remote session spawning
 hapi ping-peer --list  # Active peers with machine and cwd (prefer MCP list_peers in-session)
 ```
 
-MCP peer tools let an agent find, read, message, and spawn other sessions on the same hub and namespace: `list_peers`, `inspect_peer`, `ping_peer`, and `spawn_peer`. Runners can hide them with `HAPI_DISABLE_PEER_TOOLS=1`. See [Peer sessions](./peer-sessions.md).
 
 ### HAPI Hub
 
@@ -61,7 +60,6 @@ A React-based PWA usable in a browser, as an installed PWA, or as a Telegram Min
 - **Permission Management** - Approve or deny tool access
 - **File Browser** - Browse project files and view git diffs
 - **Terminal View** - Run commands on the working machine from your browser
-- **Voice Assistant** - Talk to your agent and approve permissions by voice (see [Voice input and assistant](./voice-assistant.md))
 - **Session References** - Copy a session reference or mention another conversation for context
 - **Remote Spawn** - Start new sessions on any connected machine
 
@@ -209,7 +207,6 @@ Switch to remote mode when you need to step away:
 - If the terminal shows the remote-control screen, press double-space to return to local input
 
 Some agents keep both interfaces available at once, so no switch is needed.
-For Codex terminal-exit and resume behavior, see [Usage and limits](./codex-shared-sessions.md).
 
 ### Use Cases
 

@@ -316,7 +316,6 @@ Source: `hub/src/web/routes/voice.ts`.
 | `POST /api/voice/transcription` | `multipart/form-data`: `file` (audio, ≤ 25 MB, `audio/*` or webm/mp4), `provider` (`openai`\|`elevenlabs`\|`deepgram`\|`groq`\|`openai-compatible`), `mode` = `standard`, `language?` (BCP-47-ish, ≤ 35 chars) | `{text, language?}`; `413` body too large, `400` bad field |
 
 Native apps currently use standard transcription only. Realtime dictation,
-voice-assistant tokens and WebSocket proxies are used by the web voice UI;
 see [Other hub surfaces](#other-hub-surfaces).
 
 ### Usage & storage (owner-only)

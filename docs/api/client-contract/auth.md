@@ -2,6 +2,8 @@
 description: "How a native client obtains and refreshes credentials for a HAPI hub, including pairing, JWTs and passkeys."
 ---
 
+> **Fork note:** token pairing, passkeys and `POST /api/auth` with `accessToken` are removed in this fork. Web and app sign in with the admin account (`POST /api/auth/login`, refresh tokens); see [the authentication guide](../../guide/authentication.md) and `docs/FORK.md` (stage 5).
+
 # Auth & pairing
 
 How a native client obtains and maintains credentials for one hub. A client may be paired with multiple hubs; everything below is **per hub URL**.

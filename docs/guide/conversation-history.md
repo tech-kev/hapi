@@ -59,7 +59,6 @@ Codex can fork a completed turn while another turn is still running:
 
 ### Fork an archived Codex session
 
-You can also fork an inactive Codex session from its chat, or an archived one from the session list. The source machine must be online, and its runner must support archived Codex forks. HAPI forks the stored native thread without reopening the source and without sending it a prompt. For recovery details, see [Codex shared sessions → Fork an archived conversation](./codex-shared-sessions.md#fork-an-archived-conversation).
 
 ### When fork is unavailable
 

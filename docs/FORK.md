@@ -49,7 +49,8 @@ Upstream: `tiann/hapi`. Basis ist Commit `310bc538` (lokaler Tag `base-upstream`
 - [x] Gate Stufe 6 (mit G6), Tag `stage-6`
 
 ### Stufe 7: Aufräumen und Release
-- [ ] 7.1 Toter Code und Abhängigkeiten · 7.2 README/Doku · 7.3 Release v0.37.1-kev.1 · 7.4 Endzustand
+- [x] 7.1 Toter Code und Abhängigkeiten · 7.2 README/Doku
+- [ ] 7.3 Release v0.37.1-kev.1 · 7.4 Endzustand
 
 ## Baseline (Stufe 0.1, 2026-12-04)
 
@@ -85,17 +86,17 @@ Baseline-Fehlschläge insgesamt: **hub 1, web 8**. Für G2 zählen nur Fehlschl�
 
 **Zeilenzahl ohne Tests** (`scripts/loc.sh`; nur getrackte Quelltexte ts/tsx/js/kt/swift/css/sql/sh/gradle/xml, ohne `*.test.*`, `*.spec.*`, `test/`, `tests/`, `androidTest/`, `fixtures/`, `corpus/`, `e2e/`):
 
-| Verzeichnis | Zeilen vorher |
-|---|---|
-| cli | 112 189 |
-| hub | 51 111 |
-| web | 115 094 |
-| shared | 10 714 |
-| android | 63 555 |
-| ios | 64 995 |
-| relay | 1 254 |
-| website | 3 373 |
-| **Summe** | **422 285** |
+| Verzeichnis | Zeilen vorher | Zeilen nachher (Stufe 7) |
+|---|---|---|
+| cli | 112 189 | 43 782 |
+| hub | 51 111 | 36 109 |
+| web | 115 094 | 97 460 |
+| shared | 10 714 | 7 602 |
+| android | 63 555 | 60 843 |
+| ios | 64 995 | 0 |
+| relay | 1 254 | 0 |
+| website | 3 373 | 0 |
+| **Summe** | **422 285** | **245 796** (−42 %) |
 
 ## Gate-Protokoll
 
@@ -251,6 +252,19 @@ Die Kartierung lief per Subagent, siehe Abschnitt „Kartierung“ unten. Was en
 - **6.4 Signierung:** PKCS12-Keystore `~/hapi-secrets/hapi-release.p12` (RSA 4096, Alias `hapi`, 10000 Tage), Passwort zufällig in `~/hapi-secrets/keystore.env`, beide 600, erzeugt mit dem portablen Temurin-`keytool`. GitHub-Secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_GOOGLE_SERVICES_JSON` per `gh secret set` aus Dateien/stdin. Gradle liest `HAPI_UPLOAD_KEYSTORE*` aus der Umgebung; ohne Keystore bleibt Release unsigniert.
 - **6.6 UI-Reste:** Cursor-Einstellung (Auto-Retry) entfernt, Passkeys/QR/Token-Pairing/Diktat schon in Stufe 4/5. `android.yml` baut und lintet beide Flavors (`ProdDebug`, `DevDebug`). **Toter Rest (7.1):** agentenspezifische Felder im New-Session-Formular (Codex-Modelle, Grok-Auto, Copilot-Modus, Cursor-Varianten, Pi) und Modell-/Effort-Weichen im Chat für andere Flavors. Sie sind über `CREATABLE = [Claude]` bzw. nur bei inaktiven Legacy-Sessions erreichbar. Die Codex-Review-Blöcke bleiben bewusst, damit alte Verläufe lesbar bleiben.
 
+## Stufe 7: Aufräumen und Abschluss
+
+- **7.1 Toter Code** (knip über `bunx`, Kandidaten einzeln geprüft): entfernt `hub/src/config/ownerId.ts`, `cli/src/modules/common/hapiMcpBridgePrompt.ts`, `skillLookupInstruction.ts`, `cli/src/utils/jsonLineParser.ts`, `isLinkedGitWorktree.ts`, `web/src/lib/languages.ts`, die Stub-Befehle `hapi connect`/`hapi notify`, Web-Client-Methoden für Cursor-Migration und Modellfehler-Bridge. Abhängigkeiten raus: `vscode-jsonrpc`, `ws`, `@types/ws` (cli), `reflect-metadata` (hub), `mdast-util-to-string` (shared); früher schon `@elevenlabs/*`, `qrcode`, Credential Manager, zxing. Bewusst behalten trotz knip-Meldung: `katex` (CSS/rehype), `workbox-window` (PWA), `react-devtools-core` (Ink), Parity-/Fixture-Dateien (eigene Vitest-Konfiguration).
+- **7.2 Doku:** README neu (Fork-Hinweis, AGPL, Verweis auf `ops/README.md`, Obtainium), `android/README.md` neu, `docs/guide/authentication.md` und `agents.md` neu, überholte Leitfäden (Peers, Codex-Sessions, Voice, Namespaces) gelöscht, tote Links entfernt, Fork-Hinweis im Auth-Vertrag. Screenshot der Login-Seite in `screenshots/login.png`.
+
+## Restrisiken
+
+- Die übrigen Leitfäden unter `docs/guide/` und der Native-Vertrag unter `docs/api/` beschreiben an einigen Stellen noch Upstream-Funktionen (andere Agenten, Relay). Die Hinweise oben und `authentication.md`/`agents.md` haben Vorrang.
+- Android wird nur in CI gebaut (kein lokales SDK). Die Unit-Tests und Lint laufen dort, ein Test auf echter Hardware (Login, Push, Dev-Variante mit `adb reverse`) steht aus.
+- Toter Rest, der sich nicht ohne größeren Umbau herauslösen ließ (siehe Stufen 3, 4, 6): Gruppen-Layout in der Session-Liste (zeigt nur Altbestand), `prepareSessionStop`-No-op und `killSession`-Prepare-Pfad, agentenspezifische Felder der Android-New-Session-Maske, ungenutzte Locale-Keys.
+- Login-Rate-Limit liegt im Speicher und startet mit dem Hub neu. Hinter einem Proxy muss `HAPI_TRUST_PROXY=1` gesetzt sein, sonst teilen sich alle Clients die Proxy-IP.
+- Der Tag `stage-2` ist aus Git nicht baubar (siehe Gate-Protokoll); Bezugspunkt ist `4dd65d5d`.
+
 ## Analyse 0.5: Zugriffe des Hubs außerhalb von HAPI_HOME
 
 Quelle: Code-Analyse von `hub/src`. Der Hub importiert zur Laufzeit nichts aus `cli/src`, aus `shared` nur reinen Code (plus Lock-Verzeichnis neben `settings.json`).
@@ -281,5 +295,6 @@ Quelle: Code-Analyse von `hub/src`. Der Hub importiert zur Laufzeit nichts aus `
 
 ## Offen
 
-
-
+- Doku unter `docs/guide/` und `docs/api/` weiter auf den Fork zuschneiden (siehe Restrisiken).
+- Android: agentenspezifische New-Session-Felder und Chat-Weichen für entfernte Flavors entfernen; Test auf echter Hardware.
+- Toter Rest aus Stufe 3/4 (Gruppen-Layout, Stop-Prepare-Pfad, Locale-Keys) bei Gelegenheit entfernen.

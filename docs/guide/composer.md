@@ -6,7 +6,6 @@ description: "Send, queue, steer and schedule messages to your agent; pick model
 
 The composer is the input box at the bottom of a chat. Besides sending text, it lets you queue or steer messages while the agent is busy, schedule a message for later, switch model and effort, attach files, and reference other sessions.
 
-This page covers the web app and PWA, plus the iOS and Android apps where they differ. Voice input and dictation are covered in [Voice input and assistant](./voice-assistant.md).
 
 ## Sending while the agent is working
 
@@ -115,7 +114,6 @@ The hub owner can enable one automatic retry after a transient Cursor model erro
 Typing a trigger character opens a suggestion list.
 
 - **`/` slash commands** — the agent's built-in commands plus user, project, and plugin commands the CLI discovers. Codex built-ins that HAPI cannot run remotely (for example `/review`, `/undo`, `/diff`) show a notice instead; use natural language or run them in the local Codex TUI.
-- **`@` session mentions** — mention another HAPI session. In the web app it becomes a chip; on send, the message includes that session's full ID so the agent can `inspect_peer` or `ping_peer` it (see [Peer sessions](./peer-sessions.md)). Inactive sessions are grouped in a collapsible section.
 - **`@` file mentions** — Codex and Copilot sessions also list files from the session's working directory.
 - **`$` skills** — skills available to the session.
 

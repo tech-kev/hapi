@@ -85,3 +85,4 @@ dev-credentials
 fcm-*.json
 *service-account*.json
 google-services.json
+.playwright-mcp/

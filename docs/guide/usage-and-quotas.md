@@ -59,7 +59,6 @@ Only the part of each turn inside the window is counted, and time spent waiting 
 Token usage from transcripts imported from earlier local history is excluded, and costs are not shown.
 
 ::: info Hub owner only
-The token dashboard and the account quotas below are only available to the hub owner (the `default` namespace). Other namespaces get an explanatory message instead. See [Namespaces](./namespace.md).
 :::
 
 ## CLI account quotas

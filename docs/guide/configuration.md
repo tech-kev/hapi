@@ -109,7 +109,6 @@ See [Notifications](./notifications.md) for setup.
 Provider keys can also be entered in the web app under **Settings → Voice**,
 which stores them in `providerCredentials`. A variable set when the hub starts
 wins and cannot be edited from Settings. See
-[Voice Assistant](./voice-assistant.md).
 
 | Variable | Default | Description |
 |----------|---------|-------------|

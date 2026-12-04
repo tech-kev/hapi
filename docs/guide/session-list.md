@@ -65,7 +65,6 @@ rather than as waiting for input.
 
 ## Session groups
 
-A session that spawns other sessions with [`spawn_peer`](./peer-sessions.md#session-groups) leads a group, and the Web list keeps the group together:
 
 - Members are not listed as rows of their own. The leader's row has a second line with the member count; select it to open or fold the member list. Lists start folded, and the ones you open are remembered in this browser for the current hub and namespace.
 - That line also counts the members that are waiting on you (an approval or a question), working, and unread, so a folded group still shows what needs attention.

@@ -76,10 +76,8 @@ In the session list, sessions from these four agents are de-duplicated per machi
 
 ## Codex: import vs. shared sessions
 
-Import copies Codex history from disk into a new HAPI session. To share one live Codex execution between the official terminal UI and HAPI clients, use a shared session instead (`hapi codex`, `hapi resume`, `hapi codex resume`). See [Codex shared sessions](./codex-shared-sessions.md).
 
 ## Related
 
 - [Supported agents](./agents.md)
 - [Session list](./session-list.md)
-- [Codex shared sessions](./codex-shared-sessions.md)
