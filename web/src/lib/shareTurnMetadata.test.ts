@@ -37,8 +37,4 @@ describe('selectShareTurnMetadata', () => {
         }).map((item) => item.key)).toEqual(['createdAt', 'updatedAt'])
     })
 
-    it('uses Pi effort for shared reasoning metadata', () => {
-        expect(getShareTurnReasoningLabel('pi', null, 'max', true)).toBe('effort max')
-        expect(getShareTurnReasoningLabel('pi', null, 'max', false)).toBe('max')
-    })
 })

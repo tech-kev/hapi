@@ -7,46 +7,13 @@ import {
     type AgentFlavor,
 } from '@hapi/protocol'
 import { getDefaultClaudeCodePath } from '@/claude/sdk/utils'
-import { resolveCodexCommand } from '@/codex/utils/codexExecutable'
-import { resolveDshAcpCommand } from '@/dsh/utils/dshBackend'
-import { getAgentLaunchCommand, resolveExecutable } from './agentLaunchCommand'
+import { resolveExecutable } from './agentLaunchCommand'
 
 type LaunchEnvironment = Record<string, string | undefined>
-type LaunchContext = 'runner' | 'terminal'
 
 type AgentLaunchSpec = {
     command: string
     args: string[]
-}
-
-function resolveLaunchSpec(agent: AgentFlavor, env: LaunchEnvironment, context: LaunchContext): AgentLaunchSpec {
-    if (agent === 'claude') {
-        return { command: getDefaultClaudeCodePath(env), args: [] }
-    }
-    if (agent === 'codex') {
-        // Remote Codex sessions launch app-server through this explicit
-        // override. Validate the same command the session will actually use,
-        // rather than falling back to an unrelated PATH/Desktop install.
-        if (context === 'runner' && env.HAPI_CODEX_APP_SERVER_BIN) {
-            return { command: env.HAPI_CODEX_APP_SERVER_BIN.trim(), args: [] }
-        }
-        return resolveCodexCommand(env)
-    }
-    if (agent === 'dsh') {
-        return resolveDshAcpCommand(env)
-    }
-    return { command: getAgentLaunchCommand(agent, env), args: [] }
-}
-
-function hasValidDshConfiguration(env: LaunchEnvironment): boolean {
-    const config = env.HAPI_DSH_ACP_CONFIG?.trim()
-    if (!config) return true
-    if (!isAbsolute(config)) return false
-    try {
-        return existsSync(config) && statSync(config).isFile()
-    } catch {
-        return false
-    }
 }
 
 function hasResolvableCommand(spec: AgentLaunchSpec, env: LaunchEnvironment): boolean {
@@ -56,7 +23,7 @@ function hasResolvableCommand(spec: AgentLaunchSpec, env: LaunchEnvironment): bo
     })
     if (!executable) return false
 
-    // Windows Codex npm shims resolve to `node <absolute codex.js>`.
+    // Windows npm shims resolve to `node <absolute script.js>`.
     const script = spec.args[0]
     if (script && isAbsolute(script)) {
         try {
@@ -71,38 +38,19 @@ function hasResolvableCommand(spec: AgentLaunchSpec, env: LaunchEnvironment): bo
 export function getAgentAvailability(
     agent: AgentFlavor,
     env: LaunchEnvironment = process.env,
-    context: LaunchContext = 'runner',
 ): AgentAvailabilityEntry {
-    if (agent === 'gemini') {
-        return { agent, available: false, reason: 'not_found' }
-    }
-
     let spec: AgentLaunchSpec
     try {
-        spec = resolveLaunchSpec(agent, env, context)
-        if (agent === 'dsh' && !hasValidDshConfiguration(env)) {
-            return { agent, available: false, reason: 'invalid_configuration' }
-        }
+        spec = { command: getDefaultClaudeCodePath(env), args: [] }
     } catch {
         // Claude's resolver throws when the default command is simply absent;
         // that is an installation miss, not malformed static configuration.
-        return {
-            agent,
-            available: false,
-            reason: agent === 'claude' ? 'not_found' : 'invalid_configuration',
-        }
+        return { agent, available: false, reason: 'not_found' }
     }
-
     if (hasResolvableCommand(spec, env)) {
         return { agent, available: true }
     }
-    return {
-        agent,
-        available: false,
-        reason: context === 'runner' && agent === 'codex' && Boolean(env.HAPI_CODEX_APP_SERVER_BIN)
-            ? 'invalid_configuration'
-            : 'not_found',
-    }
+    return { agent, available: false, reason: 'not_found' }
 }
 
 export function getAgentAvailabilityResponse(

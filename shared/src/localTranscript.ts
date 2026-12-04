@@ -1,28 +1,21 @@
 import { z } from 'zod'
 import {
     CodexImportedMessageSchema,
-    CodexLocalSessionSummarySchema,
-    CodexLocalSessionWithMessagesSchema,
     type ClaudeLocalSessionSummary,
-    type ClaudeLocalSessionWithMessages,
-    type OpencodeLocalSessionSummary,
-    type OpencodeLocalSessionWithMessages,
-    type PiLocalSessionSummary,
-    type PiLocalSessionWithMessages
+    type ClaudeLocalSessionWithMessages
 } from './apiTypes'
 
 /**
  * Normalized local-session transcript contract (import registry).
  *
- * Sources (Codex, Pi, OpenCode, Claude, Cursor) only convert their native
- * history into this shape; the generic hub importer owns target lookup, delta
+ * The Claude source converts its native history into this shape; the generic hub importer owns target lookup, delta
  * computation, persistence and lifecycle. CLI readers and the hub's legacy
  * runner fallbacks both produce these transcripts so both paths converge on
  * the same result. Cursor attaches an ACP store (often with an empty message
  * array here); scrollback comes from ACP resume after prepare/verify.
  */
 
-export const LOCAL_SESSION_FLAVORS = ['codex', 'pi', 'opencode', 'claude', 'cursor'] as const
+export const LOCAL_SESSION_FLAVORS = ['claude'] as const
 
 export type LocalSessionFlavor = typeof LOCAL_SESSION_FLAVORS[number]
 
@@ -102,10 +95,6 @@ export const ListLocalSessionsRpcResponseSchema = z.union([
 export type ListLocalSessionsRpcRequest = z.infer<typeof ListLocalSessionsRpcRequestSchema>
 export type ListLocalSessionsRpcResponse = z.infer<typeof ListLocalSessionsRpcResponseSchema>
 
-/** Codex source shapes (apiTypes exports the schemas only). */
-export type CodexLocalSessionSummary = z.infer<typeof CodexLocalSessionSummarySchema>
-export type CodexLocalSessionWithMessages = z.infer<typeof CodexLocalSessionWithMessagesSchema>
-
 // ---------------------------------------------------------------------------
 // Pure mappers: source shapes -> normalized transcripts.
 // ---------------------------------------------------------------------------
@@ -133,39 +122,6 @@ function transcriptSummaryBase(parts: {
         ...(parts.messageCount !== undefined ? { messageCount: parts.messageCount } : {}),
         ...(parts.launch ? { launch: parts.launch } : {}),
         ...(parts.extra ? { extra: parts.extra } : {})
-    }
-}
-
-// -- Codex ------------------------------------------------------------------
-
-export function codexToTranscriptSummary(session: CodexLocalSessionSummary): LocalTranscriptSummary {
-    return transcriptSummaryBase({
-        flavor: 'codex',
-        id: session.id,
-        title: session.title,
-        lastUserMessage: session.lastUserMessage ?? null,
-        cwd: session.cwd ?? null,
-        file: session.file,
-        modifiedAt: session.modifiedAt,
-        extra: {
-            originator: session.originator ?? null,
-            cliVersion: session.cliVersion ?? null,
-            source: session.source ?? null,
-            threadSource: session.threadSource ?? null,
-            forkedFromId: session.forkedFromId ?? null
-        }
-    })
-}
-
-export function codexToTranscript(session: CodexLocalSessionWithMessages): LocalTranscript {
-    return {
-        ...codexToTranscriptSummary(session),
-        // No createdAt: Codex transcripts carry no per-record timestamps, so
-        // the importer stamps the import time (existing hub behavior).
-        messages: session.messages.map((content, index) => ({
-            id: `codex-desktop:${session.id}:${index}`,
-            content
-        }))
     }
 }
 
@@ -197,70 +153,6 @@ export function claudeToTranscript(session: ClaudeLocalSessionWithMessages): Loc
             ...(message.createdAt !== undefined ? { createdAt: message.createdAt } : {}),
             content: message.content,
             anchor: message.uuid
-        }))
-    }
-}
-
-// -- Pi ---------------------------------------------------------------------
-
-export function piToTranscriptSummary(session: PiLocalSessionSummary): LocalTranscriptSummary {
-    return transcriptSummaryBase({
-        flavor: 'pi',
-        id: session.id,
-        title: session.title,
-        lastUserMessage: session.lastUserMessage ?? null,
-        cwd: session.cwd ?? null,
-        file: session.file,
-        modifiedAt: session.modifiedAt,
-        messageCount: session.messageCount,
-        launch: { model: session.model ?? null, effort: session.thinkingLevel ?? null },
-        extra: {
-            model: session.model ?? null,
-            thinkingLevel: session.thinkingLevel ?? null,
-            leafEntryId: session.leafEntryId ?? null
-        }
-    })
-}
-
-export function piToTranscript(session: PiLocalSessionWithMessages): LocalTranscript {
-    return {
-        ...piToTranscriptSummary(session),
-        messages: session.messages.map((message) => ({
-            id: message.localId,
-            createdAt: message.createdAt,
-            content: message.content,
-            anchor: message.entryId,
-            ...(message.content.role === 'user' ? { historyPoint: message.entryId } : {})
-        })),
-        anchorOrder: [...session.activeEntryIds],
-        cursor: session.leafEntryId ?? null
-    }
-}
-
-// -- OpenCode ---------------------------------------------------------------
-
-export function opencodeToTranscriptSummary(session: OpencodeLocalSessionSummary): LocalTranscriptSummary {
-    return transcriptSummaryBase({
-        flavor: 'opencode',
-        id: session.id,
-        title: session.title,
-        lastUserMessage: session.lastUserMessage ?? null,
-        cwd: session.cwd ?? null,
-        file: session.file,
-        modifiedAt: session.modifiedAt,
-        // v2 sessions carry the model they ran with (D8); only a real value
-        // becomes a launch hint so an absent column stays launchless.
-        ...(session.model ? { launch: { model: session.model } } : {})
-    })
-}
-
-export function opencodeToTranscript(session: OpencodeLocalSessionWithMessages): LocalTranscript {
-    return {
-        ...opencodeToTranscriptSummary(session),
-        messages: session.messages.map((message) => ({
-            id: message.localId,
-            createdAt: message.createdAt,
-            content: message.content
         }))
     }
 }

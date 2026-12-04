@@ -8,7 +8,7 @@ vi.mock('@/lib/use-translation', () => ({
 import { ModelSelector } from './ModelSelector'
 
 const baseProps = {
-    agent: 'pi' as const,
+    agent: 'claude' as const,
     model: 'auto',
     isDisabled: false,
     onModelChange: vi.fn(),

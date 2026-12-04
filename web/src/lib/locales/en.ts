@@ -405,6 +405,7 @@ export default {
   'session.inactive.disconnected': 'The agent is not connected.',
   'session.inactive.autoResume': 'This session is archived. Send a message to reopen it.',
   'session.inactive.cannotResume': 'This session is archived and cannot be resumed.',
+  'session.inactive.flavorRemoved': 'This session was created with {agent}, which this HAPI build no longer supports. It is read-only.',
 
   // Session header
   'session.title': 'Files',

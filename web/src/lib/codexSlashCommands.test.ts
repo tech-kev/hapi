@@ -36,10 +36,6 @@ describe('getBuiltinSlashCommands', () => {
         expect(getBuiltinSlashCommands('kimi')).toEqual([])
     })
 
-    it('includes debug only in Cursor permission modes', () => {
-        expect(getPermissionModesForFlavor('cursor')).toContain('debug')
-        expect(getPermissionModesForFlavor('claude')).not.toContain('debug')
-    })
 })
 
 describe('mergeSlashCommands', () => {

@@ -13,7 +13,6 @@ vi.mock('@/lib/use-translation', () => ({
 
 import { PermissionFooter } from './PermissionFooter'
 
-const DECISION_LABELS = ['tool.yes', 'tool.yesForSession', 'tool.abortLabel']
 const PLAIN_LABELS = ['tool.allow', 'tool.allowForSession', 'tool.deny']
 
 function makeTool(name = 'Bash', input: unknown = { command: 'ls -la' }): ChatToolCall {
@@ -62,14 +61,6 @@ function buttonLabels(): string[] {
 
 describe('PermissionFooter', () => {
     describe('buttons by session flavor', () => {
-        it.each(['codex', 'copilot', 'cursor', 'gemini', 'grok', 'kimi', 'opencode'])(
-            '%s offers yes / yes-for-session / abort',
-            (flavor) => {
-                renderFooter({ flavor })
-                expect(buttonLabels()).toEqual(DECISION_LABELS)
-            }
-        )
-
         it.each(['claude', 'agy', 'dsh', 'pi', 'unknown-flavor'])(
             '%s offers allow / allow-for-session / deny on a Bash request',
             (flavor) => {
@@ -94,48 +85,7 @@ describe('PermissionFooter', () => {
         })
     })
 
-    describe('buttons by tool name prefix', () => {
-        const prefixedTools = ['CodexSearch', 'GeminiAsk', 'OpenCodeRead', 'CopilotChat', 'CursorList']
-        const flavors = ['claude', 'agy', 'dsh', 'pi', 'unknown-flavor', null]
-
-        it.each(flavors.flatMap((flavor) => prefixedTools.map((tool) => [flavor, tool] as const)))(
-            'a %s session offers decision buttons for the %s tool',
-            (flavor, tool) => {
-                renderFooter({ metadata: flavor === null ? null : undefined, flavor: flavor ?? undefined, name: tool })
-                expect(buttonLabels()).toEqual(DECISION_LABELS)
-            }
-        )
-
-        it.each([
-            ['tool.yes', 'approve', { decision: 'approved' }],
-            ['tool.yesForSession', 'approve', { decision: 'approved_for_session' }],
-            ['tool.abortLabel', 'deny', { decision: 'abort' }]
-        ] as const)('a claude session answering a prefixed tool with %s sends %j via %s', (label, call, body) => {
-            const { approvePermission, denyPermission } = renderFooter({ flavor: 'claude', name: 'CodexSearch' })
-            fireEvent.click(screen.getByRole('button', { name: label }))
-            const sent = call === 'approve' ? approvePermission : denyPermission
-            const other = call === 'approve' ? denyPermission : approvePermission
-            expect(sent).toHaveBeenCalledWith('session-1', 'permission-1', body)
-            expect(other).not.toHaveBeenCalled()
-        })
-    })
-
     describe('replies', () => {
-        it.each([
-            ['tool.yes', { decision: 'approved' }],
-            ['tool.yesForSession', { decision: 'approved_for_session' }]
-        ])('a decision-style %s sends %j', (label, body) => {
-            const { approvePermission } = renderFooter({ flavor: 'codex' })
-            fireEvent.click(screen.getByRole('button', { name: label }))
-            expect(approvePermission).toHaveBeenCalledWith('session-1', 'permission-1', body)
-        })
-
-        it('a decision-style abort denies with {decision: abort}', () => {
-            const { denyPermission } = renderFooter({ flavor: 'codex' })
-            fireEvent.click(screen.getByRole('button', { name: 'tool.abortLabel' }))
-            expect(denyPermission).toHaveBeenCalledWith('session-1', 'permission-1', { decision: 'abort' })
-        })
-
         it('claude allow sends a plain approval', () => {
             const { approvePermission } = renderFooter({ flavor: 'claude' })
             fireEvent.click(screen.getByRole('button', { name: 'tool.allow' }))

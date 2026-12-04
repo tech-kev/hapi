@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import type { AgentFlavor, CodexCollaborationMode, CopilotAgentMode, PermissionMode } from '@hapi/protocol'
+import type { AgentFlavor, PermissionMode } from '@hapi/protocol'
 import type { ApiClient } from '@/api/client'
 import type { SpawnResponse } from '@/types/api'
 import { queryKeys } from '@/lib/query-keys'
@@ -10,14 +10,9 @@ type SpawnInput = {
     agent?: AgentFlavor
     model?: string
     effort?: string
-    modelReasoningEffort?: string
-    yolo?: boolean
     permissionMode?: PermissionMode
     sessionType?: 'simple' | 'worktree'
     worktreeName?: string
-    serviceTier?: 'fast' | 'standard'
-    collaborationMode?: CodexCollaborationMode
-    copilotAgentMode?: CopilotAgentMode
     startingMode?: 'remote' | 'pty'
 }
 
@@ -29,26 +24,11 @@ export function useSpawnSession(api: ApiClient | null): {
     const queryClient = useQueryClient()
 
     const mutation = useMutation({
-        mutationFn: async (input: SpawnInput) => {
+        mutationFn: async ({ machineId, ...options }: SpawnInput) => {
             if (!api) {
                 throw new Error('API unavailable')
             }
-            return await api.spawnSession(
-                input.machineId,
-                input.directory,
-                input.agent,
-                input.model,
-                input.modelReasoningEffort,
-                input.yolo,
-                input.sessionType,
-                input.worktreeName,
-                input.effort,
-                input.permissionMode,
-                input.serviceTier,
-                input.collaborationMode,
-                input.copilotAgentMode,
-                input.startingMode
-            )
+            return await api.spawnSession(machineId, options)
         },
         onSuccess: () => {
             void queryClient.invalidateQueries({ queryKey: queryKeys.sessions })

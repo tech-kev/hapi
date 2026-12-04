@@ -50,39 +50,6 @@ describe('SyncEngine.handleRealtimeEvent dedup-on-metadata-change', () => {
         return { engine, cache, dedupCalls }
     }
 
-    it('triggers dedup when a structured metadata patch changes the agent session id', () => {
-        const { engine, cache, dedupCalls } = makeEngine()
-
-        const created = cache.getOrCreateSession(
-            'cursor-session-fast-path',
-            { path: '/tmp', host: 'h', flavor: 'cursor', cursorSessionId: 'cursor-old' },
-            null,
-            'default'
-        )
-
-        const patch: SessionPatch = {
-            metadata: {
-                version: created.metadataVersion + 1,
-                value: {
-                    path: '/tmp',
-                    host: 'h',
-                    flavor: 'cursor',
-                    cursorSessionId: 'cursor-new'
-                }
-            }
-        }
-
-        const event: SyncEvent = {
-            type: 'session-updated',
-            sessionId: created.id,
-            data: patch
-        }
-        engine.handleRealtimeEvent(event)
-
-        expect(dedupCalls).toEqual([created.id])
-        expect(cache.getSession(created.id)?.metadata?.cursorSessionId).toBe('cursor-new')
-    })
-
     it('does not trigger dedup when the patch leaves agent session ids unchanged', () => {
         const { engine, cache, dedupCalls } = makeEngine()
 
@@ -104,41 +71,6 @@ describe('SyncEngine.handleRealtimeEvent dedup-on-metadata-change', () => {
         expect(dedupCalls).toEqual([])
     })
 
-    it('triggers dedup on the legacy refresh fallback path (no patch data)', () => {
-        // Tighten the contract for the legacy refresh-from-DB branch:
-        // a no-`data` session-updated event still needs to fire dedup
-        // when the DB read surfaces a new agent session id. The shared
-        // `beforeMetadata` snapshot covers both branches, this guards
-        // against a refactor breaking the legacy path.
-        const { engine, cache, dedupCalls } = makeEngine()
-
-        const created = cache.getOrCreateSession(
-            'cursor-session-legacy-path',
-            { path: '/tmp', host: 'h', flavor: 'cursor', cursorSessionId: 'cursor-legacy-old' },
-            null,
-            'default'
-        )
-
-        // Persist a metadata change to the DB without going through the
-        // cache mutation path, so refreshSession's DB read picks up the
-        // new value when handleRealtimeEvent fires.
-        const updateResult = (engine as unknown as { store: Store }).store.sessions.updateSessionMetadata(
-            created.id,
-            { path: '/tmp', host: 'h', flavor: 'cursor', cursorSessionId: 'cursor-legacy-new' },
-            created.metadataVersion,
-            'default',
-            { touchUpdatedAt: false }
-        )
-        expect(updateResult.result).toBe('success')
-
-        const event: SyncEvent = {
-            type: 'session-updated',
-            sessionId: created.id
-        }
-        engine.handleRealtimeEvent(event)
-
-        expect(dedupCalls).toEqual([created.id])
-    })
 })
 
 describe('SyncEngine.handleRealtimeEvent notify → work-graph ingest', () => {
@@ -362,84 +294,6 @@ describe('SyncEngine DSH native-id dedup triggers', () => {
         await new Promise((resolve) => setTimeout(resolve, 0))
     }
 
-    it('merges on a fresh publish but not on the bootstrap clear', async () => {
-        const { engine, cache, dedupCalls } = makeEngine()
-        const peer = cache.getOrCreateSession('dsh-trigger-peer', confirmedMetadata('d1'), null, 'default')
-        const fresh = cache.getOrCreateSession('dsh-trigger-fresh', {
-            path: '/tmp/project', host: 'localhost', flavor: 'dsh', machineId: 'm1'
-        }, null, 'default')
-
-        engine.handleRealtimeEvent({
-            type: 'session-updated',
-            sessionId: fresh.id,
-            data: metadataPatch(cache, fresh.id, confirmedMetadata('d1'))
-        })
-        await settle()
-
-        expect(dedupCalls).toEqual([fresh.id])
-        expect([peer.id, fresh.id].filter((id) => cache.getSession(id) != null)).toHaveLength(1)
-    })
-
-    it('does no work on the S3 clear and merges again on S6 re-confirm', async () => {
-        const { engine, cache, dedupCalls } = makeEngine()
-        const peer = cache.getOrCreateSession('dsh-reopen-peer', confirmedMetadata('d1'), null, 'default')
-        const reopened = cache.getOrCreateSession('dsh-reopen-row', confirmedMetadata('d1'), null, 'default')
-        const cleared = {
-            path: '/tmp/project', host: 'localhost', flavor: 'dsh', machineId: 'm1', dshSessionId: 'd1'
-        }
-
-        engine.handleRealtimeEvent({
-            type: 'session-updated',
-            sessionId: reopened.id,
-            data: metadataPatch(cache, reopened.id, cleared)
-        })
-        await settle()
-        expect(dedupCalls).toEqual([reopened.id])
-        expect(cache.getSession(peer.id)).toBeDefined()
-        expect(cache.getSession(reopened.id)).toBeDefined()
-
-        engine.handleRealtimeEvent({
-            type: 'session-updated',
-            sessionId: reopened.id,
-            data: metadataPatch(cache, reopened.id, confirmedMetadata('d1'))
-        })
-        await settle()
-        expect(dedupCalls).toEqual([reopened.id, reopened.id])
-        expect([peer.id, reopened.id].filter((id) => cache.getSession(id) != null)).toHaveLength(1)
-    })
-
-    it('dedups when a confirmation changes between colliding machine/session tuples', async () => {
-        const { engine, cache, dedupCalls } = makeEngine()
-        const first = {
-            path: '/tmp/project',
-            host: 'localhost',
-            flavor: 'dsh' as const,
-            machineId: 'runner:west',
-            dshSessionId: 'thread',
-            dshConfirmedNativeId: { machineId: 'runner:west', sessionId: 'thread' }
-        }
-        const second = {
-            path: '/tmp/project',
-            host: 'localhost',
-            flavor: 'dsh' as const,
-            machineId: 'runner',
-            dshSessionId: 'west:thread',
-            dshConfirmedNativeId: { machineId: 'runner', sessionId: 'west:thread' }
-        }
-        const peer = cache.getOrCreateSession('dsh-key-peer', second, null, 'default')
-        const row = cache.getOrCreateSession('dsh-key-row', first, null, 'default')
-
-        engine.handleRealtimeEvent({
-            type: 'session-updated',
-            sessionId: row.id,
-            data: metadataPatch(cache, row.id, second)
-        })
-        await settle()
-
-        expect(dedupCalls).toEqual([row.id])
-        expect([peer.id, row.id].filter((id) => cache.getSession(id) != null)).toHaveLength(1)
-    })
-
     it('does not dedup unchanged older-CLI writes or unrelated patches', async () => {
         const { engine, cache, dedupCalls } = makeEngine()
         cache.getOrCreateSession('dsh-noop-peer', confirmedMetadata('d1'), null, 'default')
@@ -468,19 +322,4 @@ describe('SyncEngine DSH native-id dedup triggers', () => {
         expect(dedupCalls).toEqual([])
     })
 
-    it('does not dedup DSH rows on alive, end or expiry events', async () => {
-        const { engine, cache, dedupCalls } = makeEngine()
-        const peer = cache.getOrCreateSession('dsh-lifecycle-peer', confirmedMetadata('d1'), null, 'default')
-        const reopened = cache.getOrCreateSession('dsh-lifecycle-row', confirmedMetadata('d1'), null, 'default')
-
-        engine.handleSessionAlive({ sid: reopened.id, time: 1_700_000_000_000 })
-        engine.handleSessionEnd({ sid: reopened.id, time: 1_700_000_001_000 })
-        cache.markSessionActive(reopened.id, 1)
-        ;(engine as unknown as { expireInactive(): void }).expireInactive()
-        await settle()
-
-        expect(dedupCalls).toEqual([])
-        expect(cache.getSession(peer.id)).toBeDefined()
-        expect(cache.getSession(reopened.id)).toBeDefined()
-    })
 })

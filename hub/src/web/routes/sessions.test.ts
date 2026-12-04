@@ -65,19 +65,12 @@ function createApp(session: Session, opts?: {
     getSessionExport?: (sessionId: string, session: Session, options?: { force?: boolean }) => unknown
     sessionExists?: boolean
     archiveSession?: (sessionId: string) => Promise<void>
-    acknowledgeModelError?: (sessionId: string, eventId: string) => Promise<void>
-    getCursorChatStoreStatus?: SyncEngine['getCursorChatStoreStatus']
     setSessionExternalRefs?: SyncEngine['setSessionExternalRefs']
     mutateSessionExternalRefs?: SyncEngine['mutateSessionExternalRefs']
     githubPrAwarenessEnabled?: boolean
-    listCodexModelsForSession?: SyncEngine['listCodexModelsForSession']
     branchConversation?: SyncEngine['branchConversation']
-    listDshModelsForSession?: SyncEngine['listDshModelsForSession']
-    listPiModelsForSession?: SyncEngine['listPiModelsForSession']
     forkConversation?: SyncEngine['forkConversation']
     forkPreview?: SyncEngine['forkPreview']
-    clearConversation?: SyncEngine['clearConversation']
-    implementCodexPlan?: SyncEngine['implementCodexPlan']
     rewindConversation?: SyncEngine['rewindConversation']
     suggestSessionTitle?: SyncEngine['suggestSessionTitle']
     renameSession?: SyncEngine['renameSession']
@@ -151,43 +144,18 @@ function createApp(session: Session, opts?: {
     }))
     const sessionExists = opts?.sessionExists !== false
     const archiveSessionMock = opts?.archiveSession ?? (async () => {})
-    const acknowledgeModelErrorMock = opts?.acknowledgeModelError ?? (async () => {})
     const engine = {
         resolveSessionAccess: () => sessionExists
             ? { ok: true, sessionId: session.id, session }
             : { ok: false, reason: 'not-found' },
         applySessionConfig,
-        listCursorModelsForSession,
-        listCodexModelsForSession: opts?.listCodexModelsForSession ?? (async () => ({
-            success: true,
-            models: []
-        })),
-        listDshModelsForSession: opts?.listDshModelsForSession ?? (async () => ({
-            success: true,
-            models: []
-        })),
-        listPiModelsForSession: opts?.listPiModelsForSession ?? (async () => ({
-            success: true,
-            availableModels: [],
-            currentModelId: null
-        })),
-        listOpencodeModelsForSession,
-        listOpencodeReasoningEffortOptionsForSession,
-        listGrokModelsForSession,
-        listGrokReasoningEffortOptionsForSession,
-        listKimiModelsForSession,
         resumeSession,
         reopenSession,
-        getCursorChatStoreStatus: opts?.getCursorChatStoreStatus ?? (async () => ({
-            type: 'success' as const,
-            status: { onDisk: true, store: 'acp' as const }
-        })),
         archiveSession: archiveSessionMock,
         setSessionExternalRefs: opts?.setSessionExternalRefs ?? (async () => {}),
         mutateSessionExternalRefs: opts?.mutateSessionExternalRefs ?? (async (_sessionId, mutate) => mutate([])),
         setSessionPinned: opts?.setSessionPinned ?? (() => {}),
         setSessionPinMode: opts?.setSessionPinMode ?? (() => {}),
-        acknowledgeModelError: acknowledgeModelErrorMock,
         getSessionExport: opts?.getSessionExport ?? (() => ({
             type: 'success',
             payload: {
@@ -214,8 +182,6 @@ function createApp(session: Session, opts?: {
                 counts: { kept: 0, excluded: 0 }
             }
         })),
-        clearConversation: opts?.clearConversation,
-        implementCodexPlan: opts?.implementCodexPlan,
         rewindConversation: opts?.rewindConversation ?? (async () => ({ type: 'success' })),
         suggestSessionTitle: opts?.suggestSessionTitle ?? (async () => 'Generated title'),
         renameSession: opts?.renameSession ?? (async () => {}),
@@ -393,86 +359,6 @@ describe('sessions routes', () => {
         expect(calls).toEqual([[]])
     })
 
-    it('dispatches plan implementation using the authenticated namespace and returns stale/unknown outcomes', async () => {
-        const session = createSession({ metadata: { path: '/tmp', host: 'test', flavor: 'codex', capabilities: { concurrentClients: true } } })
-        const calls: unknown[] = []
-        let result: Awaited<ReturnType<SyncEngine['implementCodexPlan']>> = { ok: true }
-        const { app } = createApp(session, { implementCodexPlan: async (...args) => { calls.push(args); return result } })
-        const post = () => app.request('/api/sessions/session-1/codex/plan/implement', {
-            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ planId: 'plan' })
-        })
-        expect((await post()).status).toBe(200)
-        expect(calls).toEqual([['session-1', 'default', 'plan']])
-        result = { ok: false, code: 'stale_plan', error: 'Old plan' }
-        expect((await post()).status).toBe(409)
-        result = { ok: false, code: 'failed', error: 'Try again' }
-        expect((await post()).status).toBe(500)
-        result = { ok: false, code: 'indeterminate', error: 'Unknown result' }
-        expect((await post()).status).toBe(503)
-    })
-
-    it('does not dispatch plan actions with an invalid body, inactive session or unsupported runtime', async () => {
-        for (const [active, shared, body, expected] of [
-            [true, true, {}, 400], [false, true, { planId: 'plan' }, 409], [true, false, { planId: 'plan' }, 409]
-        ] as const) {
-            let called = false
-            const { app } = createApp(createSession({ active, metadata: { path: '/tmp', host: 'test', flavor: 'codex', capabilities: { concurrentClients: shared } } }), {
-                implementCodexPlan: async () => { called = true; return { ok: true } }
-            })
-            const response = await app.request('/api/sessions/session-1/codex/plan/implement', {
-                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
-            })
-            expect(response.status).toBe(expected)
-            expect(called).toBe(false)
-        }
-    })
-
-    it('reports a lost plan RPC reply as indeterminate', async () => {
-        const { app } = createApp(createSession({ metadata: { path: '/tmp', host: 'test', flavor: 'codex', capabilities: { concurrentClients: true } } }), {
-            implementCodexPlan: async () => { throw new Error('timeout') }
-        })
-        const response = await app.request('/api/sessions/session-1/codex/plan/implement', {
-            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ planId: 'plan' })
-        })
-        expect(response.status).toBe(503)
-        expect(await response.json()).toMatchObject({ ok: false, code: 'indeterminate' })
-    })
-
-    it.each([true, false])('clears shared sessions after resuming only when inactive (active: %s)', async active => {
-        const calls: string[] = []
-        const { app } = createApp(createSession({ active, permissionMode: 'read-only', metadata: {
-            path: '/tmp/project', host: 'localhost', flavor: 'codex', capabilities: { concurrentClients: true }
-        } }), {
-            resumeSession: async (id, namespace, opts) => {
-                calls.push('resume')
-                expect([id, namespace, opts]).toEqual(['session-1', 'default', { permissionMode: 'read-only' }])
-                return { type: 'success', sessionId: 'resumed-session' }
-            },
-            clearConversation: async (id, namespace) => {
-                calls.push('clear')
-                expect([id, namespace]).toEqual([active ? 'session-1' : 'resumed-session', 'default'])
-                return { sessionId: 'new-root' }
-            }
-        })
-        const response = await app.request('/api/sessions/session-1/clear', { method: 'POST' })
-        expect(response.status).toBe(200)
-        expect(await response.json()).toEqual({ sessionId: 'new-root' })
-        expect(calls).toEqual(active ? ['clear'] : ['resume', 'clear'])
-    })
-
-    it('does not clear or retry when resume fails', async () => {
-        let clears = 0
-        const { app } = createApp(createSession({ active: false, metadata: {
-            path: '/tmp/project', host: 'localhost', flavor: 'codex', capabilities: { concurrentClients: true }
-        } }), {
-            resumeSession: async () => ({ type: 'error', code: 'no_machine_online', message: 'No Runner online' }),
-            clearConversation: async () => { clears++; return { sessionId: 'unexpected' } }
-        })
-        const response = await app.request('/api/sessions/session-1/clear', { method: 'POST' })
-        expect(response.status).toBe(503)
-        expect(await response.json()).toEqual({ error: 'No Runner online', code: 'no_machine_online' })
-        expect(clears).toBe(0)
-    })
     it('accepts a lock-only save without converting a generated title to a manual name', async () => {
         const calls: unknown[] = []
         const { app } = createApp(createSession(), { renameSession: async (...args) => { calls.push(args) } })
@@ -581,124 +467,6 @@ describe('sessions routes', () => {
         })
 
         expect(response.status).toBe(400)
-    })
-
-    it('uses session-scoped Codex model discovery for the fallback endpoint', async () => {
-        const session = createSession({
-            metadata: {
-                path: '/tmp/project',
-                host: 'localhost',
-                flavor: 'codex',
-                machineId: 'machine-1'
-            }
-        })
-        const captured: string[] = []
-        const { app } = createApp(session, {
-            listCodexModelsForSession: async (sessionId) => {
-                captured.push(sessionId)
-                return {
-                    success: true,
-                    models: [{ id: 'gpt-5.5', displayName: 'GPT-5.5', isDefault: true }]
-                }
-            }
-        })
-
-        const response = await app.request('/api/sessions/session-1/codex-models')
-
-        expect(response.status).toBe(200)
-        expect(captured).toEqual(['session-1'])
-        expect(await response.json()).toEqual({
-            success: true,
-            models: [{ id: 'gpt-5.5', displayName: 'GPT-5.5', isDefault: true }]
-        })
-    })
-
-    it('returns a stable code when the Codex session model RPC target is absent', async () => {
-        const session = createSession()
-        const { app } = createApp(session, {
-            listCodexModelsForSession: async () => {
-                throw new RpcTargetMissingError('session-1:listCodexModels', 'handler-not-registered')
-            }
-        })
-
-        const response = await app.request('/api/sessions/session-1/codex-models')
-
-        expect(response.status).toBe(503)
-        expect(await response.json()).toEqual({
-            success: false,
-            error: 'RPC handler not registered: session-1:listCodexModels',
-            code: 'rpc_target_missing'
-        })
-    })
-
-    it('returns a stable code when the DSH session model RPC target is absent', async () => {
-        const session = createSession({
-            metadata: { path: '/tmp/project', host: 'localhost', flavor: 'dsh' }
-        })
-        const { app } = createApp(session, {
-            listDshModelsForSession: async () => {
-                throw new RpcTargetMissingError('session-1:listDshModels', 'handler-not-registered')
-            }
-        })
-
-        const response = await app.request('/api/sessions/session-1/dsh-models')
-
-        expect(response.status).toBe(503)
-        expect(await response.json()).toEqual({
-            success: false,
-            error: 'RPC handler not registered: session-1:listDshModels',
-            code: 'rpc_target_missing'
-        })
-    })
-
-    it('serves Pi session model lists through the engine cache wrapper', async () => {
-        const session = createSession({
-            metadata: { path: '/tmp/project', host: 'localhost', flavor: 'pi' }
-        })
-        const captured: string[] = []
-        const { app } = createApp(session, {
-            listPiModelsForSession: async (sessionId) => {
-                captured.push(sessionId)
-                return {
-                    success: true,
-                    availableModels: [{ provider: 'openai-codex', modelId: 'gpt-5.6-sol' }],
-                    currentModelId: 'gpt-5.6-sol'
-                }
-            }
-        })
-
-        const response = await app.request('/api/sessions/session-1/pi-models')
-
-        expect(response.status).toBe(200)
-        expect(captured).toEqual(['session-1'])
-        expect(await response.json()).toEqual({
-            success: true,
-            availableModels: [{ provider: 'openai-codex', modelId: 'gpt-5.6-sol' }],
-            currentModelId: 'gpt-5.6-sol'
-        })
-    })
-
-    it('returns the machine-scoped Cursor chat store status', async () => {
-        const session = createSession({
-            active: false,
-            metadata: {
-                path: '/tmp/project',
-                host: 'cursor-host',
-                flavor: 'cursor',
-                cursorSessionId: 'cursor-thread-1'
-            }
-        })
-        const { app } = createApp(session, {
-            getCursorChatStoreStatus: async () => ({
-                type: 'success',
-                status: { onDisk: false, store: null }
-            })
-        })
-
-        const response = await app.request('/api/sessions/session-1/cursor-chat-store')
-
-        expect(response.status).toBe(200)
-        expect(await response.json()).toEqual({ onDisk: false, store: null })
     })
 
     it('exports an empty session conversation payload', async () => {
@@ -825,68 +593,6 @@ describe('sessions routes', () => {
         })
     })
 
-    it('rejects collaboration mode changes for local Codex sessions', async () => {
-        const session = createSession({
-            agentState: {
-                controlledByUser: true,
-                requests: {},
-                completedRequests: {}
-            }
-        })
-        const { app, applySessionConfigCalls } = createApp(session)
-
-        const response = await app.request('/api/sessions/session-1/collaboration-mode', {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ mode: 'plan' })
-        })
-
-        expect(response.status).toBe(409)
-        expect(await response.json()).toEqual({
-            error: 'Collaboration mode can only be changed for remote Codex sessions'
-        })
-        expect(applySessionConfigCalls).toEqual([])
-    })
-
-    it('rejects collaboration mode changes for non-Codex sessions', async () => {
-        const session = createSession({
-            metadata: {
-                path: '/tmp/project',
-                host: 'localhost',
-                flavor: 'claude'
-            }
-        })
-        const { app, applySessionConfigCalls } = createApp(session)
-
-        const response = await app.request('/api/sessions/session-1/collaboration-mode', {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ mode: 'plan' })
-        })
-
-        expect(response.status).toBe(400)
-        expect(await response.json()).toEqual({
-            error: 'Collaboration mode is only supported for Codex sessions'
-        })
-        expect(applySessionConfigCalls).toEqual([])
-    })
-
-    it('applies collaboration mode changes for remote Codex sessions', async () => {
-        const { app, applySessionConfigCalls } = createApp(createSession())
-
-        const response = await app.request('/api/sessions/session-1/collaboration-mode', {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ mode: 'plan' })
-        })
-
-        expect(response.status).toBe(200)
-        expect(await response.json()).toEqual({ ok: true })
-        expect(applySessionConfigCalls).toEqual([
-            ['session-1', { collaborationMode: 'plan' }]
-        ])
-    })
-
     it('rejects model reasoning effort changes for unsupported sessions', async () => {
         const session = createSession({
             metadata: {
@@ -905,97 +611,12 @@ describe('sessions routes', () => {
 
         expect(response.status).toBe(400)
         expect(await response.json()).toEqual({
-            error: 'Model reasoning effort is only supported for Codex, OpenCode, and DSH sessions'
+            error: 'Model reasoning effort is not supported for this session'
         })
         expect(applySessionConfigCalls).toEqual([])
     })
 
-    it('applies model reasoning effort changes for remote DSH sessions', async () => {
-        const session = createSession({
-            metadata: {
-                path: '/tmp/project',
-                host: 'localhost',
-                flavor: 'dsh'
-            }
-        })
-        const { app, applySessionConfigCalls } = createApp(session)
 
-        const response = await app.request('/api/sessions/session-1/model-reasoning-effort', {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ modelReasoningEffort: 'max' })
-        })
-
-        expect(response.status).toBe(200)
-        expect(await response.json()).toEqual({ ok: true })
-        expect(applySessionConfigCalls).toEqual([
-            ['session-1', { modelReasoningEffort: 'max' }]
-        ])
-    })
-
-    it('rejects model reasoning effort changes for local Codex sessions', async () => {
-        const session = createSession({
-            agentState: {
-                controlledByUser: true,
-                requests: {},
-                completedRequests: {}
-            }
-        })
-        const { app, applySessionConfigCalls } = createApp(session)
-
-        const response = await app.request('/api/sessions/session-1/model-reasoning-effort', {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ modelReasoningEffort: 'high' })
-        })
-
-        expect(response.status).toBe(409)
-        expect(await response.json()).toEqual({
-            error: 'Model reasoning effort can only be changed for remote sessions'
-        })
-        expect(applySessionConfigCalls).toEqual([])
-    })
-
-    it('applies model reasoning effort changes for remote Codex sessions', async () => {
-        const { app, applySessionConfigCalls } = createApp(createSession())
-
-        const response = await app.request('/api/sessions/session-1/model-reasoning-effort', {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ modelReasoningEffort: 'xhigh' })
-        })
-
-        expect(response.status).toBe(200)
-        expect(await response.json()).toEqual({ ok: true })
-        expect(applySessionConfigCalls).toEqual([
-            ['session-1', { modelReasoningEffort: 'xhigh' }]
-        ])
-    })
-
-
-
-    it('applies model reasoning effort changes for remote OpenCode sessions', async () => {
-        const session = createSession({
-            metadata: {
-                path: '/tmp/project',
-                host: 'localhost',
-                flavor: 'opencode'
-            }
-        })
-        const { app, applySessionConfigCalls } = createApp(session)
-
-        const response = await app.request('/api/sessions/session-1/model-reasoning-effort', {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ modelReasoningEffort: 'high' })
-        })
-
-        expect(response.status).toBe(200)
-        expect(await response.json()).toEqual({ ok: true })
-        expect(applySessionConfigCalls).toEqual([
-            ['session-1', { modelReasoningEffort: 'high' }]
-        ])
-    })
 
     it('applies fast service tier changes for remote Codex sessions', async () => {
         const { app, applySessionConfigCalls } = createApp(createSession())
@@ -1062,22 +683,6 @@ describe('sessions routes', () => {
         expect(applySessionConfigCalls).toEqual([])
     })
 
-    it('applies model changes for remote Codex sessions', async () => {
-        const { app, applySessionConfigCalls } = createApp(createSession())
-
-        const response = await app.request('/api/sessions/session-1/model', {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ model: 'gpt-5.5' })
-        })
-
-        expect(response.status).toBe(200)
-        expect(await response.json()).toEqual({ ok: true })
-        expect(applySessionConfigCalls).toEqual([
-            ['session-1', { model: 'gpt-5.5' }]
-        ])
-    })
-
     it('applies a Claude model and the effort it keeps in one session config change', async () => {
         const session = createSession({
             metadata: { path: '/tmp/project', host: 'localhost', flavor: 'claude' }
@@ -1093,23 +698,6 @@ describe('sessions routes', () => {
         expect(response.status).toBe(200)
         expect(applySessionConfigCalls).toEqual([
             ['session-1', { model: 'haiku', effort: null }]
-        ])
-    })
-
-    it.each(['high', null])('applies an Antigravity model and effort %s atomically', async (effort) => {
-        const { app, applySessionConfigCalls } = createApp(createSession({
-            metadata: { path: '/tmp/project', host: 'localhost', flavor: 'agy' }
-        }))
-
-        const response = await app.request('/api/sessions/session-1/model', {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ model: 'gemini-4-argon', effort })
-        })
-
-        expect(response.status).toBe(200)
-        expect(applySessionConfigCalls).toEqual([
-            ['session-1', { model: 'gemini-4-argon', effort }]
         ])
     })
 
@@ -1142,159 +730,6 @@ describe('sessions routes', () => {
         expect(applySessionConfigCalls).toEqual([])
     })
 
-    it('rejects model changes for local Codex sessions', async () => {
-        const session = createSession({
-            agentState: {
-                controlledByUser: true,
-                requests: {},
-                completedRequests: {}
-            }
-        })
-        const { app, applySessionConfigCalls } = createApp(session)
-
-        const response = await app.request('/api/sessions/session-1/model', {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ model: 'gpt-5.5' })
-        })
-
-        expect(response.status).toBe(409)
-        expect(await response.json()).toEqual({
-            error: 'Model selection can only be changed for remote Codex sessions'
-        })
-        expect(applySessionConfigCalls).toEqual([])
-    })
-
-    it('applies model changes for OpenCode sessions', async () => {
-        const session = createSession({
-            metadata: {
-                path: '/tmp/project',
-                host: 'localhost',
-                flavor: 'opencode'
-            }
-        })
-        const { app, applySessionConfigCalls } = createApp(session)
-
-        const response = await app.request('/api/sessions/session-1/model', {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ model: 'ollama/exaone:4.5-33b-q8' })
-        })
-
-        expect(response.status).toBe(200)
-        expect(await response.json()).toEqual({ ok: true })
-        expect(applySessionConfigCalls).toEqual([
-            ['session-1', { model: 'ollama/exaone:4.5-33b-q8' }]
-        ])
-    })
-
-    it('applies model changes for Gemini sessions (regression: opencode addition does not break Gemini)', async () => {
-        const session = createSession({
-            metadata: {
-                path: '/tmp/project',
-                host: 'localhost',
-                flavor: 'gemini'
-            }
-        })
-        const { app, applySessionConfigCalls } = createApp(session)
-
-        const response = await app.request('/api/sessions/session-1/model', {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ model: 'gemini-2.5-pro' })
-        })
-
-        expect(response.status).toBe(200)
-        expect(applySessionConfigCalls).toEqual([
-            ['session-1', { model: 'gemini-2.5-pro' }]
-        ])
-    })
-
-    it('applies model changes for Cursor sessions', async () => {
-        const session = createSession({
-            metadata: {
-                path: '/tmp/project',
-                host: 'localhost',
-                flavor: 'cursor'
-            }
-        })
-        const { app, applySessionConfigCalls } = createApp(session)
-
-        const response = await app.request('/api/sessions/session-1/model', {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ model: 'sonnet' })
-        })
-
-        expect(response.status).toBe(200)
-        expect(applySessionConfigCalls).toEqual([
-            ['session-1', { model: 'sonnet' }]
-        ])
-    })
-
-    it('rejects model changes for local Cursor sessions', async () => {
-        const session = createSession({
-            metadata: {
-                path: '/tmp/project',
-                host: 'localhost',
-                flavor: 'cursor'
-            },
-            agentState: {
-                controlledByUser: true,
-                requests: {},
-                completedRequests: {}
-            }
-        })
-        const { app, applySessionConfigCalls } = createApp(session)
-
-        const response = await app.request('/api/sessions/session-1/model', {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ model: 'composer-2.5[fast=true]' })
-        })
-
-        expect(response.status).toBe(409)
-        expect(await response.json()).toEqual({
-            error: 'Model selection can only be changed for remote Cursor sessions'
-        })
-        expect(applySessionConfigCalls).toEqual([])
-    })
-
-    it('applies model changes for remote Grok sessions', async () => {
-        const session = createSession({
-            metadata: { path: '/tmp/project', host: 'localhost', flavor: 'grok' }
-        })
-        const { app, applySessionConfigCalls } = createApp(session)
-
-        const response = await app.request('/api/sessions/session-1/model', {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ model: 'grok-4.5' })
-        })
-
-        expect(response.status).toBe(200)
-        expect(applySessionConfigCalls).toEqual([
-            ['session-1', { model: 'grok-4.5' }]
-        ])
-    })
-
-    it('rejects model changes for local Grok sessions', async () => {
-        const session = createSession({
-            metadata: { path: '/tmp/project', host: 'localhost', flavor: 'grok' },
-            agentState: { controlledByUser: true, requests: {}, completedRequests: {} }
-        })
-        const { app, applySessionConfigCalls } = createApp(session)
-
-        const response = await app.request('/api/sessions/session-1/model', {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ model: 'grok-4.5' })
-        })
-
-        expect(response.status).toBe(409)
-        expect(applySessionConfigCalls).toEqual([])
-    })
-
     it('rejects effort changes for non-Claude sessions', async () => {
         const { app, applySessionConfigCalls } = createApp(createSession())
 
@@ -1309,22 +744,6 @@ describe('sessions routes', () => {
             error: 'Effort selection is not supported for this session type'
         })
         expect(applySessionConfigCalls).toEqual([])
-    })
-
-    it('applies effort changes for Antigravity sessions', async () => {
-        const { app, applySessionConfigCalls } = createApp(createSession({
-            metadata: { path: '/tmp/project', host: 'localhost', flavor: 'agy' }
-        }))
-        const response = await app.request('/api/sessions/session-1/effort', {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ effort: 'high' })
-        })
-
-        expect(response.status).toBe(200)
-        expect(applySessionConfigCalls).toEqual([
-            ['session-1', { effort: 'high' }]
-        ])
     })
 
     it('applies effort changes for Claude sessions', async () => {
@@ -1348,172 +767,6 @@ describe('sessions routes', () => {
         expect(applySessionConfigCalls).toEqual([
             ['session-1', { effort: 'max' }]
         ])
-    })
-
-    it('applies effort changes for remote Grok sessions and rejects local control', async () => {
-        const remote = createSession({
-            metadata: { path: '/tmp/project', host: 'localhost', flavor: 'grok' }
-        })
-        const remoteApp = createApp(remote)
-        const remoteResponse = await remoteApp.app.request('/api/sessions/session-1/effort', {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ effort: 'low' })
-        })
-        expect(remoteResponse.status).toBe(200)
-        expect(remoteApp.applySessionConfigCalls).toEqual([
-            ['session-1', { effort: 'low' }]
-        ])
-
-        const local = createSession({
-            metadata: { path: '/tmp/project', host: 'localhost', flavor: 'grok' },
-            agentState: { controlledByUser: true, requests: {}, completedRequests: {} }
-        })
-        const localApp = createApp(local)
-        const localResponse = await localApp.app.request('/api/sessions/session-1/effort', {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ effort: 'low' })
-        })
-        expect(localResponse.status).toBe(409)
-        expect(localApp.applySessionConfigCalls).toEqual([])
-    })
-
-    it('returns OpenCode reasoning effort options for active OpenCode sessions', async () => {
-        const session = createSession({
-            metadata: { path: '/tmp/project', host: 'localhost', flavor: 'opencode' }
-        })
-        const { app } = createApp(session)
-
-        const response = await app.request('/api/sessions/session-1/opencode-reasoning-effort-options')
-
-        expect(response.status).toBe(200)
-        expect(await response.json()).toEqual({
-            success: true,
-            options: [
-                { value: 'low', name: 'Low' },
-                { value: 'medium', name: 'Medium' }
-            ],
-            currentValue: 'low'
-        })
-    })
-
-    it('returns Grok model and effort catalogs for active Grok sessions', async () => {
-        const session = createSession({
-            metadata: { path: '/tmp/project', host: 'localhost', flavor: 'grok' }
-        })
-        const { app } = createApp(session)
-
-        const modelsResponse = await app.request('/api/sessions/session-1/grok-models')
-        expect(modelsResponse.status).toBe(200)
-        expect(await modelsResponse.json()).toMatchObject({
-            success: true,
-            currentModelId: 'grok-4.5'
-        })
-
-        const effortResponse = await app.request('/api/sessions/session-1/grok-reasoning-effort-options')
-        expect(effortResponse.status).toBe(200)
-        expect(await effortResponse.json()).toEqual({
-            success: true,
-            options: [{ value: 'low', name: 'Low' }],
-            currentValue: 'low'
-        })
-    })
-
-    it('returns the Kimi catalog for an active Kimi session over its own connection', async () => {
-        const session = createSession({
-            metadata: { path: '/tmp/project', host: 'localhost', flavor: 'kimi' }
-        })
-        const { app } = createApp(session)
-
-        const response = await app.request('/api/sessions/session-1/kimi-models')
-
-        expect(response.status).toBe(200)
-        expect(await response.json()).toEqual({
-            success: true,
-            availableModels: [
-                {
-                    modelId: 'GLM-5.3-flash',
-                    name: 'thehive / GLM-5.3-flash',
-                    provider: 'thehive'
-                }
-            ],
-            currentModelId: 'GLM-5.3-flash'
-        })
-    })
-
-    it('rejects kimi-models for non-Kimi sessions', async () => {
-        const { app } = createApp(createSession())
-
-        const response = await app.request('/api/sessions/session-1/kimi-models')
-
-        expect(response.status).toBe(400)
-        expect(await response.json()).toEqual({
-            success: false,
-            error: 'Kimi models are only available for Kimi sessions'
-        })
-    })
-
-    it('rejects opencode-reasoning-effort-options for non-OpenCode sessions', async () => {
-        const { app } = createApp(createSession())
-
-        const response = await app.request('/api/sessions/session-1/opencode-reasoning-effort-options')
-
-        expect(response.status).toBe(400)
-    })
-
-    it('returns OpenCode models for active OpenCode sessions', async () => {
-        const session = createSession({
-            metadata: { path: '/tmp/project', host: 'localhost', flavor: 'opencode' }
-        })
-        const { app } = createApp(session)
-
-        const response = await app.request('/api/sessions/session-1/opencode-models')
-
-        expect(response.status).toBe(200)
-        expect(await response.json()).toEqual({
-            success: true,
-            availableModels: [
-                { modelId: 'ollama/exaone:4.5-33b-q8', name: 'Ollama (SER8)/EXAONE 4.5 33B Q8' },
-                { modelId: 'mlx/qwen3:0.6b', name: 'MLX/Qwen3 0.6B' }
-            ],
-            currentModelId: 'ollama/exaone:4.5-33b-q8'
-        })
-    })
-
-    it('returns Cursor models for active Cursor sessions', async () => {
-        const session = createSession({
-            metadata: { path: '/tmp/project', host: 'localhost', flavor: 'cursor' }
-        })
-        const { app } = createApp(session)
-
-        const response = await app.request('/api/sessions/session-1/cursor-models')
-
-        expect(response.status).toBe(200)
-        expect(await response.json()).toEqual({
-            success: true,
-            availableModels: [
-                { modelId: 'composer-2.5', name: 'Composer 2.5' },
-                { modelId: 'gpt-5.5-high-fast', name: 'GPT-5.5 High Fast' }
-            ],
-            currentModelId: 'composer-2.5'
-        })
-    })
-
-    it('rejects cursor-models for non-Cursor sessions', async () => {
-        const { app } = createApp(createSession())
-
-        const response = await app.request('/api/sessions/session-1/cursor-models')
-
-        expect(response.status).toBe(400)
-    })
-
-    it('rejects opencode-models for non-OpenCode sessions', async () => {
-        const { app } = createApp(createSession())
-
-        const response = await app.request('/api/sessions/session-1/opencode-models')
-
-        expect(response.status).toBe(400)
     })
 
     it('rejects OpenCode plan mode changes for local sessions', async () => {
@@ -1600,14 +853,14 @@ describe('sessions routes', () => {
     it('rejects unsupported permission mode for flavor via resume body', async () => {
         const session = createSession({
             active: false,
-            metadata: { path: '/tmp/project', host: 'localhost', flavor: 'codex' }
+            metadata: { path: '/tmp/project', host: 'localhost', flavor: 'claude' }
         })
         const { app } = createApp(session)
 
         const response = await app.request('/api/sessions/session-1/resume', {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ permissionMode: 'bypassPermissions' })
+            body: JSON.stringify({ permissionMode: 'read-only' })
         })
 
         expect(response.status).toBe(400)
@@ -1696,9 +949,8 @@ describe('sessions routes', () => {
             metadata: {
                 path: '/tmp/project',
                 host: 'localhost',
-                flavor: 'cursor',
-                cursorSessionId: 'cursor-thread-1',
-                cursorSessionProtocol: 'acp',
+                flavor: 'claude',
+                claudeSessionId: 'claude-thread-1',
                 lifecycleState: 'archived',
                 archivedBy: 'cli',
                 archiveReason: 'User terminated'
@@ -1708,7 +960,7 @@ describe('sessions routes', () => {
         const { app } = createApp(session, {
             reopenSession: async (sessionId, namespace) => {
                 reopenCalls.push([sessionId, namespace])
-                return { type: 'success', sessionId, resumed: true, cursorSessionProtocol: 'acp' }
+                return { type: 'success', sessionId, resumed: true }
             }
         })
 
@@ -1722,8 +974,7 @@ describe('sessions routes', () => {
         expect(await response.json()).toEqual({
             ok: true,
             sessionId: 'session-1',
-            resumed: true,
-            cursorSessionProtocol: 'acp'
+            resumed: true
         })
         expect(reopenCalls).toEqual([['session-1', 'default']])
     })
@@ -1741,33 +992,6 @@ describe('sessions routes', () => {
             ok: true,
             sessionId: 'session-1',
             resumed: false
-        })
-    })
-
-    it('returns 422 when a cursor archive is missing cursorSessionId', async () => {
-        const session = createSession({
-            active: false,
-            metadata: {
-                path: '/tmp/project',
-                host: 'localhost',
-                flavor: 'cursor',
-                lifecycleState: 'archived'
-            }
-        })
-        const { app } = createApp(session, {
-            reopenSession: async () => ({
-                type: 'incomplete',
-                message: 'Cursor session id is missing from metadata; reopen requires the original cursor chat id',
-                missing: ['cursorSessionId']
-            })
-        })
-
-        const response = await app.request('/api/sessions/session-1/reopen', { method: 'POST' })
-
-        expect(response.status).toBe(422)
-        expect(await response.json()).toEqual({
-            error: 'Cursor session id is missing from metadata; reopen requires the original cursor chat id',
-            missing: ['cursorSessionId']
         })
     })
 
@@ -2637,132 +1861,15 @@ describe('sessions routes', () => {
     })
 
     describe('POST /sessions/:id/model-error/acknowledge', () => {
-        it('forwards eventId to the engine when body is valid', async () => {
-            const calls: Array<[string, string]> = []
-            const { app } = createApp(createSession(), {
-                acknowledgeModelError: async (sessionId, eventId) => {
-                    calls.push([sessionId, eventId])
-                }
-            })
 
-            const response = await app.request('/api/sessions/session-1/model-error/acknowledge', {
-                method: 'POST',
-                headers: { 'content-type': 'application/json' },
-                body: JSON.stringify({ eventId: 'evt-ack-1' })
-            })
-
-            expect(response.status).toBe(200)
-            expect(await response.json()).toEqual({ ok: true })
-            expect(calls).toEqual([['session-1', 'evt-ack-1']])
-        })
-
-        it('returns 400 when eventId is missing', async () => {
-            let called = false
-            const { app } = createApp(createSession(), {
-                acknowledgeModelError: async () => { called = true }
-            })
-
-            const response = await app.request('/api/sessions/session-1/model-error/acknowledge', {
-                method: 'POST',
-                headers: { 'content-type': 'application/json' },
-                body: JSON.stringify({})
-            })
-
-            expect(response.status).toBe(400)
-            expect(called).toBe(false)
-        })
-
-        it('returns 409 when the displayed error no longer matches', async () => {
-            const { app } = createApp(createSession(), {
-                acknowledgeModelError: async () => {
-                    throw new Error('Model error changed; refresh before acknowledging.')
-                }
-            })
-
-            const response = await app.request('/api/sessions/session-1/model-error/acknowledge', {
-                method: 'POST',
-                headers: { 'content-type': 'application/json' },
-                body: JSON.stringify({ eventId: 'evt-stale' })
-            })
-
-            expect(response.status).toBe(409)
-            expect(await response.json()).toEqual({
-                error: 'Model error changed; refresh before acknowledging.'
-            })
-        })
     })
 
     describe('POST /sessions/:id/model-error/bridge', () => {
-        it('returns 409 session_inactive when the session is not active', async () => {
-            const { app } = createApp(createSession({
-                active: false,
-                metadata: { path: '/tmp/project', host: 'localhost', flavor: 'cursor' }
-            }))
 
-            const response = await app.request('/api/sessions/session-1/model-error/bridge', {
-                method: 'POST',
-                headers: { 'content-type': 'application/json' },
-                body: JSON.stringify({ eventId: 'evt-1' })
-            })
-
-            expect(response.status).toBe(409)
-            expect(await response.json()).toEqual({
-                error: 'Session is inactive',
-                code: 'session_inactive'
-            })
-        })
-
-        it('returns 400 when eventId is missing', async () => {
-            const { app } = createApp(createSession({
-                metadata: { path: '/tmp/project', host: 'localhost', flavor: 'cursor' }
-            }))
-
-            const response = await app.request('/api/sessions/session-1/model-error/bridge', {
-                method: 'POST',
-                headers: { 'content-type': 'application/json' },
-                body: JSON.stringify({})
-            })
-
-            expect(response.status).toBe(400)
-        })
     })
 
     describe('POST /sessions/:id/model-error/auto-bridge-setting', () => {
-        it('rejects non-default namespaces with 403 and does not apply config', async () => {
-            const { app, applySessionConfigCalls } = createApp(createSession({
-                metadata: { path: '/tmp/project', host: 'localhost', flavor: 'cursor' }
-            }), { namespace: 'tenant-a' })
 
-            const response = await app.request('/api/sessions/session-1/model-error/auto-bridge-setting', {
-                method: 'POST',
-                headers: { 'content-type': 'application/json' },
-                body: JSON.stringify({ enabled: true })
-            })
-
-            expect(response.status).toBe(403)
-            expect(await response.json()).toEqual({
-                error: 'Model error auto-bridge is only available to the hub owner'
-            })
-            expect(applySessionConfigCalls).toEqual([])
-        })
-
-        it('applies the setting for the default namespace', async () => {
-            const { app, applySessionConfigCalls } = createApp(createSession({
-                metadata: { path: '/tmp/project', host: 'localhost', flavor: 'cursor' }
-            }))
-
-            const response = await app.request('/api/sessions/session-1/model-error/auto-bridge-setting', {
-                method: 'POST',
-                headers: { 'content-type': 'application/json' },
-                body: JSON.stringify({ enabled: true })
-            })
-
-            expect(response.status).toBe(200)
-            expect(await response.json()).toEqual({ ok: true })
-            expect(applySessionConfigCalls).toEqual([
-                ['session-1', { autoBridgeTransientModelErrors: true }]
-            ])
-        })
     })
 
     it('active=true filters inactive sessions before limit truncation', async () => {
@@ -2868,37 +1975,19 @@ describe('per-flavor model and effort config gates', () => {
         'agy', 'claude', 'codex', 'dsh', 'copilot', 'cursor',
         'gemini', 'grok', 'kimi', 'opencode', 'pi', 'unknown', null
     ] as const
-    const MODEL_CHANGE = new Set<string | null>([
-        'agy', 'claude', 'codex', 'dsh', 'copilot', 'cursor', 'gemini', 'grok', 'kimi', 'opencode', 'pi', null
-    ])
-    const EFFORT = new Set<string | null>([
-        'agy', 'claude', 'copilot', 'grok', 'kimi', 'pi', null
-    ])
-    const MRE = new Set<string | null>(['codex', 'opencode', 'dsh'])
-    const MODEL_LOCAL_MESSAGES: Record<string, string> = {
-        codex: 'Model selection can only be changed for remote Codex sessions',
-        cursor: 'Model selection can only be changed for remote Cursor sessions',
-        grok: 'Model selection can only be changed for remote Grok sessions'
-    }
+    // Only Claude (and very old sessions without a flavor) accept config
+    // changes; sessions of removed agents are read-only.
+    const SUPPORTED = new Set<string | null>(['claude', null])
 
     function expected(flavor: string | null, op: ConfigOp, state: SessionState): Expected {
         if (state === 'inactive') return { status: 409, error: 'Session is inactive' }
-        const local = state === 'local'
         if (op === 'model') {
-            if (!MODEL_CHANGE.has(flavor)) return { status: 400, error: 'Model selection is not supported for this session' }
-            const message = local ? MODEL_LOCAL_MESSAGES[flavor ?? ''] : undefined
-            return message ? { status: 409, error: message } : { status: 200 }
+            return SUPPORTED.has(flavor) ? { status: 200 } : { status: 400, error: 'Model selection is not supported for this session' }
         }
         if (op === 'modelReasoningEffort') {
-            if (!MRE.has(flavor)) return { status: 400, error: 'Model reasoning effort is only supported for Codex, OpenCode, and DSH sessions' }
-            return local
-                ? { status: 409, error: 'Model reasoning effort can only be changed for remote sessions' }
-                : { status: 200 }
+            return { status: 400, error: 'Model reasoning effort is not supported for this session' }
         }
-        if (!EFFORT.has(flavor)) return { status: 400, error: 'Effort selection is not supported for this session type' }
-        return local && flavor === 'grok'
-            ? { status: 409, error: 'Effort can only be changed for remote Grok sessions' }
-            : { status: 200 }
+        return SUPPORTED.has(flavor) ? { status: 200 } : { status: 400, error: 'Effort selection is not supported for this session type' }
     }
 
     function makeSession(flavor: string | null, state: SessionState): Session {

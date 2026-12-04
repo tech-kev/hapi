@@ -124,9 +124,6 @@ export function getCodexCollaborationModeOptions(): CodexCollaborationModeOption
 
 export type SteeringSessionMetadata = {
     flavor?: string | null
-    cursorSessionId?: string | null
-    cursorSessionProtocol?: 'acp' | 'stream-json' | null
-    agyProtocol?: 'acp' | null
 }
 
 export type SteeringSessionState = {
@@ -137,5 +134,4 @@ export type SteeringSessionState = {
 
 export type SteeringCapability = {
     activeTurnState: 'thinking' | 'steeringActive'
-    supportsSession?: (metadata: SteeringSessionMetadata) => boolean
 }

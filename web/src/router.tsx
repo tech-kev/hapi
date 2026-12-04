@@ -41,7 +41,6 @@ import { useMachines } from '@/hooks/queries/useMachines'
 import { useMachineLabels } from '@/hooks/useMachineLabels'
 import { useMentionInactiveCollapsed } from '@/hooks/useMentionInactiveCollapsed'
 import { useSession } from '@/hooks/queries/useSession'
-import { useCursorChatStoreStatus } from '@/hooks/queries/useCursorChatStoreStatus'
 import { useSessions } from '@/hooks/queries/useSessions'
 import { useSlashCommands } from '@/hooks/queries/useSlashCommands'
 import { useSkills } from '@/hooks/queries/useSkills'
@@ -60,11 +59,10 @@ import { clearDraftsAfterSend } from '@/lib/clearDraftsAfterSend'
 import { transferComposerDraftThenNavigate } from '@/lib/composer-draft-transfer'
 import { getDraftAttachments } from '@/lib/composer-attachment-drafts'
 import { refreshSessionDetailPreservingActive } from '@/lib/session-detail-optimistic'
-import { inactiveSessionCanResume, resolveCursorReopenGate } from '@/lib/sessionResume'
+import { inactiveSessionCanResume } from '@/lib/sessionResume'
 import { isOnSessionPage, resolveVoiceSession } from '@/lib/dictationSend'
 import { configureSessionReadState, observeSessionReadStates } from '@/lib/sessionLastSeen'
 import { useSessionBrowserTitle } from '@/hooks/useSessionBrowserTitle'
-import { clearCodexImportedSession } from '@/lib/codexImportedSessions'
 import { getMergedSessionRedirectId, getSupersedingSessionId, prepareFollowSupersedingSession, shouldFollowSupersedingSession } from '@/routes/sessions/followSupersedingSession'
 import { migrateSuppressedSendError } from '@/lib/suppressed-send-error'
 import { useConsumedMessageTarget } from '@/lib/useConsumedMessageTarget'
@@ -447,12 +445,6 @@ function SessionPage() {
         refetch: refetchSession,
     } = useSession(api, sessionId)
     const {
-        status: cursorChatStoreStatus,
-        isApplicable: cursorChatStoreApplicable,
-        error: cursorChatStoreError,
-        isLoading: cursorChatStoreLoading,
-    } = useCursorChatStoreStatus({ api, session })
-    const {
         messages,
         warning: messagesWarning,
         isSyncingTail: messagesSyncingTail,
@@ -586,22 +578,8 @@ function SessionPage() {
         })()
     }, [api, queryClient, navigate, addToast, t])
 
-    const cursorReopenGate = resolveCursorReopenGate({
-        applicable: cursorChatStoreApplicable,
-        onDisk: cursorChatStoreStatus?.onDisk,
-        error: cursorChatStoreError,
-        isLoading: cursorChatStoreLoading,
-    })
-    const cursorReopenDisabledReason = cursorReopenGate.disabledReason === 'missing'
-        ? t('session.action.reopenCursorMissing')
-        : cursorReopenGate.disabledReason === 'checking'
-            ? t('session.action.reopenCursorChecking')
-            : undefined
-    const cursorReopenUnverifiedHint = cursorReopenGate.probeUnverified
-        ? t('session.action.reopenCursorUnverified')
-        : undefined
     const canOfferInactiveReopen = session
-        ? inactiveSessionCanResume(session, messages.length, cursorChatStoreStatus?.onDisk)
+        ? inactiveSessionCanResume(session, messages.length)
         : false
     const rawSendError = sendErrors[sessionId] ?? null
     const sendError: ComposerSendError | null = rawSendError
@@ -637,7 +615,7 @@ function SessionPage() {
         if (cached?.source === currentSessionId) {
             return { sessionId: await cached.target, resumed: true }
         }
-        if (!inactiveSessionCanResume(session, messages.length, cursorChatStoreStatus?.onDisk)) {
+        if (!inactiveSessionCanResume(session, messages.length)) {
             throw new ApiError(
                 t('chat.sendError.sessionInactive'),
                 409,
@@ -665,7 +643,7 @@ function SessionPage() {
                 'session_inactive',
             )
         }
-    }, [api, session, messages.length, cursorChatStoreStatus?.onDisk, t, addToast])
+    }, [api, session, messages.length, t, addToast])
 
     const handleSessionResolved = useCallback((resolvedSessionId: string) => {
         if (session) {
@@ -725,8 +703,6 @@ function SessionPage() {
         isSessionThinking: session?.thinking ?? false,
         onSuccess: (sentSessionId) => {
             clearDraftsAfterSend(sentSessionId, sessionId)
-            // 中文注释：一旦用户已经在 Hapi 内继续这个 Codex 会话，就清除"刚从 Codex 导入"的标记。
-            clearCodexImportedSession(session?.metadata?.codexSessionId)
             // A successful send supersedes any previously-rendered error
             // for that session.  Other sessions' errors stay put.
             setSendErrors((prev) => {
@@ -965,9 +941,6 @@ function SessionPage() {
             api={api}
             titleSuggestionAvailable={titleSuggestionAvailable}
             session={session}
-            cursorChatOnDisk={cursorChatStoreStatus?.onDisk}
-            reopenDisabledReason={cursorReopenDisabledReason}
-            reopenHint={cursorReopenUnverifiedHint}
             messages={messages}
             messagesWarning={messagesWarning}
             hasMoreMessages={messagesHasMore}

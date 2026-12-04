@@ -1,5 +1,5 @@
 import { useHubClock } from '@/lib/app-context'
-import { useMemo, useRef, useSyncExternalStore } from 'react'
+import { useMemo, useRef } from 'react'
 import type { SessionSummary } from '@/types/api'
 import { AgentFlavorIcon } from '@/components/AgentFlavorIcon'
 import { InfoIcon, LoaderIcon, ScheduleIcon, StoppedBadgeIcon } from '@/components/icons'
@@ -10,7 +10,6 @@ import { getSessionLastSeenAt, getSessionManualUnreadAt } from '@/lib/sessionLas
 import { formatRelativeTime } from '@/lib/relativeTime'
 import { getStoppedSessionTime } from '@/lib/sessionListOrder'
 import { formatScheduledTooltipDetail } from '@/lib/scheduledTime'
-import { getCodexImportedAt, subscribeCodexImportedSessions } from '@/lib/codexImportedSessions'
 import { useMinuteTick } from '@/hooks/useMinuteTick'
 import { LOW_RATE_STRIPES_CLASS, useLowRateAnimation } from '@/hooks/useLowRateAnimation'
 import { getSessionTitle } from '@/lib/sessionTitle'
@@ -23,7 +22,6 @@ import {
     formatAttachedJobProgress,
     isAttachedJobStale
 } from '@/lib/attachedJob'
-import { hasUrgentModelError } from '@/components/ModelErrorBanner'
 
 function BulbIcon(props: { className?: string }) {
     return (
@@ -52,32 +50,11 @@ function getTodoProgress(session: SessionSummary): { completed: number; total: n
     return session.todoProgress
 }
 
-function formatCodexImportedRelativeTime(
-    value: number,
-    t: (key: string, params?: Record<string, string | number>) => string
-): string | null {
-    const ms = value < 1_000_000_000_000 ? value * 1000 : value
-    if (!Number.isFinite(ms)) return null
-    const delta = Date.now() - ms
-    if (delta < 60_000) return t('session.time.importedFromCodex.justNow')
-    const minutes = Math.floor(delta / 60_000)
-    if (minutes < 60) return t('session.time.importedFromCodex.minutesAgo', { n: minutes })
-    const hours = Math.floor(minutes / 60)
-    if (hours < 24) return t('session.time.importedFromCodex.hoursAgo', { n: hours })
-    const days = Math.floor(hours / 24)
-    if (days < 7) return t('session.time.importedFromCodex.daysAgo', { n: days })
-    return formatRelativeTime(value, t)
-}
-
 function getSessionTimeLabel(
     session: SessionSummary,
-    importedAt: number | null,
     t: (key: string, params?: Record<string, string | number>) => string,
     showStoppedTime: boolean
 ): string | null {
-    if (importedAt !== null) {
-        return formatCodexImportedRelativeTime(importedAt, t)
-    }
     // In a list ordering stopped sessions by stop time (Active first), a stopped
     // row shows that time: its stop time when later than its last update.
     const time = showStoppedTime && !session.active ? getStoppedSessionTime(session) : session.updatedAt
@@ -182,8 +159,6 @@ export function SessionRowSummary(props: {
     const plainUnreadTarget = attention?.kind === 'unread' && nestedTooltips && !attentionTooltipIdProp
     const urgentAttention = attention !== null
         && (attention.kind === 'permission' || attention.kind === 'input')
-    const modelErrorActive = hasUrgentModelError(s.metadata)
-    const modelErrorLabel = t('session.modelError.listIndicator')
     const scheduledLabel = s.futureScheduledMessageCount > 1
         ? t('session.item.scheduledMessages', { count: s.futureScheduledMessageCount })
         : t('session.item.scheduledMessage')
@@ -197,10 +172,7 @@ export function SessionRowSummary(props: {
     // Rows are memoized, so the label keeps itself current (also advances job elapsed).
     useMinuteTick()
     const nowMs = useHubClock()?.now() ?? Date.now()
-    const codexSessionId = s.metadata?.flavor === 'codex' ? s.metadata?.agentSessionId : null
-    const legacyImportedAt = useSyncExternalStore(subscribeCodexImportedSessions, () => getCodexImportedAt(codexSessionId))
-    const importedAt = s.metadata?.codexImportedAt !== undefined ? s.metadata.codexImportedAt : legacyImportedAt
-    const timeLabel = getSessionTimeLabel(s, importedAt, t, showStoppedTime)
+    const timeLabel = getSessionTimeLabel(s, t, showStoppedTime)
     const attachedJob = s.attachedJob?.status === 'running' ? s.attachedJob : null
     const jobStale = attachedJob ? isAttachedJobStale(attachedJob, nowMs) : false
     const jobFraction = attachedJob ? attachedJobFraction(attachedJob) : null
@@ -239,7 +211,6 @@ export function SessionRowSummary(props: {
     // Refs are only read inside effects, so an unanimated render (presence
     // 'waiting', no model error) simply leaves a detached ref unused.
     const presenceRef = useRef<HTMLSpanElement | null>(null)
-    const modelErrorRef = useRef<HTMLSpanElement | null>(null)
     const activityRef = useRef<SVGSVGElement | null>(null)
     const jobDotRef = useRef<HTMLSpanElement | null>(null)
     const jobStripesRef = useRef<HTMLSpanElement | null>(null)
@@ -249,9 +220,6 @@ export function SessionRowSummary(props: {
     // `SessionAttentionIndicator` as a tooltip target, so the badge only pulses
     // in the plain (non-background-attention, non-unread) render path.
     useLowRateAnimation(presenceRef, 'pulse', presence === 'working' && !plainUnreadTarget)
-    // The halo expands and fades (a ping), not a rotation: rotating a uniformly
-    // colored circle shows no motion, so the attention cue would disappear.
-    useLowRateAnimation(modelErrorRef, 'ping', modelErrorActive)
     useLowRateAnimation(activityRef, 'spin', hasRunningWork)
     useLowRateAnimation(jobDotRef, 'pulse', attachedJob !== null && !jobStale)
     useLowRateAnimation(jobStripesRef, 'stripes', attachedJob !== null && !jobStale && jobFraction === null)
@@ -292,19 +260,6 @@ export function SessionRowSummary(props: {
                         >
                             {sessionName}
                         </div>
-                        {/* Model error outranks activity/unread: the turn looked
-                            finished but failed, so this must not be collapsed
-                            into the combined indicator below. */}
-                        {modelErrorActive ? (
-                            <span
-                                className="relative inline-flex h-2 w-2 shrink-0"
-                                title={modelErrorLabel}
-                                aria-label={modelErrorLabel}
-                            >
-                                <span data-testid="session-model-error-halo" ref={modelErrorRef} className="absolute inline-flex h-full w-full rounded-full bg-amber-500" />
-                                <span className="relative inline-flex h-2 w-2 rounded-full bg-amber-500" />
-                            </span>
-                        ) : null}
                         {hasRunningWork ? (
                             <span data-testid="session-activity" data-activity={hasForegroundWork ? 'foreground' : 'background'} role="img" aria-label={activityLabel} title={activityLabel} className="inline-flex shrink-0">
                                 <LoaderIcon ref={activityRef} className={`h-3.5 w-3.5 ${isUnread ? 'text-blue-500' : 'text-[var(--app-hint)]'}`} />

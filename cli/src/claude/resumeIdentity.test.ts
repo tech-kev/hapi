@@ -178,7 +178,7 @@ describe('resolveClaudeResume', () => {
     it('offers only Claude sessions, current directory first, in the picker', async () => {
         const { api, selectSession, deps: d } = deps()
         api.listResumableSessions.mockResolvedValue([
-            resumable({ sessionId: 'codex', flavor: 'codex', updatedAt: 9 }),
+            resumable({ sessionId: 'codex', flavor: 'codex' as never, updatedAt: 9 }),
             resumable({ sessionId: 'elsewhere', directory: '/work/other', updatedAt: 8 }),
             resumable({ sessionId: 'here-old', updatedAt: 1 }),
             resumable({ sessionId: 'here-new', updatedAt: 5 })
@@ -193,7 +193,7 @@ describe('resolveClaudeResume', () => {
 
     it("falls back to Claude's picker when HAPI knows no Claude sessions", async () => {
         const { api, selectSession, deps: d } = deps()
-        api.listResumableSessions.mockResolvedValue([resumable({ flavor: 'codex' })])
+        api.listResumableSessions.mockResolvedValue([resumable({ flavor: 'codex' as never })])
 
         await expect(resolveClaudeResume({ kind: 'picker' }, d)).resolves.toEqual({ kind: 'passthrough' })
         expect(selectSession).not.toHaveBeenCalled()

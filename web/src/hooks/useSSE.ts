@@ -24,7 +24,6 @@ import type {
 } from '@/types/api'
 import { observeSessionDetail } from '@/lib/sessionDetailRead'
 import { queryKeys } from '@/lib/query-keys'
-import { applyAgyCatalogAnnouncement } from '@/lib/agyCatalogAnnouncement'
 import { clearMessageWindow, getMessageWindowState, ingestIncomingMessages, markMessagesConsumed, markMessagesIndeterminate, markMessagesDispatching, markMessagesRequeued, removeOptimisticMessage, updateMessageStatus } from '@/lib/message-window-store'
 import {
     applySessionDetailPatch,
@@ -812,10 +811,6 @@ export function useSSE(options: {
                         queueSessionListInvalidation()
                     }
                 }
-            }
-
-            if (event.type === 'machine-agy-models-updated') {
-                void applyAgyCatalogAnnouncement(queryClient, event.machineId)
             }
 
             if (event.type === 'machine-updated') {

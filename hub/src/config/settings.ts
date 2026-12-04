@@ -23,7 +23,8 @@ export interface Settings {
     // Android push (direct FCM) — persisted from env like the rest of this
     // section; interpreted by fcmConfig.ts / androidPushConfig.ts. Old
     // settings files may still carry removed keys (telegram*, serverChan*,
-    // iosPush*, apns*, relayAuthKey); they are ignored and left in place.
+    // iosPush*, apns*, relayAuthKey, autoBridgeTransientModelErrors); they are
+    // ignored and left in place.
     androidPushMode?: string
     fcmServiceAccountPath?: string
     /**
@@ -38,11 +39,6 @@ export interface Settings {
      * Default off: render/copy strip the footer; store stays raw.
      */
     sessionSummaryInChat?: boolean
-    /**
-     * When true, Cursor CLI sessions auto-enqueue a one-shot bridge after a
-     * transient model error. Default off. Survives hub/CLI restarts.
-     */
-    autoBridgeTransientModelErrors?: boolean
     /**
      * Hub-wide default for input translation. Sessions without an explicit
      * `metadata.translateInput` follow it. Default off.

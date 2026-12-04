@@ -8,15 +8,7 @@ import type {
     AgentQuotaBucket,
     AgentQuotasResponse
 } from '@hapi/protocol/apiTypes'
-import { buildAgyAcpEnv } from '@/agy/utils/agyAcpBackend'
 import { getDefaultClaudeCodePath } from '@/claude/sdk/utils'
-import { CodexAppServerClient } from '@/codex/codexAppServerClient'
-import type {
-    AccountRateLimitsReadResponse,
-    AccountReadResponse,
-    CodexRateLimitEntry,
-    CodexRateLimitWindow
-} from '@/codex/appServerTypes'
 import { resolveHapiHomeDir } from '@/configuration'
 import { withBunRuntimeEnv } from '@/utils/bunRuntime'
 import { killProcessByChildProcess } from '@/utils/process'
@@ -25,7 +17,6 @@ import { getAgentLaunchCommand } from './agentLaunchCommand'
 
 const CACHE_TTL_MS = 60_000
 const DEFAULT_PROVIDER_PROBE_TIMEOUT_MS = 5_000
-const AGY_PROBE_TIMEOUT_MS = DEFAULT_PROVIDER_PROBE_TIMEOUT_MS
 const CLAUDE_PROBE_TIMEOUT_MS = DEFAULT_PROVIDER_PROBE_TIMEOUT_MS
 const CLAUDE_INIT_REQ_ID = 'hapi-claude-quota-init'
 const CLAUDE_STATUS_REQ_ID = 'hapi-claude-quota-status'
@@ -95,88 +86,6 @@ function formatWindowMinutes(mins: number | null | undefined): { window: string 
     return { window: `${mins}m`, label: `${mins}m window` }
 }
 
-function formatCodexCredits(
-    rateLimits: CodexRateLimitEntry | null | undefined,
-    resetCreditsCount: number | null | undefined
-): string | null {
-    const parts: string[] = []
-    const credits = rateLimits?.credits
-    if (credits?.unlimited === true) {
-        parts.push('Unlimited credits')
-    } else if (credits?.hasCredits && credits.balance !== null && credits.balance !== undefined) {
-        const num = typeof credits.balance === 'number' ? credits.balance : Number(credits.balance)
-        if (Number.isFinite(num)) {
-            parts.push(`${num.toLocaleString('en-US', { maximumFractionDigits: 2 })} credits`)
-        }
-    }
-    if (typeof resetCreditsCount === 'number' && Number.isFinite(resetCreditsCount) && resetCreditsCount > 0) {
-        parts.push(`${resetCreditsCount} free reset${resetCreditsCount === 1 ? '' : 's'}`)
-    }
-    return parts.length > 0 ? parts.join(' · ') : null
-}
-
-function parseCodexWindowBucket(
-    id: string,
-    windowObj: CodexRateLimitWindow | null | undefined,
-    prefixLabel?: string | null
-): AgentQuotaBucket | null {
-    if (!windowObj || typeof windowObj !== 'object') return null
-    const usedRaw = asFiniteNumber(windowObj.usedPercent ?? (windowObj as RecordValue).used_percent)
-    if (usedRaw === null) return null
-    const usedPercent = clampPercent(usedRaw)
-    const remainingPercent = clampPercent(100 - usedPercent)
-    const durationMins = asFiniteNumber(windowObj.windowDurationMins ?? (windowObj as RecordValue).window_duration_mins)
-    const { window, label: windowLabel } = formatWindowMinutes(durationMins)
-    const resetsAt = normalizeResetTimestampMs(windowObj.resetsAt ?? (windowObj as RecordValue).resets_at)
-    const label = prefixLabel ? `${prefixLabel} · ${windowLabel}` : windowLabel
-    return {
-        id,
-        label,
-        group: prefixLabel ?? null,
-        window,
-        usedPercent,
-        remainingPercent,
-        resetsAt
-    }
-}
-
-export function extractCodexQuotaBuckets(response: AccountRateLimitsReadResponse | null | undefined): AgentQuotaBucket[] {
-    if (!response) return []
-    const buckets: AgentQuotaBucket[] = []
-    const seen = new Set<string>()
-
-    const addEntryBuckets = (entry: CodexRateLimitEntry | null | undefined, keyPrefix: string, groupLabel?: string | null) => {
-        if (!entry) return
-        const primary = parseCodexWindowBucket(`${keyPrefix}-primary`, entry.primary, groupLabel)
-        if (primary) {
-            const sig = `${primary.group ?? ''}|${primary.window ?? ''}|${primary.usedPercent}|${primary.resetsAt ?? ''}`
-            if (!seen.has(sig)) {
-                seen.add(sig)
-                buckets.push(primary)
-            }
-        }
-        const secondary = parseCodexWindowBucket(`${keyPrefix}-secondary`, entry.secondary, groupLabel)
-        if (secondary) {
-            const sig = `${secondary.group ?? ''}|${secondary.window ?? ''}|${secondary.usedPercent}|${secondary.resetsAt ?? ''}`
-            if (!seen.has(sig)) {
-                seen.add(sig)
-                buckets.push(secondary)
-            }
-        }
-    }
-
-    addEntryBuckets(response.rateLimits, response.rateLimits?.limitId ?? 'codex', response.rateLimits?.limitName ?? null)
-
-    if (response.rateLimitsByLimitId && typeof response.rateLimitsByLimitId === 'object') {
-        for (const [limitId, entry] of Object.entries(response.rateLimitsByLimitId)) {
-            const groupLabel = asNonEmptyString(entry?.limitName) ?? (limitId !== 'codex' ? limitId : null)
-            addEntryBuckets(entry, limitId, groupLabel)
-        }
-    }
-
-    return buckets
-}
-
 // Live in-memory observations + cross-process per-observation atomic files under HAPI_HOME/agent-quotas-live
 type LiveClaudeBucketRecord = AgentQuotaBucket & {
     updatedAt: number
@@ -185,17 +94,12 @@ type LiveClaudeBucketRecord = AgentQuotaBucket & {
 }
 
 type PersistedLiveQuotaState = {
-    codexUpdatedAt?: number
     claudeBuckets?: Record<string, LiveClaudeBucketRecord>
-    agyTierLabel?: string | null
-    agyUpdatedAt?: number
 }
 
 let cachedResponse: { startedAt: number; expiresAt: number; response: AgentQuotasResponse } | null = null
 let inflightPromise: Promise<AgentQuotasResponse> | null = null
 const liveClaudeBuckets = new Map<string, LiveClaudeBucketRecord>()
-let liveAgyTierLabel: string | null = null
-
 function shortHash(value: string): string {
     return createHash('sha256').update(value).digest('hex').slice(0, 16)
 }
@@ -332,9 +236,6 @@ function readPersistedLiveQuotaState(env: NodeJS.ProcessEnv = process.env): Pers
     const dirPath = resolveLiveQuotaStateDir(env)
     if (!dirPath || !existsSync(dirPath)) return {}
 
-    let codexUpdatedAt: number | undefined
-    let agyTierLabel: string | null = null
-    let agyUpdatedAt: number | undefined
     const claudeBuckets: Record<string, LiveClaudeBucketRecord> = {}
 
     try {
@@ -345,19 +246,7 @@ function readPersistedLiveQuotaState(env: NodeJS.ProcessEnv = process.env): Pers
             try {
                 const parsed = asRecord(JSON.parse(readFileSync(fullPath, 'utf8')))
                 if (!parsed) continue
-                if (name === 'codex.json') {
-                    const ts = asFiniteNumber(parsed.updatedAt ?? parsed.codexUpdatedAt)
-                    if (ts !== null && (codexUpdatedAt === undefined || ts > codexUpdatedAt)) {
-                        codexUpdatedAt = ts
-                    }
-                } else if (name === 'agy.json') {
-                    const tier = asNonEmptyString(parsed.tierLabel ?? parsed.agyTierLabel)
-                    const ts = asFiniteNumber(parsed.updatedAt) ?? 0
-                    if (tier && (agyUpdatedAt === undefined || ts >= agyUpdatedAt)) {
-                        agyTierLabel = tier
-                        agyUpdatedAt = ts
-                    }
-                } else if (name.startsWith('claude-bucket-')) {
+                if (name.startsWith('claude-bucket-')) {
                     const bucket = parsePersistedClaudeBucket(parsed)
                     if (bucket) {
                         const compKey = claudeBucketCompositeKey(bucket.accountKey, bucket.rateLimitType)
@@ -375,12 +264,12 @@ function readPersistedLiveQuotaState(env: NodeJS.ProcessEnv = process.env): Pers
         // Ignore directory read errors
     }
 
-    return { codexUpdatedAt, claudeBuckets, agyTierLabel, agyUpdatedAt }
+    return { claudeBuckets }
 }
 
 function getLatestLiveQuotaUpdateAt(env: NodeJS.ProcessEnv = process.env): number {
     const persisted = readPersistedLiveQuotaState(env)
-    let latest = Math.max(persisted.codexUpdatedAt ?? 0, persisted.agyUpdatedAt ?? 0)
+    let latest = 0
     if (persisted.claudeBuckets) {
         for (const entry of Object.values(persisted.claudeBuckets)) {
             if (entry.updatedAt > latest) {
@@ -394,17 +283,6 @@ function getLatestLiveQuotaUpdateAt(env: NodeJS.ProcessEnv = process.env): numbe
         }
     }
     return latest
-}
-
-export function recordCodexRateLimitsUpdate(params: unknown, env: NodeJS.ProcessEnv = process.env): void {
-    const record = asRecord(params)
-    if (!record) return
-    const now = Date.now()
-    cachedResponse = null
-    const dirPath = resolveLiveQuotaStateDir(env)
-    if (dirPath) {
-        writeAtomicJsonFile(join(dirPath, 'codex.json'), { updatedAt: now })
-    }
 }
 
 function describeClaudeRateLimitWindow(rateLimitType: string): { window: string; label: string } {
@@ -477,353 +355,6 @@ export function recordClaudeRateLimitEvent(
     const dirPath = resolveLiveQuotaStateDir(env)
     if (dirPath) {
         writeAtomicJsonFile(join(dirPath, claudeBucketFileName(accountKey, rateLimitType)), bucketRecord)
-    }
-}
-
-export function recordAgyTier(tierName: string | null | undefined, env: NodeJS.ProcessEnv = process.env): void {
-    const normalized = asNonEmptyString(tierName)
-    if (normalized) {
-        liveAgyTierLabel = normalized
-        cachedResponse = null
-        const dirPath = resolveLiveQuotaStateDir(env)
-        if (dirPath) {
-            writeAtomicJsonFile(join(dirPath, 'agy.json'), {
-                tierLabel: normalized,
-                updatedAt: Date.now()
-            })
-        }
-    }
-}
-
-export async function probeCodexQuota(
-    env: NodeJS.ProcessEnv = process.env,
-    timeoutMs: number = DEFAULT_PROVIDER_PROBE_TIMEOUT_MS
-): Promise<AgentQuotaAccount> {
-    const updatedAt = Date.now()
-    const availability = getAgentAvailability('codex', env)
-    if (!availability.available) {
-        return {
-            agent: 'codex',
-            available: false,
-            status: 'unavailable',
-            buckets: [],
-            updatedAt
-        }
-    }
-
-    const client = new CodexAppServerClient({ cwd: homedir() })
-    let timeoutHandle: ReturnType<typeof setTimeout> | null = null
-    const timeoutPromise = new Promise<never>((_, reject) => {
-        timeoutHandle = setTimeout(() => {
-            reject(new Error('Codex quota probe timed out'))
-        }, timeoutMs)
-    })
-
-    try {
-        return await Promise.race([
-            (async (): Promise<AgentQuotaAccount> => {
-                await client.connect()
-                await client.initialize({
-                    clientInfo: {
-                        name: 'hapi-codex-quota',
-                        version: '1.0.0'
-                    },
-                    capabilities: {
-                        experimentalApi: true
-                    }
-                })
-
-                let accountReadError: unknown = null
-                let rateLimitsReadError: unknown = null
-                const [accountRes, rateLimitsRes] = await Promise.all([
-                    client.readAccount().catch((error): AccountReadResponse => {
-                        accountReadError = error
-                        return {}
-                    }),
-                    client.readRateLimits().catch((error): AccountRateLimitsReadResponse => {
-                        rateLimitsReadError = error
-                        return {}
-                    })
-                ])
-
-                const account = accountRes.account
-                if (!account && accountRes.requiresOpenaiAuth) {
-                    return {
-                        agent: 'codex',
-                        available: true,
-                        status: 'unauthenticated',
-                        buckets: [],
-                        note: 'Not signed in to Codex',
-                        updatedAt
-                    }
-                }
-
-                const email = asNonEmptyString(account?.email)
-                const accountType = asNonEmptyString(account?.type)
-                const accountLabel = email ?? (accountType === 'apiKey' ? 'OpenAI API Key' : null)
-                const planLabel = formatPlanName(
-                    asNonEmptyString(account?.planType) ?? asNonEmptyString(rateLimitsRes.rateLimits?.planType)
-                )
-                const resetCount = asFiniteNumber(rateLimitsRes.rateLimitResetCredits?.availableCount)
-                const creditsLabel = formatCodexCredits(rateLimitsRes.rateLimits, resetCount)
-                const buckets = extractCodexQuotaBuckets(rateLimitsRes)
-
-                if (accountType === 'apiKey' && buckets.length === 0 && !rateLimitsReadError) {
-                    return {
-                        agent: 'codex',
-                        available: true,
-                        status: 'custom_provider',
-                        accountLabel,
-                        planLabel: planLabel ?? 'API Key',
-                        creditsLabel,
-                        buckets: [],
-                        note: 'Authenticated via OpenAI API key',
-                        updatedAt
-                    }
-                }
-
-                const readError = rateLimitsReadError ?? accountReadError
-                if (readError !== null) {
-                    return {
-                        agent: 'codex',
-                        available: true,
-                        status: 'error',
-                        accountLabel,
-                        planLabel,
-                        creditsLabel,
-                        buckets,
-                        note: readError instanceof Error ? readError.message : 'Failed to query Codex quota',
-                        updatedAt
-                    }
-                }
-
-                return {
-                    agent: 'codex',
-                    available: true,
-                    status: 'ok',
-                    accountLabel,
-                    planLabel,
-                    creditsLabel,
-                    buckets,
-                    note: rateLimitsRes.rateLimits?.spendControlReached ? 'Spend control limit reached' : null,
-                    updatedAt
-                }
-            })(),
-            timeoutPromise
-        ])
-    } catch (error) {
-        return {
-            agent: 'codex',
-            available: true,
-            status: 'error',
-            buckets: [],
-            note: error instanceof Error ? error.message : 'Failed to query Codex quota',
-            updatedAt
-        }
-    } finally {
-        if (timeoutHandle) clearTimeout(timeoutHandle)
-        // Bound disconnect cleanup so a hung subprocess cannot stall the RPC response
-        await Promise.race([
-            client.disconnect().catch(() => undefined),
-            new Promise<void>((resolve) => setTimeout(resolve, 250))
-        ])
-    }
-}
-
-export function parseAgyUsageCommandJson(stdout: string): {
-    buckets: AgentQuotaBucket[]
-    unauthenticated?: boolean
-} | null {
-    const lower = stdout.toLowerCase()
-    if (
-        lower.includes('authentication required')
-        || lower.includes('please sign in')
-        || lower.includes('not logged in')
-    ) {
-        return { buckets: [], unauthenticated: true }
-    }
-
-    for (const line of stdout.split('\n')) {
-        const trimmed = line.trim()
-        if (!trimmed.startsWith('{')) continue
-        let parsed: unknown
-        try {
-            parsed = JSON.parse(trimmed)
-        } catch {
-            continue
-        }
-        const root = asRecord(parsed)
-        const command = asRecord(root?.command)
-        if (command?.name !== 'usage') continue
-        const data = asRecord(command.data)
-        const groups = Array.isArray(data?.groups) ? data.groups : []
-        const buckets: AgentQuotaBucket[] = []
-
-        for (const rawGroup of groups) {
-            const group = asRecord(rawGroup)
-            if (!group) continue
-            const groupName = asNonEmptyString(group.name) ?? 'Models'
-            const groupBuckets = Array.isArray(group.buckets) ? group.buckets : []
-            for (const rawBucket of groupBuckets) {
-                const bucket = asRecord(rawBucket)
-                if (!bucket) continue
-                const fraction = asFiniteNumber(bucket.remaining_fraction)
-                if (fraction === null) continue
-                const remainingPercent = clampPercent(fraction * 100)
-                const usedPercent = clampPercent(100 - remainingPercent)
-                const window = asNonEmptyString(bucket.window)
-                const bucketName = asNonEmptyString(bucket.name) ?? (window ?? 'Quota')
-                const shortWindow = window === '5h'
-                    ? '5h'
-                    : window === 'weekly'
-                        ? 'Weekly'
-                        : bucketName
-                const id = asNonEmptyString(bucket.id) ?? `${groupName}-${shortWindow}`
-                const resetsAt = normalizeResetTimestampMs(bucket.reset_time)
-                buckets.push({
-                    id,
-                    label: `${groupName} · ${shortWindow}`,
-                    group: groupName,
-                    window,
-                    usedPercent,
-                    remainingPercent,
-                    resetsAt
-                })
-            }
-        }
-        return { buckets }
-    }
-    return null
-}
-
-export function parseAgyCreditsCommandJson(stdout: string): number | null {
-    for (const line of stdout.split('\n')) {
-        const trimmed = line.trim()
-        if (!trimmed.startsWith('{')) continue
-        let parsed: unknown
-        try {
-            parsed = JSON.parse(trimmed)
-        } catch {
-            continue
-        }
-        const root = asRecord(parsed)
-        const command = asRecord(root?.command)
-        if (command?.name !== 'credits') continue
-        const data = asRecord(command.data)
-        const remaining = asFiniteNumber(data?.remaining_credits)
-        if (remaining !== null) return remaining
-    }
-    return null
-}
-
-function runAgyHeadlessCommand(command: string, promptCommand: string, env: NodeJS.ProcessEnv): Promise<{ stdout: string; stderr: string }> {
-    return new Promise((resolve, reject) => {
-        const child = spawn(command, ['-p', promptCommand, '--output-format', 'json'], {
-            cwd: homedir(),
-            env: buildAgyAcpEnv(env),
-            stdio: ['ignore', 'pipe', 'pipe'],
-            shell: false,
-            windowsHide: process.platform === 'win32'
-        })
-
-        let stdout = ''
-        let stderr = ''
-        let settled = false
-
-        const finish = (cb: () => void) => {
-            if (settled) return
-            settled = true
-            clearTimeout(timer)
-            cb()
-        }
-
-        const timer = setTimeout(() => {
-            void killProcessByChildProcess(child, true).catch(() => undefined)
-            finish(() => reject(new Error(`Antigravity ${promptCommand} timed out`)))
-        }, AGY_PROBE_TIMEOUT_MS)
-
-        child.stdout?.on('data', (chunk) => {
-            stdout += chunk.toString()
-        })
-        child.stderr?.on('data', (chunk) => {
-            stderr += chunk.toString()
-        })
-        child.on('error', (error) => {
-            finish(() => reject(error))
-        })
-        child.on('close', () => {
-            finish(() => resolve({ stdout, stderr }))
-        })
-    })
-}
-
-export async function probeAgyQuota(env: NodeJS.ProcessEnv = process.env): Promise<AgentQuotaAccount> {
-    const updatedAt = Date.now()
-    const availability = getAgentAvailability('agy', env)
-    if (!availability.available) {
-        return {
-            agent: 'agy',
-            available: false,
-            status: 'unavailable',
-            buckets: [],
-            updatedAt
-        }
-    }
-
-    const executable = getAgentLaunchCommand('agy', env)
-    try {
-        const [usageOut, creditsOut] = await Promise.all([
-            runAgyHeadlessCommand(executable, '/usage', env),
-            runAgyHeadlessCommand(executable, '/credits', env).catch(() => ({ stdout: '', stderr: '' }))
-        ])
-
-        const parsedUsage = parseAgyUsageCommandJson(`${usageOut.stdout}\n${usageOut.stderr}`)
-        if (parsedUsage?.unauthenticated) {
-            return {
-                agent: 'agy',
-                available: true,
-                status: 'unauthenticated',
-                buckets: [],
-                note: 'Not signed in to Antigravity',
-                updatedAt
-            }
-        }
-
-        if (!parsedUsage) {
-            return {
-                agent: 'agy',
-                available: true,
-                status: 'error',
-                buckets: [],
-                note: 'Unable to parse Antigravity quota output',
-                updatedAt
-            }
-        }
-
-        const remainingCredits = parseAgyCreditsCommandJson(creditsOut.stdout)
-        const creditsLabel = remainingCredits !== null && remainingCredits > 0
-            ? `${remainingCredits.toLocaleString('en-US')} G1 credits`
-            : null
-
-        return {
-            agent: 'agy',
-            available: true,
-            status: 'ok',
-            accountLabel: null,
-            planLabel: liveAgyTierLabel ?? readPersistedLiveQuotaState(env).agyTierLabel ?? null,
-            creditsLabel,
-            buckets: parsedUsage.buckets,
-            updatedAt
-        }
-    } catch (error) {
-        return {
-            agent: 'agy',
-            available: true,
-            status: 'error',
-            buckets: [],
-            note: error instanceof Error ? error.message : 'Failed to query Antigravity quota',
-            updatedAt
-        }
     }
 }
 
@@ -1209,7 +740,6 @@ export async function getAgentQuotasResponse(options?: {
 }): Promise<AgentQuotasResponse> {
     const refresh = options?.refresh === true
     const env = options?.env ?? process.env
-    const probeTimeoutMs = options?.probeTimeoutMs ?? DEFAULT_PROVIDER_PROBE_TIMEOUT_MS
     const now = Date.now()
     const latestLiveUpdateAt = getLatestLiveQuotaUpdateAt(env)
 
@@ -1229,8 +759,6 @@ export async function getAgentQuotasResponse(options?: {
     const startedAt = Date.now()
     const promise = (async (): Promise<AgentQuotasResponse> => {
         const accounts = await Promise.all([
-            probeCodexQuota(env, probeTimeoutMs),
-            probeAgyQuota(env),
             probeClaudeQuota(env)
         ])
         const fetchedAt = Date.now()
@@ -1258,6 +786,5 @@ export function _resetAgentQuotasCacheForTests(): void {
     cachedResponse = null
     inflightPromise = null
     liveClaudeBuckets.clear()
-    liveAgyTierLabel = null
     claudeStatusProbeOverrideForTests = null
 }

@@ -5,9 +5,9 @@ import { registerLocalSessionHandlers } from './rpcHandlers'
 import type { CliLocalSessionSource, LocalSessionHandlerDeps } from './types'
 
 const transcript: LocalTranscript = {
-    flavor: 'pi',
+    flavor: 'claude',
     id: 'pi-1',
-    title: 'Pi session',
+    title: 'Claude session',
     cwd: '/tmp/project',
     file: '/tmp/pi-1.jsonl',
     modifiedAt: 1,
@@ -41,12 +41,11 @@ describe('local session registry', () => {
     })
 
     it('stores one source per flavor and reports registered flavors', () => {
-        registerLocalSessionSource(source('pi'))
-        registerLocalSessionSource(source('pi'))
-        registerLocalSessionSource(source('opencode'))
-        expect(getLocalSessionSource('pi')?.flavor).toBe('pi')
         expect(getLocalSessionSource('claude')).toBeNull()
-        expect(listLocalSessionFlavors()).toEqual(['pi', 'opencode'])
+        registerLocalSessionSource(source('claude'))
+        registerLocalSessionSource(source('claude'))
+        expect(getLocalSessionSource('claude')?.flavor).toBe('claude')
+        expect(listLocalSessionFlavors()).toEqual(['claude'])
     })
 })
 
@@ -63,18 +62,18 @@ describe('ListLocalSessions RPC handler', () => {
     }
 
     it('returns summaries when no ids are requested and filters by workspace roots', async () => {
-        registerLocalSessionSource(source('pi', [transcript, { ...transcript, id: 'pi-2', cwd: '/outside' }]))
+        registerLocalSessionSource(source('claude', [transcript, { ...transcript, id: 'pi-2', cwd: '/outside' }]))
         const { response } = handlerResult({
             isSessionWithinWorkspaceRoots: async (session) => session.cwd !== '/outside'
-        }, { flavor: 'pi' })
+        }, { flavor: 'claude' })
         const result = await response
         expect(result.success).toBe(true)
         expect(result.sessions?.map((session) => (session as LocalTranscript).id)).toEqual(['pi-1'])
     })
 
     it('returns transcripts for requested ids', async () => {
-        registerLocalSessionSource(source('pi', [transcript, { ...transcript, id: 'pi-2' }]))
-        const { response } = handlerResult({}, { flavor: 'pi', sessionIds: ['pi-2'] })
+        registerLocalSessionSource(source('claude', [transcript, { ...transcript, id: 'pi-2' }]))
+        const { response } = handlerResult({}, { flavor: 'claude', sessionIds: ['pi-2'] })
         const result = await response
         expect(result.success).toBe(true)
         expect(result.sessions?.length).toBe(1)
@@ -82,10 +81,10 @@ describe('ListLocalSessions RPC handler', () => {
     })
 
     it('rejects a cwd outside the workspace roots before reading the disk', async () => {
-        registerLocalSessionSource(source('pi'))
+        registerLocalSessionSource(source('claude'))
         const { response } = handlerResult({
             isWithinSpawnRoots: () => false
-        }, { flavor: 'pi', cwd: '/etc' })
+        }, { flavor: 'claude', cwd: '/etc' })
         const result = await response
         expect(result.success).toBe(false)
         expect(result.error).toBe('Path is outside workspace roots')

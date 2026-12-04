@@ -645,33 +645,6 @@ export function createSessionsRoutes(
         }
     })
 
-    app.get('/sessions/:id/cursor-chat-store', async (c) => {
-        const engine = requireSyncEngine(c, getSyncEngine)
-        if (engine instanceof Response) {
-            return engine
-        }
-
-        const sessionResult = requireSessionFromParam(c, engine)
-        if (sessionResult instanceof Response) {
-            return sessionResult
-        }
-
-        const result = await engine.getCursorChatStoreStatus(
-            sessionResult.sessionId,
-            c.get('namespace')
-        )
-        if (result.type === 'error') {
-            const status = result.code === 'session_not_found' ? 404
-                : result.code === 'access_denied' ? 403
-                    : result.code === 'resume_unavailable' ? 409
-                        : result.code === 'no_machine_online' ? 503
-                            : 500
-            return c.json({ error: result.message, code: result.code }, status)
-        }
-
-        return c.json(result.status)
-    })
-
     app.post('/sessions/:id/resume', async (c) => {
         const engine = requireSyncEngine(c, getSyncEngine)
         if (engine instanceof Response) {
@@ -707,7 +680,7 @@ export function createSessionsRoutes(
             const status = result.code === 'no_machine_online' ? 503
                 : result.code === 'access_denied' ? 403
                     : result.code === 'session_not_found' ? 404
-                        : result.code === 'resume_unavailable' ? 409
+                        : result.code === 'resume_unavailable' || result.code === 'flavor_removed' ? 409
                             : 500
             return c.json({ error: result.message, code: result.code }, status)
         }
@@ -729,15 +702,11 @@ export function createSessionsRoutes(
         const namespace = c.get('namespace')
         const result = await engine.reopenSession(sessionResult.sessionId, namespace)
 
-        if (result.type === 'incomplete') {
-            return c.json({ error: result.message, missing: result.missing }, 422)
-        }
-
         if (result.type === 'error') {
             const status = result.code === 'no_machine_online' ? 503
                 : result.code === 'access_denied' ? 403
                     : result.code === 'session_not_found' ? 404
-                        : result.code === 'resume_unavailable' ? 409
+                        : result.code === 'resume_unavailable' || result.code === 'flavor_removed' ? 409
                             : result.code === 'metadata_conflict' ? 409
                                 : 500
             return c.json({ error: result.message, code: result.code }, status)
@@ -746,8 +715,7 @@ export function createSessionsRoutes(
         return c.json({
             ok: true,
             sessionId: result.sessionId,
-            resumed: result.resumed,
-            ...(result.cursorSessionProtocol ? { cursorSessionProtocol: result.cursorSessionProtocol } : {})
+            resumed: result.resumed
         })
     })
 
@@ -1169,215 +1137,6 @@ export function createSessionsRoutes(
         return c.json({ ok: true })
     })
 
-    app.post('/sessions/:id/model-error/acknowledge', async (c) => {
-        const engine = requireSyncEngine(c, getSyncEngine)
-        if (engine instanceof Response) {
-            return engine
-        }
-
-        const sessionResult = requireSessionFromParam(c, engine)
-        if (sessionResult instanceof Response) {
-            return sessionResult
-        }
-
-        const body = await c.req.json().catch(() => null)
-        const parsed = AcknowledgeModelErrorRequestSchema.safeParse(body)
-        if (!parsed.success) {
-            return c.json({ error: 'Invalid body', issues: parsed.error.issues }, 400)
-        }
-
-        try {
-            await engine.acknowledgeModelError(sessionResult.sessionId, parsed.data.eventId)
-            return c.json({ ok: true })
-        } catch (error) {
-            const message = error instanceof Error ? error.message : 'Failed to acknowledge model error'
-            if (
-                message.includes('concurrently')
-                || message.includes('version')
-                || message.includes('changed')
-            ) {
-                return c.json({ error: message }, 409)
-            }
-            return c.json({ error: message }, 500)
-        }
-    })
-
-    app.post('/sessions/:id/model-error/bridge', async (c) => {
-        const engine = requireSyncEngine(c, getSyncEngine)
-        if (engine instanceof Response) {
-            return engine
-        }
-
-        // Bridge needs a live CLI RPC target; inactive → 409 session_inactive.
-        const sessionResult = requireSessionFromParam(c, engine, { requireActive: true })
-        if (sessionResult instanceof Response) {
-            return sessionResult
-        }
-
-        const flavor = sessionResult.session.metadata?.flavor ?? 'claude'
-        if (flavor !== 'cursor') {
-            return c.json({ error: 'Model error bridge is only supported for Cursor sessions' }, 400)
-        }
-
-        const body = await c.req.json().catch(() => null)
-        const parsed = BridgeModelErrorRequestSchema.safeParse(body)
-        if (!parsed.success) {
-            return c.json({ error: 'Invalid body', issues: parsed.error.issues }, 400)
-        }
-
-        try {
-            const result = await engine.bridgeModelError(
-                sessionResult.sessionId,
-                parsed.data.eventId
-            )
-            if (!result.ok) {
-                return c.json({ ok: false, reason: result.reason ?? 'not_bridgeable' }, 409)
-            }
-            return c.json({ ok: true })
-        } catch (error) {
-            const message = error instanceof Error ? error.message : 'Failed to bridge model error'
-            if (
-                message.includes('not active')
-                || message.includes('not transient')
-                || message.includes('already bridged')
-                || message.includes('already failed')
-                || message.includes('changed')
-                || message.includes('superseded')
-                || message.includes('not bridgeable')
-            ) {
-                return c.json({ error: message }, 409)
-            }
-            return c.json({ error: message }, 500)
-        }
-    })
-
-    app.post('/sessions/:id/model-error/auto-bridge-setting', async (c) => {
-        // Owner-only — matches CLI create/get which force false for tenants.
-        if (c.get('namespace') !== 'default') {
-            return c.json({ error: 'Model error auto-bridge is only available to the hub owner' }, 403)
-        }
-
-        const engine = requireSyncEngine(c, getSyncEngine)
-        if (engine instanceof Response) {
-            return engine
-        }
-
-        const sessionResult = requireSessionFromParam(c, engine, { requireActive: true })
-        if (sessionResult instanceof Response) {
-            return sessionResult
-        }
-
-        const flavor = sessionResult.session.metadata?.flavor ?? 'claude'
-        if (flavor !== 'cursor') {
-            return c.json({ error: 'Model error auto-bridge is only supported for Cursor sessions' }, 400)
-        }
-
-        const body = await c.req.json().catch(() => null)
-        if (!body || typeof body !== 'object' || typeof body.enabled !== 'boolean') {
-            return c.json({ error: 'Invalid body' }, 400)
-        }
-
-        try {
-            await engine.applySessionConfig(sessionResult.sessionId, {
-                autoBridgeTransientModelErrors: body.enabled
-            })
-            return c.json({ ok: true })
-        } catch (error) {
-            const message = error instanceof Error ? error.message : 'Failed to apply auto-bridge setting'
-            return c.json({ error: message }, 409)
-        }
-    })
-
-    app.post('/sessions/:id/migrate-to-acp', async (c) => {
-        const engine = requireSyncEngine(c, getSyncEngine)
-        if (engine instanceof Response) {
-            return engine
-        }
-
-        const sessionResult = requireSessionFromParam(c, engine)
-        if (sessionResult instanceof Response) {
-            return sessionResult
-        }
-
-        // Codex #34 P2 (round 13): `c.req.json().catch(() => ({}))` silently
-        // converts malformed JSON into an empty object — which then passes
-        // CursorMigrateToAcpRequestSchema (all fields optional) and runs
-        // the migration with DESTRUCTIVE defaults (keepSource defaults to
-        // remove-after-flip). An operator who intended `{"keepSource": true}`
-        // but sent a truncated body would see the legacy store removed
-        // anyway. Distinguish "no body at all" (defaults are fine) from
-        // "malformed JSON" (reject with 400).
-        const rawBody = await c.req.text()
-        let body: unknown = {}
-        if (rawBody.trim().length > 0) {
-            try {
-                body = JSON.parse(rawBody)
-            } catch {
-                return c.json({ error: 'Invalid JSON body' }, 400)
-            }
-        }
-        const parsed = CursorMigrateToAcpRequestSchema.safeParse(body ?? {})
-        if (!parsed.success) {
-            return c.json({ error: 'Invalid body', issues: parsed.error.issues }, 400)
-        }
-
-        const namespace = c.get('namespace')
-        const outcome = await engine.migrateLegacyCursorSession(
-            sessionResult.sessionId,
-            namespace,
-            parsed.data
-        )
-        const status = outcome.ok ? 200
-            : outcome.reason === 'already_acp' || outcome.reason === 'not_cursor_session' || outcome.reason === 'no_cursor_session_id' ? 409
-                : outcome.reason === 'running_refused' ? 409
-                    : outcome.reason === 'target_already_exists' ? 409
-                        : outcome.reason === 'no_legacy_store_on_disk' ? 404
-                            : 500
-        return c.json(outcome, status)
-    })
-
-    app.post('/sessions/:id/codex/plan/implement', async (c) => {
-        const engine = requireSyncEngine(c, getSyncEngine)
-        if (engine instanceof Response) return engine
-        const access = requireSessionFromParam(c, engine, { requireActive: true })
-        if (access instanceof Response) return access
-        if (access.session.metadata?.flavor !== 'codex' || !access.session.metadata.capabilities?.concurrentClients) {
-            return c.json({ ok: false, code: 'unavailable', error: 'An active shared Codex session is required' }, 409)
-        }
-        const parsed = ImplementCodexPlanRequestSchema.safeParse(await c.req.json().catch(() => null))
-        if (!parsed.success) return c.json({ error: 'Invalid body' }, 400)
-        const result = await engine.implementCodexPlan(access.sessionId, c.get('namespace'), parsed.data.planId).catch(() => ({
-            ok: false as const, code: 'indeterminate' as const,
-            error: 'Plan implementation could not be confirmed. Reconnect and check the mode, queue and conversation before retrying.'
-        }))
-        const status = result.ok ? 200 : result.code === 'indeterminate' ? 503 : result.code === 'failed' ? 500 : 409
-        return c.json(result, status)
-    })
-
-    app.post('/sessions/:id/clear', async (c) => {
-        const engine = requireSyncEngine(c, getSyncEngine)
-        if (engine instanceof Response) return engine
-        const session = requireSessionFromParam(c, engine)
-        if (session instanceof Response) return session
-        if (!session.session.metadata?.capabilities?.concurrentClients) return c.json({ error: 'Shared session required' }, 409)
-        let sessionId = session.sessionId
-        const namespace = c.get('namespace')
-        if (!session.session.active) {
-            // All clients intercept /clear and /new. Resume here so they share
-            // the normal Runner lifecycle instead of reimplementing it.
-            const result = await engine.resumeSession(sessionId, namespace, { permissionMode: session.session.permissionMode })
-            if (result.type === 'error') {
-                const status = result.code === 'no_machine_online' ? 503
-                    : result.code === 'access_denied' ? 403
-                        : result.code === 'session_not_found' ? 404
-                            : result.code === 'resume_unavailable' ? 409 : 500
-                return c.json({ error: result.message, code: result.code }, status)
-            }
-            sessionId = result.sessionId
-        }
-        return c.json(await engine.clearConversation(sessionId, namespace))
-    })
-
     app.post('/sessions/:id/switch', async (c) => {
         const engine = requireSyncEngine(c, getSyncEngine)
         if (engine instanceof Response) {
@@ -1435,74 +1194,6 @@ export function createSessionsRoutes(
         }
     })
 
-    app.post('/sessions/:id/collaboration-mode', async (c) => {
-        const engine = requireSyncEngine(c, getSyncEngine)
-        if (engine instanceof Response) {
-            return engine
-        }
-
-        const sessionResult = requireSessionFromParam(c, engine, { requireActive: true })
-        if (sessionResult instanceof Response) {
-            return sessionResult
-        }
-
-        const flavor = sessionResult.session.metadata?.flavor ?? 'claude'
-        if (flavor !== 'codex') {
-            return c.json({ error: 'Collaboration mode is only supported for Codex sessions' }, 400)
-        }
-        if (sessionResult.session.agentState?.controlledByUser === true && !sessionResult.session.metadata?.capabilities?.concurrentClients) {
-            return c.json({ error: 'Collaboration mode can only be changed for remote Codex sessions' }, 409)
-        }
-
-        const body = await c.req.json().catch(() => null)
-        const parsed = SessionCollaborationModeRequestSchema.safeParse(body)
-        if (!parsed.success) {
-            return c.json({ error: 'Invalid body' }, 400)
-        }
-
-        try {
-            await engine.applySessionConfig(sessionResult.sessionId, { collaborationMode: parsed.data.mode })
-            return c.json({ ok: true })
-        } catch (error) {
-            const message = error instanceof Error ? error.message : 'Failed to apply collaboration mode'
-            return c.json({ error: message }, 409)
-        }
-    })
-
-    app.post('/sessions/:id/copilot-agent-mode', async (c) => {
-        const engine = requireSyncEngine(c, getSyncEngine)
-        if (engine instanceof Response) {
-            return engine
-        }
-
-        const sessionResult = requireSessionFromParam(c, engine, { requireActive: true })
-        if (sessionResult instanceof Response) {
-            return sessionResult
-        }
-
-        const flavor = sessionResult.session.metadata?.flavor ?? 'claude'
-        if (flavor !== 'copilot') {
-            return c.json({ error: 'Copilot agent mode is only supported for Copilot sessions' }, 400)
-        }
-        if (sessionResult.session.agentState?.controlledByUser === true && !sessionResult.session.metadata?.capabilities?.concurrentClients) {
-            return c.json({ error: 'Copilot agent mode can only be changed for remote Copilot sessions' }, 409)
-        }
-
-        const body = await c.req.json().catch(() => null)
-        const parsed = SessionCopilotAgentModeRequestSchema.safeParse(body)
-        if (!parsed.success) {
-            return c.json({ error: 'Invalid body' }, 400)
-        }
-
-        try {
-            await engine.applySessionConfig(sessionResult.sessionId, { copilotAgentMode: parsed.data.mode })
-            return c.json({ ok: true })
-        } catch (error) {
-            const message = error instanceof Error ? error.message : 'Failed to apply Copilot agent mode'
-            return c.json({ error: message }, 409)
-        }
-    })
-
     app.post('/sessions/:id/model', async (c) => {
         const engine = requireSyncEngine(c, getSyncEngine)
         if (engine instanceof Response) {
@@ -1524,23 +1215,9 @@ export function createSessionsRoutes(
         if (!supportsModelChange(flavor)) {
             return c.json({ error: 'Model selection is not supported for this session' }, 400)
         }
-        if (sessionResult.session.agentState?.controlledByUser === true && !sessionResult.session.metadata?.capabilities?.concurrentClients) {
-            if (flavor === 'codex') {
-                return c.json({ error: 'Model selection can only be changed for remote Codex sessions' }, 409)
-            }
-            if (flavor === 'cursor') {
-                return c.json({ error: 'Model selection can only be changed for remote Cursor sessions' }, 409)
-            }
-            if (flavor === 'grok') {
-                return c.json({ error: 'Model selection can only be changed for remote Grok sessions' }, 409)
-            }
-        }
-
-        // Pi commits the model before setting its thinking level, so a failure
-        // in between would leave half of the request applied.
         const { model, effort } = parsed.data
         if (effort !== undefined && !usesEffortWithModelChange(flavor)) {
-            return c.json({ error: 'Effort can only be sent with a model change for Claude and Antigravity sessions' }, 400)
+            return c.json({ error: 'Effort can only be sent with a model change for Claude sessions' }, 400)
         }
 
         try {
@@ -1565,7 +1242,7 @@ export function createSessionsRoutes(
 
         const flavor = sessionResult.session.metadata?.flavor ?? 'claude'
         if (!usesModelReasoningEffort(flavor)) {
-            return c.json({ error: 'Model reasoning effort is only supported for Codex, OpenCode, and DSH sessions' }, 400)
+            return c.json({ error: 'Model reasoning effort is not supported for this session' }, 400)
         }
         if (sessionResult.session.agentState?.controlledByUser === true && !sessionResult.session.metadata?.capabilities?.concurrentClients) {
             return c.json({ error: 'Model reasoning effort can only be changed for remote sessions' }, 409)
@@ -1608,9 +1285,6 @@ export function createSessionsRoutes(
         const flavor = sessionResult.session.metadata?.flavor ?? 'claude'
         if (!supportsEffort(flavor)) {
             return c.json({ error: 'Effort selection is not supported for this session type' }, 400)
-        }
-        if (flavor === 'grok' && sessionResult.session.agentState?.controlledByUser === true && !sessionResult.session.metadata?.capabilities?.concurrentClients) {
-            return c.json({ error: 'Effort can only be changed for remote Grok sessions' }, 409)
         }
 
         try {
@@ -2432,266 +2106,6 @@ export function createSessionsRoutes(
         }
     })
 
-    app.get('/sessions/:id/codex-models', async (c) => {
-        const engine = requireSyncEngine(c, getSyncEngine)
-        if (engine instanceof Response) {
-            return engine
-        }
-
-        const sessionResult = requireSessionFromParam(c, engine, { requireActive: true })
-        if (sessionResult instanceof Response) {
-            return sessionResult
-        }
-
-        const flavor = sessionResult.session.metadata?.flavor ?? 'claude'
-        if (flavor !== 'codex') {
-            return c.json({
-                success: false,
-                error: 'Codex models are only available for Codex sessions'
-            }, 400)
-        }
-
-        try {
-            const result = await engine.listCodexModelsForSession(sessionResult.sessionId)
-            return c.json(result)
-        } catch (error) {
-            if (error instanceof RpcTargetMissingError) {
-                return c.json({
-                    success: false,
-                    error: error.message,
-                    code: RPC_TARGET_MISSING_ERROR_CODE
-                }, 503)
-            }
-            return c.json({
-                success: false,
-                error: error instanceof Error ? error.message : 'Failed to list Codex models'
-            }, 500)
-        }
-    })
-
-    app.get('/sessions/:id/opencode-models', async (c) => {
-        const engine = requireSyncEngine(c, getSyncEngine)
-        if (engine instanceof Response) {
-            return engine
-        }
-
-        const sessionResult = requireSessionFromParam(c, engine, { requireActive: true })
-        if (sessionResult instanceof Response) {
-            return sessionResult
-        }
-
-        const flavor = sessionResult.session.metadata?.flavor ?? 'claude'
-        if (flavor !== 'opencode') {
-            return c.json({
-                success: false,
-                error: 'OpenCode models are only available for OpenCode sessions'
-            }, 400)
-        }
-
-        try {
-            const result = await engine.listOpencodeModelsForSession(sessionResult.sessionId)
-            return c.json(result)
-        } catch (error) {
-            return c.json({
-                success: false,
-                error: error instanceof Error ? error.message : 'Failed to list OpenCode models'
-            }, 500)
-        }
-    })
-
-    app.get('/sessions/:id/opencode-reasoning-effort-options', async (c) => {
-        const engine = requireSyncEngine(c, getSyncEngine)
-        if (engine instanceof Response) {
-            return engine
-        }
-
-        const sessionResult = requireSessionFromParam(c, engine, { requireActive: true })
-        if (sessionResult instanceof Response) {
-            return sessionResult
-        }
-
-        const flavor = sessionResult.session.metadata?.flavor ?? 'claude'
-        if (flavor !== 'opencode') {
-            return c.json({
-                success: false,
-                error: 'OpenCode reasoning effort options are only available for OpenCode sessions'
-            }, 400)
-        }
-
-        try {
-            const result = await engine.listOpencodeReasoningEffortOptionsForSession(sessionResult.sessionId)
-            return c.json(result)
-        } catch (error) {
-            return c.json({
-                success: false,
-                error: error instanceof Error ? error.message : 'Failed to list OpenCode reasoning effort options'
-            }, 500)
-        }
-    })
-
-    app.get('/sessions/:id/grok-models', async (c) => {
-        const engine = requireSyncEngine(c, getSyncEngine)
-        if (engine instanceof Response) return engine
-        const sessionResult = requireSessionFromParam(c, engine, { requireActive: true })
-        if (sessionResult instanceof Response) return sessionResult
-        if (sessionResult.session.metadata?.flavor !== 'grok') {
-            return c.json({ success: false, error: 'Grok models are only available for Grok sessions' }, 400)
-        }
-        try {
-            return c.json(await engine.listGrokModelsForSession(sessionResult.sessionId))
-        } catch (error) {
-            return c.json({
-                success: false,
-                error: error instanceof Error ? error.message : 'Failed to list Grok models'
-            }, 500)
-        }
-    })
-
-    app.get('/sessions/:id/dsh-models', async (c) => {
-        const engine = requireSyncEngine(c, getSyncEngine)
-        if (engine instanceof Response) return engine
-        const sessionResult = requireSessionFromParam(c, engine, { requireActive: true })
-        if (sessionResult instanceof Response) return sessionResult
-        if (sessionResult.session.metadata?.flavor !== 'dsh') {
-            return c.json({ success: false, error: 'DSH models are only available for DeepSeek Harness sessions' }, 400)
-        }
-        try {
-            return c.json(await engine.listDshModelsForSession(sessionResult.sessionId))
-        } catch (error) {
-            if (error instanceof RpcTargetMissingError) {
-                return c.json({
-                    success: false,
-                    error: error.message,
-                    code: RPC_TARGET_MISSING_ERROR_CODE
-                }, 503)
-            }
-            return c.json({
-                success: false,
-                error: error instanceof Error ? error.message : 'Failed to list DSH models'
-            }, 500)
-        }
-    })
-
-    app.get('/sessions/:id/grok-reasoning-effort-options', async (c) => {
-        const engine = requireSyncEngine(c, getSyncEngine)
-        if (engine instanceof Response) return engine
-        const sessionResult = requireSessionFromParam(c, engine, { requireActive: true })
-        if (sessionResult instanceof Response) return sessionResult
-        if (sessionResult.session.metadata?.flavor !== 'grok') {
-            return c.json({ success: false, error: 'Grok effort options are only available for Grok sessions' }, 400)
-        }
-        try {
-            return c.json(await engine.listGrokReasoningEffortOptionsForSession(sessionResult.sessionId))
-        } catch (error) {
-            return c.json({
-                success: false,
-                error: error instanceof Error ? error.message : 'Failed to list Grok effort options'
-            }, 500)
-        }
-    })
-
-    app.get('/sessions/:id/copilot-reasoning-effort-options', async (c) => {
-        const engine = requireSyncEngine(c, getSyncEngine)
-        if (engine instanceof Response) return engine
-        const sessionResult = requireSessionFromParam(c, engine, { requireActive: true })
-        if (sessionResult instanceof Response) return sessionResult
-        if (sessionResult.session.metadata?.flavor !== 'copilot') {
-            return c.json({ success: false, error: 'Copilot effort options are only available for Copilot sessions' }, 400)
-        }
-        try {
-            return c.json(await engine.listCopilotReasoningEffortOptionsForSession(sessionResult.sessionId))
-        } catch (error) {
-            return c.json({
-                success: false,
-                error: error instanceof Error ? error.message : 'Failed to list Copilot effort options'
-            }, 500)
-        }
-    })
-
-    app.get('/sessions/:id/copilot-models', async (c) => {
-        const engine = requireSyncEngine(c, getSyncEngine)
-        if (engine instanceof Response) return engine
-        const sessionResult = requireSessionFromParam(c, engine, { requireActive: true })
-        if (sessionResult instanceof Response) return sessionResult
-        if (sessionResult.session.metadata?.flavor !== 'copilot') {
-            return c.json({ success: false, error: 'Copilot models are only available for Copilot sessions' }, 400)
-        }
-        try {
-            return c.json(await engine.listCopilotModelsForSession(sessionResult.sessionId))
-        } catch (error) {
-            return c.json({
-                success: false,
-                error: error instanceof Error ? error.message : 'Failed to list Copilot models'
-            }, 500)
-        }
-    })
-
-    app.get('/sessions/:id/kimi-reasoning-effort-options', async (c) => {
-        const engine = requireSyncEngine(c, getSyncEngine)
-        if (engine instanceof Response) return engine
-        const sessionResult = requireSessionFromParam(c, engine, { requireActive: true })
-        if (sessionResult instanceof Response) return sessionResult
-        if (sessionResult.session.metadata?.flavor !== 'kimi') {
-            return c.json({ success: false, error: 'Kimi effort options are only available for Kimi sessions' }, 400)
-        }
-        try {
-            return c.json(await engine.listKimiReasoningEffortOptionsForSession(sessionResult.sessionId))
-        } catch (error) {
-            return c.json({
-                success: false,
-                error: error instanceof Error ? error.message : 'Failed to list Kimi effort options'
-            }, 500)
-        }
-    })
-
-    app.get('/sessions/:id/kimi-models', async (c) => {
-        const engine = requireSyncEngine(c, getSyncEngine)
-        if (engine instanceof Response) return engine
-        const sessionResult = requireSessionFromParam(c, engine, { requireActive: true })
-        if (sessionResult instanceof Response) return sessionResult
-        if (sessionResult.session.metadata?.flavor !== 'kimi') {
-            return c.json({ success: false, error: 'Kimi models are only available for Kimi sessions' }, 400)
-        }
-        try {
-            return c.json(await engine.listKimiModelsForSession(sessionResult.sessionId))
-        } catch (error) {
-            return c.json({
-                success: false,
-                error: error instanceof Error ? error.message : 'Failed to list Kimi models'
-            }, 500)
-        }
-    })
-
-    app.get('/sessions/:id/cursor-models', async (c) => {
-        const engine = requireSyncEngine(c, getSyncEngine)
-        if (engine instanceof Response) {
-            return engine
-        }
-
-        const sessionResult = requireSessionFromParam(c, engine, { requireActive: true })
-        if (sessionResult instanceof Response) {
-            return sessionResult
-        }
-
-        const flavor = sessionResult.session.metadata?.flavor ?? 'claude'
-        if (flavor !== 'cursor') {
-            return c.json({
-                success: false,
-                error: 'Cursor models are only available for Cursor sessions'
-            }, 400)
-        }
-
-        try {
-            const result = await engine.listCursorModelsForSession(sessionResult.sessionId)
-            return c.json(result)
-        } catch (error) {
-            return c.json({
-                success: false,
-                error: error instanceof Error ? error.message : 'Failed to list Cursor models'
-            }, 500)
-        }
-    })
-
     // Helper: guard + flavor check + error handling for Pi session endpoints
     async function withPiSession(
         c: Context<WebAppEnv>,
@@ -2717,13 +2131,6 @@ export function createSessionsRoutes(
             }, 500)
         }
     }
-
-    // --- Pi models ---
-    app.get('/sessions/:id/pi-models', (c) =>
-        withPiSession(c, async ({ sessionId, engine }) =>
-            c.json(await engine.listPiModelsForSession(sessionId))
-        )
-    )
 
     return app
 }

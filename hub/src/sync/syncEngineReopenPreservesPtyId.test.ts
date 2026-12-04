@@ -43,8 +43,8 @@ describe('SyncEngine reopen/resume PTY session id preservation', () => {
             path: '/tmp/proj',
             host: 'localhost',
             machineId: 'machine-x',
-            flavor: 'agy',
-            agySessionId: 'agy-conv-1',
+            flavor: 'claude',
+            claudeSessionId: 'claude-conv-1',
             ...overrides
         }
     }

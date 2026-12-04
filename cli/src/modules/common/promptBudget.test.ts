@@ -12,18 +12,9 @@ async function loadPrompts(peerToolsDisabled: boolean): Promise<Record<string, s
     vi.stubEnv('HAPI_DISABLE_PEER_TOOLS', peerToolsDisabled ? '1' : '')
     vi.stubEnv('HAPI_SESSION_SUMMARY_CONTRACT', 'off')
     vi.resetModules()
-    const [claude, codex, opencode, grok] = await Promise.all([
-        import('@/claude/utils/systemPrompt'),
-        import('@/codex/utils/systemPrompt'),
-        import('@/opencode/utils/systemPrompt'),
-        import('@/grok/utils/systemPrompt')
-    ])
+    const claude = await import('@/claude/utils/systemPrompt')
     return {
-        claude: claude.getSystemPrompt(),
-        codex: codex.getCodexSystemPrompt(),
-        opencodeLocal: opencode.getTitleInstruction(),
-        opencodeRemote: opencode.getOpencodeNativeToolInstruction(),
-        grok: grok.getGrokTitleInstruction()
+        claude: claude.getSystemPrompt()
     }
 }
 

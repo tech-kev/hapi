@@ -47,7 +47,7 @@ const response: AgentQuotasResponse = {
             updatedAt: 0
         },
         {
-            agent: 'codex',
+            agent: 'codex' as never,
             available: true,
             status: 'ok',
             buckets: [
@@ -56,7 +56,7 @@ const response: AgentQuotasResponse = {
             ],
             updatedAt: 0
         },
-        { agent: 'agy', available: false, status: 'unavailable', buckets: [], updatedAt: 0 }
+        { agent: 'agy' as never, available: false, status: 'unavailable', buckets: [], updatedAt: 0 }
     ]
 }
 

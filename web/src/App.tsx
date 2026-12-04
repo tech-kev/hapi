@@ -18,7 +18,6 @@ import { pushNotificationsDisabled, usePushNotifications } from '@/hooks/usePush
 import { useViewportHeight } from '@/hooks/useViewportHeight'
 import { useVisibilityReporter } from '@/hooks/useVisibilityReporter'
 import { getAppSseResyncQueryKeys } from '@/lib/sseResync'
-import { refreshAllAgyCatalogs } from '@/lib/agyCatalogAnnouncement'
 import { AppContextProvider } from '@/lib/app-context'
 import { clearMessageWindow, recoverWindowAfterGapResume, rewindMessageWindow, syncTailMessages } from '@/lib/message-window-store'
 import { useAppGoBack } from '@/hooks/useAppGoBack'
@@ -291,8 +290,7 @@ function AppInner() {
             startSync()
         }
         const invalidations = [
-            ...invalidationKeys.map((queryKey) => queryClient.invalidateQueries({ queryKey })),
-            refreshAllAgyCatalogs(queryClient)
+            ...invalidationKeys.map((queryKey) => queryClient.invalidateQueries({ queryKey }))
         ]
         const refreshMessages = (selectedSessionId && api)
             ? recoverWindowAfterGapResume(api, selectedSessionId)

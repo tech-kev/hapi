@@ -116,17 +116,6 @@ describe('follow-up delivery', () => {
         expect(steer.mock.calls.filter(([id]) => id === sessionId)).toHaveLength(0)
     })
 
-    it('is not held back by an unacknowledged OpenCode event row', async () => {
-        const sessionId = await createSession({ flavor: 'opencode' })
-        store.messages.addMessage(sessionId,
-            { role: 'agent', content: { id: 'e1', type: 'event', data: { type: 'message', message: 'Compaction started' } } },
-            'opencode:ses_x:compaction:msg_1:started')
-        await engine.sendMessage(sessionId, { text: 'next', localId: 'm1', deliveryMode: 'default' })
-        await settle()
-
-        expect(steer).toHaveBeenCalledWith(sessionId, 'm1', { automatic: true })
-    })
-
     it('keeps a later message behind one that is still queued', async () => {
         const sessionId = await createSession()
         await engine.sendMessage(sessionId, { text: 'first', localId: 'm1', deliveryMode: 'queue' })

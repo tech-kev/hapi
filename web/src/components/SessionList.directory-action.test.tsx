@@ -77,7 +77,7 @@ describe('SessionList directory action', () => {
     it('reopens a locked list session and preserves its lock through a user rename', async () => {
         const renameSession = vi.fn(async () => {})
         const session = makeSession({ id: 'list-locked', updatedAt: Date.now(), metadata: {
-            path: '/work/locked', name: 'Locked list title', titleLocked: true, flavor: 'codex'
+            path: '/work/locked', name: 'Locked list title', titleLocked: true, flavor: 'claude'
         } })
         renderWithProviders(<SessionList sessions={[session]} selectedSessionId={session.id} onSelect={vi.fn()}
             onNewSession={vi.fn()} onRefresh={vi.fn()} isLoading={false} renderHeader={false}
@@ -105,7 +105,7 @@ describe('SessionList directory action', () => {
                 path: '/home/ubuntu',
                 machineId: 'machine-1',
                 name: 'Greeting',
-                flavor: 'codex',
+                flavor: 'claude',
             }
         })
 
@@ -135,7 +135,7 @@ describe('SessionList directory action', () => {
     it('archives only the live sessions of a project from its context menu', async () => {
         const archiveSession = vi.fn(async () => {})
         const metadata = (name: string, lifecycleState: string) => ({
-            path: '/work/proj', machineId: 'machine-1', name, flavor: 'codex', lifecycleState
+            path: '/work/proj', machineId: 'machine-1', name, flavor: 'claude', lifecycleState
         })
         renderWithProviders(
             <SessionList
@@ -168,7 +168,7 @@ describe('SessionList directory action', () => {
     it('opens the project menu from the keyboard with Shift+F10', () => {
         renderWithProviders(
             <SessionList
-                sessions={[makeSession({ id: 's1', metadata: { path: '/work/proj', name: 'S1', flavor: 'codex' } })]}
+                sessions={[makeSession({ id: 's1', metadata: { path: '/work/proj', name: 'S1', flavor: 'claude' } })]}
                 selectedSessionId={null}
                 onSelect={vi.fn()}
                 onNewSession={vi.fn()}
@@ -192,7 +192,7 @@ describe('SessionList directory action', () => {
             metadata: {
                 path: '/home/ubuntu',
                 name: 'Greeting',
-                flavor: 'codex',
+                flavor: 'claude',
             }
         })
 
@@ -498,7 +498,7 @@ describe('SessionList action menu parity', () => {
                 path: '/home/ubuntu',
                 machineId: 'machine-1',
                 name: active ? 'Running session' : 'Closed session',
-                flavor: 'codex'
+                flavor: 'claude'
             }
         })
 
@@ -523,250 +523,6 @@ describe('SessionList action menu parity', () => {
 
         expect(screen.getByRole('dialog')).toBeInTheDocument()
         expect(screen.getByRole('heading', { name: 'Export conversation' })).toBeInTheDocument()
-    })
-})
-
-describe('SessionList fork session action', () => {
-    function previewResponse(mode: 'current' | 'latestCompleted' = 'current') {
-        return {
-            mode,
-            boundary: { v: 1 as const, mode, epoch: 3, tailSeq: 4 },
-            keptTail: [],
-            excluded: [],
-            counts: { kept: 4, excluded: 0 }
-        }
-    }
-
-    it('previews a supported active session from the menu and forks through the hub boundary', async () => {
-        const forkConversation = vi.fn(async () => ({ sessionId: 'child-session' }))
-        const forkPreview = vi.fn(async () => previewResponse())
-        const onSelect = vi.fn()
-        const session = makeSession({
-            id: 'source-session',
-            active: true,
-            updatedAt: Date.now(),
-            metadata: {
-                path: '/work/source',
-                name: 'Source session',
-                flavor: 'codex',
-                conversationHistory: { forkCurrent: true, forkAtMessage: true },
-            },
-        })
-        renderWithProviders(<SessionList sessions={[session]} selectedSessionId={session.id} onSelect={onSelect}
-            onNewSession={vi.fn()} onRefresh={vi.fn()} isLoading={false} renderHeader={false}
-            api={{ forkConversation, forkPreview } as unknown as ApiClient} />)
-
-        fireEvent.contextMenu(screen.getByRole('button', { name: /Source session/ }))
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Fork session' }))
-        const dialog = await screen.findByTestId('fork-preview-thread')
-        expect(dialog).toBeInTheDocument()
-        await waitFor(() => expect(forkPreview).toHaveBeenCalledWith('source-session', 'current', undefined))
-
-        fireEvent.click(screen.getByTestId('fork-preview-confirm'))
-        await waitFor(() => expect(forkConversation).toHaveBeenCalledWith('source-session', undefined, false,
-            { v: 1, mode: 'current', epoch: 3, tailSeq: 4 }))
-        expect(onSelect).toHaveBeenCalledWith('child-session')
-    })
-
-    it('forks a running capable session through the hub-resolved latest completed mode', async () => {
-        const forkConversation = vi.fn(async () => ({ sessionId: 'child-session' }))
-        const forkPreview = vi.fn(async () => previewResponse('latestCompleted'))
-        const onSelect = vi.fn()
-        const session = makeSession({
-            id: 'source-session',
-            active: true,
-            thinking: true,
-            updatedAt: Date.now(),
-            metadata: {
-                path: '/work/source',
-                name: 'Source session',
-                flavor: 'codex',
-                conversationHistory: { forkCurrent: true, forkAtMessage: true, forkLatestCompleted: true },
-            },
-        })
-        renderWithProviders(<SessionList sessions={[session]} selectedSessionId={session.id} onSelect={onSelect}
-            onNewSession={vi.fn()} onRefresh={vi.fn()} isLoading={false} renderHeader={false}
-            api={{ forkConversation, forkPreview } as unknown as ApiClient} />)
-
-        fireEvent.contextMenu(screen.getByRole('button', { name: /Source session/ }))
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Fork session' }))
-        await screen.findByTestId('fork-preview-thread')
-        fireEvent.click(screen.getByTestId('fork-preview-confirm'))
-
-        await waitFor(() => expect(forkConversation).toHaveBeenCalledWith('source-session', undefined, true,
-            { v: 1, mode: 'latestCompleted', epoch: 3, tailSeq: 4 }))
-        expect(onSelect).toHaveBeenCalledWith('child-session')
-    })
-
-    it('keeps Fork session disabled while the source turn is running', () => {
-        const session = makeSession({
-            id: 'running-source',
-            active: true,
-            thinking: true,
-            metadata: {
-                path: '/work/running',
-                name: 'Running source',
-                flavor: 'codex',
-                conversationHistory: { forkCurrent: true },
-            },
-        })
-        renderWithProviders(<SessionList sessions={[session]} selectedSessionId={null} onSelect={vi.fn()}
-            onNewSession={vi.fn()} onRefresh={vi.fn()} isLoading={false} renderHeader={false}
-            api={{ forkConversation: vi.fn() } as unknown as ApiClient} />)
-
-        fireEvent.contextMenu(screen.getByRole('button', { name: /Running source/ }))
-        expect(screen.getByRole('menuitem', { name: 'Fork session' })).toHaveAttribute('aria-disabled', 'true')
-        expect(screen.queryByTestId('fork-preview-thread')).toBeNull()
-    })
-
-    it('hides Fork session for locally controlled sessions', () => {
-        const session = {
-            ...makeSession({
-                id: 'locally-controlled',
-                active: true,
-                metadata: {
-                    path: '/work/local',
-                    name: 'Locally controlled session',
-                    flavor: 'claude',
-                    conversationHistory: { forkCurrent: true },
-                },
-            }),
-            agentState: { controlledByUser: true, requests: {} },
-        } as SessionSummary
-        renderWithProviders(<SessionList sessions={[session]} selectedSessionId={null} onSelect={vi.fn()}
-            onNewSession={vi.fn()} onRefresh={vi.fn()} isLoading={false} renderHeader={false}
-            api={{ forkConversation: vi.fn() } as unknown as ApiClient} />)
-
-        fireEvent.contextMenu(screen.getByRole('button', { name: /Locally controlled session/ }))
-        expect(screen.queryByRole('menuitem', { name: 'Fork session' })).toBeNull()
-    })
-
-    it('hides Fork session when the active session does not advertise current-fork support', () => {
-        const session = makeSession({
-            id: 'unsupported-source',
-            active: true,
-            metadata: { path: '/work/unsupported', name: 'Unsupported source', flavor: 'gemini' },
-        })
-        renderWithProviders(<SessionList sessions={[session]} selectedSessionId={null} onSelect={vi.fn()}
-            onNewSession={vi.fn()} onRefresh={vi.fn()} isLoading={false} renderHeader={false}
-            api={{ forkConversation: vi.fn() } as unknown as ApiClient} />)
-
-        fireEvent.contextMenu(screen.getByRole('button', { name: /Unsupported source/ }))
-        expect(screen.queryByRole('menuitem', { name: 'Fork session' })).toBeNull()
-    })
-
-    it('previews an archived Codex session directly from the list menu', async () => {
-        const forkConversation = vi.fn(async () => ({ sessionId: 'archived-child' }))
-        const forkPreview = vi.fn(async () => previewResponse())
-        const onSelect = vi.fn()
-        const session = makeSession({
-            id: 'archived-source',
-            active: false,
-            metadata: {
-                path: '/work/archived',
-                machineId: 'machine-1',
-                name: 'Archived source',
-                flavor: 'codex',
-                lifecycleState: 'archived',
-                agentSessionId: 'native-source',
-            },
-        })
-        renderWithProviders(<SessionList sessions={[session]} selectedSessionId={null} onSelect={onSelect}
-            onNewSession={vi.fn()} onRefresh={vi.fn()} isLoading={false} renderHeader={false}
-            api={{ forkConversation, forkPreview } as unknown as ApiClient} />)
-
-        fireEvent.click(screen.getByTitle('/work/archived'))
-        fireEvent.contextMenu(screen.getByRole('button', { name: /Archived source/ }))
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Fork session' }))
-        await screen.findByTestId('fork-preview-thread')
-        fireEvent.click(screen.getByTestId('fork-preview-confirm'))
-
-        await waitFor(() => expect(forkConversation).toHaveBeenCalledWith('archived-source', undefined, false,
-            { v: 1, mode: 'current', epoch: 3, tailSeq: 4 }))
-        expect(onSelect).toHaveBeenCalledWith('archived-child')
-    })
-
-    it('reports a preview failure without navigating', async () => {
-        const forkPreview = vi.fn(async () => { throw new Error('Session is busy') })
-        const onSelect = vi.fn()
-        const session = makeSession({
-            id: 'failing-source',
-            active: true,
-            metadata: {
-                path: '/work/failing',
-                name: 'Failing source',
-                flavor: 'codex',
-                conversationHistory: { forkCurrent: true },
-            },
-        })
-        renderWithProviders(<SessionList sessions={[session]} selectedSessionId={null} onSelect={onSelect}
-            onNewSession={vi.fn()} onRefresh={vi.fn()} isLoading={false} renderHeader={false}
-            api={{ forkPreview } as unknown as ApiClient} />)
-
-        fireEvent.contextMenu(screen.getByRole('button', { name: /Failing source/ }))
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Fork session' }))
-        const dialog = await screen.findByRole('dialog')
-        await waitFor(() => expect(within(dialog).getByText('Session is busy')).toBeInTheDocument())
-        expect(onSelect).not.toHaveBeenCalled()
-    })
-
-    it('falls back to the legacy confirm when the hub has no preview route', async () => {
-        const forkConversation = vi.fn(async () => ({ sessionId: 'child-session' }))
-        const forkPreview = vi.fn(async () => { throw new ApiError('HTTP 404 Not Found', 404) })
-        const onSelect = vi.fn()
-        const session = makeSession({
-            id: 'legacy-source',
-            active: true,
-            metadata: {
-                path: '/work/legacy',
-                name: 'Legacy source',
-                flavor: 'codex',
-                conversationHistory: { forkCurrent: true },
-            },
-        })
-        renderWithProviders(<SessionList sessions={[session]} selectedSessionId={session.id} onSelect={onSelect}
-            onNewSession={vi.fn()} onRefresh={vi.fn()} isLoading={false} renderHeader={false}
-            api={{ forkConversation, forkPreview } as unknown as ApiClient} />)
-
-        fireEvent.contextMenu(screen.getByRole('button', { name: /Legacy source/ }))
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Fork session' }))
-        const dialog = await screen.findByRole('dialog')
-        expect(within(dialog).getByRole('heading', { name: 'Fork session' })).toBeInTheDocument()
-        fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }))
-
-        await waitFor(() => expect(forkConversation).toHaveBeenCalledWith('legacy-source', undefined))
-        expect(onSelect).toHaveBeenCalledWith('child-session')
-    })
-
-    it('forks latest completed on the legacy fallback of a running capable session', async () => {
-        const forkConversation = vi.fn(async () => ({ sessionId: 'child-session' }))
-        const forkPreview = vi.fn(async () => { throw new ApiError('HTTP 404 Not Found', 404) })
-        const onSelect = vi.fn()
-        const session = makeSession({
-            id: 'legacy-source',
-            active: true,
-            thinking: true,
-            metadata: {
-                path: '/work/legacy',
-                name: 'Legacy source',
-                flavor: 'codex',
-                conversationHistory: { forkCurrent: true, forkLatestCompleted: true },
-            },
-        })
-        renderWithProviders(<SessionList sessions={[session]} selectedSessionId={session.id} onSelect={onSelect}
-            onNewSession={vi.fn()} onRefresh={vi.fn()} isLoading={false} renderHeader={false}
-            api={{ forkConversation, forkPreview } as unknown as ApiClient} />)
-
-        fireEvent.contextMenu(screen.getByRole('button', { name: /Legacy source/ }))
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Fork session' }))
-        const dialog = await screen.findByRole('dialog')
-        expect(within(dialog).getByRole('heading', { name: 'Fork session' })).toBeInTheDocument()
-        fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }))
-
-        // The summary carries the capability flat on metadata (not under
-        // capabilities): a running session must still fork latest completed.
-        await waitFor(() => expect(forkConversation).toHaveBeenCalledWith('legacy-source', undefined, true))
-        expect(onSelect).toHaveBeenCalledWith('child-session')
     })
 })
 
@@ -809,14 +565,14 @@ describe('SessionList selection', () => {
             active: true,
             updatedAt: 200,
             lastUserMessageAt: 200,
-            metadata: { path: '/work/hapi', name: 'First session', flavor: 'codex' }
+            metadata: { path: '/work/hapi', name: 'First session', flavor: 'claude' }
         })
         const second = makeSession({
             id: 'session-second',
             active: true,
             updatedAt: 100,
             lastUserMessageAt: 100,
-            metadata: { path: '/work/hapi', name: 'Second session', flavor: 'codex' }
+            metadata: { path: '/work/hapi', name: 'Second session', flavor: 'claude' }
         })
 
         const renderList = (sessions: SessionSummary[]) => (
@@ -902,12 +658,12 @@ describe('SessionList collapse behavior', () => {
                 thinking: true,
                 pendingRequestsCount: 1,
                 updatedAt: 100,
-                metadata: { path: '/work/hapi', name: 'Running task', flavor: 'codex' },
+                metadata: { path: '/work/hapi', name: 'Running task', flavor: 'claude' },
             }),
             makeSession({
                 id: 'session-old',
                 updatedAt: 50,
-                metadata: { path: '/work/hapi', name: 'Older task', flavor: 'codex' },
+                metadata: { path: '/work/hapi', name: 'Older task', flavor: 'claude' },
             })
         ]
         const { rerender } = render(renderSessionList(baseSessions))
@@ -939,12 +695,12 @@ describe('SessionList collapse behavior', () => {
                 active: true,
                 thinking: true,
                 updatedAt: 100,
-                metadata: { path: '/work/hapi', name: 'Running task', flavor: 'codex' },
+                metadata: { path: '/work/hapi', name: 'Running task', flavor: 'claude' },
             }),
             makeSession({
                 id: 'session-idle',
                 updatedAt: 50,
-                metadata: { path: '/work/other', name: 'Other task', flavor: 'codex' },
+                metadata: { path: '/work/other', name: 'Other task', flavor: 'claude' },
             }),
         ]
         render(renderSessionList(sessions, null))
@@ -964,12 +720,12 @@ describe('SessionList collapse behavior', () => {
                 active: true,
                 thinking: true,
                 updatedAt: 100,
-                metadata: { path: '/work/hapi', name: 'Running task', flavor: 'codex' },
+                metadata: { path: '/work/hapi', name: 'Running task', flavor: 'claude' },
             }),
             makeSession({
                 id: 'session-idle',
                 updatedAt: 50,
-                metadata: { path: '/work/hapi', name: 'Idle task', flavor: 'codex' },
+                metadata: { path: '/work/hapi', name: 'Idle task', flavor: 'claude' },
             }),
         ]
         render(renderSessionList(sessions, null))
@@ -989,12 +745,12 @@ describe('SessionList collapse behavior', () => {
                 thinking: true,
                 pinned: true,
                 updatedAt: 100,
-                metadata: { path: '/work/hapi', name: 'Pinned running task', flavor: 'codex' },
+                metadata: { path: '/work/hapi', name: 'Pinned running task', flavor: 'claude' },
             }),
             makeSession({
                 id: 'session-idle',
                 updatedAt: 50,
-                metadata: { path: '/work/hapi', name: 'Idle task', flavor: 'codex' },
+                metadata: { path: '/work/hapi', name: 'Idle task', flavor: 'claude' },
             }),
         ]
         render(renderSessionList(sessions, null))
@@ -1012,30 +768,30 @@ describe('SessionList collapse behavior', () => {
                 id: 'session-global',
                 globalPinned: true,
                 updatedAt: 300,
-                metadata: { path: '/work/global', name: 'Global pin', flavor: 'codex' },
+                metadata: { path: '/work/global', name: 'Global pin', flavor: 'claude' },
             }),
             makeSession({
                 id: 'session-project-pin',
                 pinned: true,
                 updatedAt: 100,
-                metadata: { path: '/work/pinned-project', name: 'Project pin', flavor: 'codex' },
+                metadata: { path: '/work/pinned-project', name: 'Project pin', flavor: 'claude' },
             }),
             makeSession({
                 id: 'session-project-idle',
                 updatedAt: 200,
-                metadata: { path: '/work/pinned-project', name: 'Project idle', flavor: 'codex' },
+                metadata: { path: '/work/pinned-project', name: 'Project idle', flavor: 'claude' },
             }),
             makeSession({
                 id: 'session-floater',
                 active: true,
                 thinking: true,
                 updatedAt: 250,
-                metadata: { path: '/work/other', name: 'Unpinned floater', flavor: 'codex' },
+                metadata: { path: '/work/other', name: 'Unpinned floater', flavor: 'claude' },
             }),
             makeSession({
                 id: 'session-idle-other',
                 updatedAt: 50,
-                metadata: { path: '/work/other', name: 'Other idle', flavor: 'codex' },
+                metadata: { path: '/work/other', name: 'Other idle', flavor: 'claude' },
             }),
         ]
         render(renderSessionList(sessions, null))
@@ -1067,7 +823,7 @@ describe('SessionList collapse behavior', () => {
                     path: '/work/hapi',
                     machineId: 'machine-1',
                     name: 'Global pinned task',
-                    flavor: 'codex',
+                    flavor: 'claude',
                 },
             }),
         ]
@@ -1088,7 +844,7 @@ describe('SessionList collapse behavior', () => {
                     path: '/work/hapi',
                     machineId: 'machine-1',
                     name: 'Global pinned task',
-                    flavor: 'codex',
+                    flavor: 'claude',
                 },
             }),
             makeSession({
@@ -1099,7 +855,7 @@ describe('SessionList collapse behavior', () => {
                     path: '/work/docs',
                     machineId: 'machine-2',
                     name: 'Other global pinned task',
-                    flavor: 'codex',
+                    flavor: 'claude',
                 },
             }),
         ]
@@ -1124,7 +880,7 @@ describe('SessionList collapse behavior', () => {
                     path: '/work/hapi',
                     machineId: 'machine-1',
                     name: 'Global pinned task',
-                    flavor: 'codex',
+                    flavor: 'claude',
                 },
             }),
             makeSession({
@@ -1135,7 +891,7 @@ describe('SessionList collapse behavior', () => {
                     path: '/work/docs',
                     machineId: 'machine-2',
                     name: 'Other global pinned task',
-                    flavor: 'codex',
+                    flavor: 'claude',
                 },
             }),
         ]
@@ -1162,7 +918,7 @@ describe('SessionList collapse behavior', () => {
                     path: '/work/hapi',
                     machineId: 'machine-1',
                     name: 'Running task',
-                    flavor: 'codex',
+                    flavor: 'claude',
                 },
             }),
         ]
@@ -1185,7 +941,7 @@ describe('SessionList collapse behavior', () => {
                     path: '/work/hapi',
                     machineId: 'machine-1',
                     name: 'Running task',
-                    flavor: 'codex',
+                    flavor: 'claude',
                 },
             }),
             makeSession({
@@ -1197,7 +953,7 @@ describe('SessionList collapse behavior', () => {
                     path: '/work/docs',
                     machineId: 'machine-2',
                     name: 'Pending task',
-                    flavor: 'codex',
+                    flavor: 'claude',
                 },
             }),
         ]
@@ -1224,7 +980,7 @@ describe('SessionList collapse behavior', () => {
                     path: '/work/hapi',
                     machineId: 'machine-1',
                     name: 'Running task',
-                    flavor: 'codex',
+                    flavor: 'claude',
                 },
             }),
             makeSession({
@@ -1236,7 +992,7 @@ describe('SessionList collapse behavior', () => {
                     path: '/work/docs',
                     machineId: 'machine-2',
                     name: 'Other machine task',
-                    flavor: 'codex',
+                    flavor: 'claude',
                 },
             }),
         ]
@@ -1274,7 +1030,7 @@ describe('SessionList collapse behavior', () => {
                 active: true,
                 thinking: true,
                 updatedAt: 90,
-                metadata: { path: '/work/hapi', name: 'Thinking agent', flavor: 'codex' },
+                metadata: { path: '/work/hapi', name: 'Thinking agent', flavor: 'claude' },
             }),
         ]
         render(renderSessionList(sessions, null))
@@ -1372,7 +1128,7 @@ describe('SessionList collapse behavior', () => {
                 id: 'session-quiet',
                 active: true,
                 updatedAt: 100,
-                metadata: { path: '/work/hapi', name: 'Quiet task', flavor: 'codex' },
+                metadata: { path: '/work/hapi', name: 'Quiet task', flavor: 'claude' },
             }),
         ]
         render(renderSessionList(sessions, null))
@@ -1390,20 +1146,20 @@ describe('SessionList collapse behavior', () => {
                 active: true,
                 thinking: true,
                 updatedAt: 100,
-                metadata: { path: '/work/hapi', name: 'Running task', flavor: 'codex' },
+                metadata: { path: '/work/hapi', name: 'Running task', flavor: 'claude' },
             }),
             makeSession({
                 id: 'session-quiet',
                 active: true,
                 updatedAt: 90,
-                metadata: { path: '/work/hapi', name: 'Quiet task', flavor: 'codex' },
+                metadata: { path: '/work/hapi', name: 'Quiet task', flavor: 'claude' },
             }),
             makeSession({
                 id: 'session-pending',
                 active: true,
                 pendingRequestsCount: 1,
                 updatedAt: 80,
-                metadata: { path: '/work/other', name: 'Pending task', flavor: 'codex' },
+                metadata: { path: '/work/other', name: 'Pending task', flavor: 'claude' },
             }),
         ]
         render(renderSessionList(sessions, null))
@@ -1427,7 +1183,7 @@ describe('SessionList collapse behavior', () => {
                 active: true,
                 thinking: true,
                 updatedAt: 100,
-                metadata: { path: '/work/hapi', machineId: 'machine-1', name: 'Running task', flavor: 'codex' },
+                metadata: { path: '/work/hapi', machineId: 'machine-1', name: 'Running task', flavor: 'claude' },
             }),
         ]
         renderWithProviders(
@@ -1475,12 +1231,12 @@ describe('SessionList collapse behavior', () => {
             makeSession({
                 id: 'session-first',
                 updatedAt: 100,
-                metadata: { path: '/work/hapi', name: 'Running task', flavor: 'codex' },
+                metadata: { path: '/work/hapi', name: 'Running task', flavor: 'claude' },
             }),
             makeSession({
                 id: 'session-next',
                 updatedAt: 90,
-                metadata: { path: '/work/hapi', name: 'Next task', flavor: 'codex' },
+                metadata: { path: '/work/hapi', name: 'Next task', flavor: 'claude' },
             })
         ]
         const { rerender } = render(renderSessionList(sessions))
@@ -1496,7 +1252,7 @@ describe('SessionList collapse behavior', () => {
                 active: true,
                 thinking: true,
                 updatedAt: 110,
-                metadata: { path: '/work/hapi', name: 'Running task', flavor: 'codex' },
+                metadata: { path: '/work/hapi', name: 'Running task', flavor: 'claude' },
             }),
         ], 'session-next'))
 
@@ -1511,12 +1267,12 @@ describe('SessionList collapse behavior', () => {
                 id: 'session-pinned',
                 pinned: true,
                 updatedAt: 100,
-                metadata: { path: '/work/hapi', name: 'Pinned task', flavor: 'codex' },
+                metadata: { path: '/work/hapi', name: 'Pinned task', flavor: 'claude' },
             }),
             makeSession({
                 id: 'session-idle',
                 updatedAt: 50,
-                metadata: { path: '/work/hapi', name: 'Idle task', flavor: 'codex' },
+                metadata: { path: '/work/hapi', name: 'Idle task', flavor: 'claude' },
             }),
         ]
         render(renderSessionList(sessions, null))
@@ -1536,13 +1292,13 @@ describe('SessionList collapse behavior', () => {
                 active: true,
                 thinking: true,
                 updatedAt: 100,
-                metadata: { path: '/work/hapi', name: 'Running task', flavor: 'codex' },
+                metadata: { path: '/work/hapi', name: 'Running task', flavor: 'claude' },
             }),
             makeSession({
                 id: 'session-quiet',
                 active: true,
                 updatedAt: 90,
-                metadata: { path: '/work/hapi', name: 'Quiet task', flavor: 'codex' },
+                metadata: { path: '/work/hapi', name: 'Quiet task', flavor: 'claude' },
             }),
         ]
         render(renderSessionList(sessions, null))
@@ -1563,12 +1319,12 @@ describe('SessionList collapse behavior', () => {
                 active: true,
                 thinking: true,
                 updatedAt: 100,
-                metadata: { path: '/work/hapi', name: 'Running task', flavor: 'codex' },
+                metadata: { path: '/work/hapi', name: 'Running task', flavor: 'claude' },
             }),
             makeSession({
                 id: 'session-idle',
                 updatedAt: 50,
-                metadata: { path: '/work/hapi', name: 'Idle task', flavor: 'codex' },
+                metadata: { path: '/work/hapi', name: 'Idle task', flavor: 'claude' },
             }),
         ]
         render(renderSessionList(sessions))
@@ -1598,12 +1354,12 @@ describe('SessionList collapse behavior', () => {
             makeSession({
                 id: 'session-match',
                 updatedAt: 100,
-                metadata: { path: '/work/hapi', name: 'Matching task', flavor: 'codex' },
+                metadata: { path: '/work/hapi', name: 'Matching task', flavor: 'claude' },
             }),
             makeSession({
                 id: 'session-other',
                 updatedAt: 90,
-                metadata: { path: '/work/hapi', name: 'Other task', flavor: 'codex' },
+                metadata: { path: '/work/hapi', name: 'Other task', flavor: 'claude' },
             }),
         ]
         render(renderSessionList(sessions, null))
@@ -1641,12 +1397,12 @@ describe('SessionList collapse behavior', () => {
             makeSession({
                 id: 'session-selected',
                 updatedAt: 100,
-                metadata: { path: '/work/hapi', name: 'Selected task', flavor: 'codex' },
+                metadata: { path: '/work/hapi', name: 'Selected task', flavor: 'claude' },
             }),
             makeSession({
                 id: 'session-match',
                 updatedAt: 90,
-                metadata: { path: '/work/hapi', name: 'Matching task', flavor: 'codex' },
+                metadata: { path: '/work/hapi', name: 'Matching task', flavor: 'claude' },
             }),
         ]
         render(renderSessionList(sessions, 'session-selected'))
@@ -1680,7 +1436,7 @@ describe('SessionList collapse behavior', () => {
                 active: true,
                 thinking: true,
                 updatedAt: 100,
-                metadata: { path: '/work/hapi', name: 'Running task', flavor: 'codex' },
+                metadata: { path: '/work/hapi', name: 'Running task', flavor: 'claude' },
             }),
         ]
         render(renderSessionList(sessions))
@@ -1700,12 +1456,12 @@ describe('SessionList collapse behavior', () => {
             makeSession({
                 id: 'session-first',
                 updatedAt: 100,
-                metadata: { path: '/work/first', name: 'First task', flavor: 'codex' },
+                metadata: { path: '/work/first', name: 'First task', flavor: 'claude' },
             }),
             makeSession({
                 id: 'session-second',
                 updatedAt: 90,
-                metadata: { path: '/work/second', name: 'Second task', flavor: 'codex' },
+                metadata: { path: '/work/second', name: 'Second task', flavor: 'claude' },
             })
         ]
         const { rerender } = render(renderSessionList(sessions, 'session-first'))
@@ -1728,7 +1484,7 @@ describe('SessionList collapse behavior', () => {
             metadata: {
                 path: '/work/hapi',
                 name: `Matching task ${index + 1}`,
-                flavor: 'codex',
+                flavor: 'claude',
             },
         }))
 
@@ -1753,7 +1509,7 @@ describe('SessionList collapse behavior', () => {
         const sessions = [makeSession({
             id: 'session-closed',
             updatedAt: 100,
-            metadata: { path: '/work/hapi', name: 'Closed task', flavor: 'codex' },
+            metadata: { path: '/work/hapi', name: 'Closed task', flavor: 'claude' },
         })]
         render(renderSessionList(sessions, null))
 
@@ -1776,7 +1532,7 @@ describe('SessionList collapse behavior', () => {
         const sessions = [makeSession({
             id: 'session-closed',
             updatedAt: 100,
-            metadata: { path: '/work/hapi', name: 'Closed task', flavor: 'codex' },
+            metadata: { path: '/work/hapi', name: 'Closed task', flavor: 'claude' },
         })]
         render(renderSessionList(sessions, null))
 
@@ -1805,7 +1561,7 @@ describe('SessionList collapse behavior', () => {
             metadata: {
                 path: '/work/hapi',
                 name: `Task ${index + 1}`,
-                flavor: 'codex',
+                flavor: 'claude',
             },
         }))
 
@@ -1851,7 +1607,7 @@ describe('SessionList collapse behavior', () => {
             metadata: {
                 path: '/work/hapi',
                 name: `Task ${index + 1}`,
-                flavor: 'codex',
+                flavor: 'claude',
             },
         }))
 
@@ -1882,7 +1638,7 @@ describe('SessionList collapse behavior', () => {
             metadata: {
                 path: '/work/hapi',
                 name: `Task ${index + 1}`,
-                flavor: 'codex',
+                flavor: 'claude',
             },
         }))
 
@@ -1907,12 +1663,12 @@ describe('SessionList search toggle', () => {
             makeSession({
                 id: 'session-match',
                 updatedAt: 100,
-                metadata: { path: '/work/hapi', name: 'Matching task', flavor: 'codex' },
+                metadata: { path: '/work/hapi', name: 'Matching task', flavor: 'claude' },
             }),
             makeSession({
                 id: 'session-other',
                 updatedAt: 90,
-                metadata: { path: '/work/hapi', name: 'Other task', flavor: 'codex' },
+                metadata: { path: '/work/hapi', name: 'Other task', flavor: 'claude' },
             }),
         ]
 
@@ -1954,7 +1710,7 @@ describe('SessionList search toggle', () => {
             const matchingSession = makeSession({
                 id: 'content-match',
                 updatedAt: 100,
-                metadata: { path: '/work/hapi', name: 'Content match', flavor: 'codex' },
+                metadata: { path: '/work/hapi', name: 'Content match', flavor: 'claude' },
             })
             const api = {
                 searchSessionContent: vi.fn().mockResolvedValue({
@@ -2012,7 +1768,7 @@ describe('SessionList search toggle', () => {
             const inactiveMatch = makeSession({
                 id: 'inactive-content-match',
                 updatedAt: 100,
-                metadata: { path: '/work/hapi', name: 'Inactive content match', flavor: 'codex' },
+                metadata: { path: '/work/hapi', name: 'Inactive content match', flavor: 'claude' },
             })
             const api = {
                 searchSessionContent: vi.fn().mockResolvedValue({
@@ -2067,12 +1823,12 @@ describe('SessionList search toggle', () => {
                 id: 'active-content-match',
                 active: true,
                 updatedAt: 100,
-                metadata: { path: '/work/hapi', name: 'Active content match', flavor: 'codex' },
+                metadata: { path: '/work/hapi', name: 'Active content match', flavor: 'claude' },
             })
             const inactiveMatch = makeSession({
                 id: 'inactive-content-match',
                 updatedAt: 90,
-                metadata: { path: '/work/hapi', name: 'Inactive content match', flavor: 'codex' },
+                metadata: { path: '/work/hapi', name: 'Inactive content match', flavor: 'claude' },
             })
             const api = {
                 searchSessionContent: vi.fn().mockResolvedValue({ results: [] }),
@@ -2119,7 +1875,7 @@ describe('SessionList search toggle', () => {
             const session = makeSession({
                 id: 'content-truncated',
                 updatedAt: 100,
-                metadata: { path: '/work/hapi', name: 'Content truncated', flavor: 'codex' },
+                metadata: { path: '/work/hapi', name: 'Content truncated', flavor: 'claude' },
             })
             const api = {
                 searchSessionContent: vi.fn().mockResolvedValue({
@@ -2163,7 +1919,7 @@ describe('SessionList search toggle', () => {
             const session = makeSession({
                 id: 'content-partial',
                 updatedAt: 100,
-                metadata: { path: '/work/hapi', name: 'Content partial', flavor: 'codex' },
+                metadata: { path: '/work/hapi', name: 'Content partial', flavor: 'claude' },
             })
             const api = {
                 searchSessionContent: vi.fn().mockResolvedValue({
@@ -2224,7 +1980,7 @@ describe('SessionList search toggle', () => {
                     sessions={[makeSession({
                         id: 'short-query-session',
                         updatedAt: 100,
-                        metadata: { path: '/work/hapi', name: 'Short query session', flavor: 'codex' },
+                        metadata: { path: '/work/hapi', name: 'Short query session', flavor: 'claude' },
                     })]}
                     selectedSessionId={null}
                     onSelect={vi.fn()}
@@ -2256,12 +2012,12 @@ describe('SessionList search toggle', () => {
             makeSession({
                 id: 'session-jelly',
                 updatedAt: 100,
-                metadata: { path: '/work/hapi', name: 'jellybot task', flavor: 'codex' },
+                metadata: { path: '/work/hapi', name: 'jellybot task', flavor: 'claude' },
             }),
             makeSession({
                 id: 'session-other',
                 updatedAt: 90,
-                metadata: { path: '/work/hapi', name: 'Other task', flavor: 'codex' },
+                metadata: { path: '/work/hapi', name: 'Other task', flavor: 'claude' },
             }),
         ]
 
@@ -2301,12 +2057,12 @@ describe('SessionList search toggle', () => {
             makeSession({
                 id: 'session-match',
                 updatedAt: 100,
-                metadata: { path: '/work/hapi', name: 'Matching task', flavor: 'codex' },
+                metadata: { path: '/work/hapi', name: 'Matching task', flavor: 'claude' },
             }),
             makeSession({
                 id: 'session-other',
                 updatedAt: 90,
-                metadata: { path: '/work/hapi', name: 'Other task', flavor: 'codex' },
+                metadata: { path: '/work/hapi', name: 'Other task', flavor: 'claude' },
             }),
         ]
 
@@ -2344,7 +2100,7 @@ describe('SessionList search toggle', () => {
                 sessions={[makeSession({
                     id: 'session-1',
                     updatedAt: 100,
-                    metadata: { path: '/work/hapi', name: 'Matching task', flavor: 'codex' },
+                    metadata: { path: '/work/hapi', name: 'Matching task', flavor: 'claude' },
                 })]}
                 selectedSessionId={null}
                 onSelect={vi.fn()}
@@ -2408,7 +2164,7 @@ describe('SessionList search toggle', () => {
                 sessions={[makeSession({
                     id: 'session-1',
                     updatedAt: 100,
-                    metadata: { path: '/work/hapi', name: 'Matching task', flavor: 'codex' },
+                    metadata: { path: '/work/hapi', name: 'Matching task', flavor: 'claude' },
                 })]}
                 selectedSessionId={null}
                 onSelect={vi.fn()}
@@ -2468,7 +2224,7 @@ describe('SessionList search toggle', () => {
                         metadata: {
                             path: '/work/hapi',
                             name: 'Machine A task',
-                            flavor: 'codex',
+                            flavor: 'claude',
                             machineId: 'machine-a',
                         },
                     }),
@@ -2478,7 +2234,7 @@ describe('SessionList search toggle', () => {
                         metadata: {
                             path: '/work/other',
                             name: 'Machine B task',
-                            flavor: 'codex',
+                            flavor: 'claude',
                             machineId: 'machine-b',
                         },
                     }),
@@ -2540,7 +2296,7 @@ describe('SessionList search toggle', () => {
                         metadata: {
                             path: '/work/hapi',
                             name: 'Machine A task',
-                            flavor: 'codex',
+                            flavor: 'claude',
                             machineId: 'machine-a',
                         },
                     }),
@@ -2550,7 +2306,7 @@ describe('SessionList search toggle', () => {
                         metadata: {
                             path: '/work/other',
                             name: 'Machine B task',
-                            flavor: 'codex',
+                            flavor: 'claude',
                             machineId: 'machine-b',
                         },
                     }),
@@ -2603,7 +2359,7 @@ describe('SessionList search toggle', () => {
                 sessions={[makeSession({
                     id: 'session-1',
                     updatedAt: Date.now(),
-                    metadata: { path: '/work/hapi', name: 'Quest width', flavor: 'codex' },
+                    metadata: { path: '/work/hapi', name: 'Quest width', flavor: 'claude' },
                 })]}
                 selectedSessionId={null}
                 onSelect={vi.fn()}
@@ -2655,7 +2411,7 @@ describe('SessionList search toggle', () => {
                 sessions={[makeSession({
                     id: 'session-1',
                     updatedAt: 100,
-                    metadata: { path: '/work/hapi', name: 'Wide header', flavor: 'codex' },
+                    metadata: { path: '/work/hapi', name: 'Wide header', flavor: 'claude' },
                 })]}
                 selectedSessionId={null}
                 onSelect={vi.fn()}
@@ -2689,7 +2445,7 @@ describe('SessionList search toggle', () => {
                 sessions={[makeSession({
                     id: 'session-1',
                     updatedAt: 100,
-                    metadata: { path: '/work/hapi', name: 'Idle search', flavor: 'codex' },
+                    metadata: { path: '/work/hapi', name: 'Idle search', flavor: 'claude' },
                 })]}
                 selectedSessionId={null}
                 onSelect={vi.fn()}
@@ -2716,7 +2472,7 @@ expect(screen.getByRole('button', { name: 'Sort and filter' })).toBeInTheDocumen
                 sessions={[makeSession({
                     id: 'session-1',
                     updatedAt: 100,
-                    metadata: { path: '/work/hapi', name: 'Task', flavor: 'codex' },
+                    metadata: { path: '/work/hapi', name: 'Task', flavor: 'claude' },
                 })]}
                 selectedSessionId={null}
                 onSelect={vi.fn()}
@@ -2775,7 +2531,7 @@ expect(screen.getByRole('button', { name: 'Sort and filter' })).toBeInTheDocumen
                 sessions={[makeSession({
                     id: 'session-1',
                     updatedAt: 100,
-                    metadata: { path: '/work/hapi', name: 'Task', flavor: 'codex' },
+                    metadata: { path: '/work/hapi', name: 'Task', flavor: 'claude' },
                 })]}
                 selectedSessionId={null}
                 onSelect={vi.fn()}
@@ -2829,7 +2585,7 @@ expect(screen.getByRole('button', { name: 'Sort and filter' })).toBeInTheDocumen
             makeSession({
                 id: 'session-1',
                 updatedAt: 100,
-                metadata: { path: '/work/hapi', name: 'Task', flavor: 'codex' },
+                metadata: { path: '/work/hapi', name: 'Task', flavor: 'claude' },
             }),
         ]))
 

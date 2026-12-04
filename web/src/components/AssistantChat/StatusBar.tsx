@@ -17,7 +17,7 @@ import {
     getReasoningEffortForFlavor,
     shouldShowReasoningStatusLabel
 } from '@/lib/codexStatusLabels'
-import { isFastServiceTier } from './codexFastMode'
+import { isFastServiceTier } from '@/lib/serviceTier'
 import { AgentQuotaStatus } from './AgentQuotaStatus'
 import { useTranslation } from '@/lib/use-translation'
 import { useSessionHeaderMetadata } from '@/hooks/useSessionHeaderMetadata'

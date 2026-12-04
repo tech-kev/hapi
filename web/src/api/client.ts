@@ -1268,37 +1268,20 @@ export class ApiClient {
 
     async spawnSession(
         machineId: string,
-        directory: string,
-        agent?: AgentFlavor,
-        model?: string,
-        modelReasoningEffort?: string,
-        yolo?: boolean,
-        sessionType?: 'simple' | 'worktree',
-        worktreeName?: string,
-        effort?: string,
-        permissionMode?: PermissionMode,
-        serviceTier?: 'fast' | 'standard',
-        collaborationMode?: CodexCollaborationMode,
-        copilotAgentMode?: CopilotAgentMode,
-        startingMode?: 'remote' | 'pty'
+        options: {
+            directory: string
+            agent?: AgentFlavor
+            model?: string
+            effort?: string
+            permissionMode?: PermissionMode
+            sessionType?: 'simple' | 'worktree'
+            worktreeName?: string
+            startingMode?: 'remote' | 'pty'
+        }
     ): Promise<SpawnResponse> {
         return await this.request<SpawnResponse>(`/api/machines/${encodeURIComponent(machineId)}/spawn`, {
             method: 'POST',
-            body: JSON.stringify({
-                directory,
-                agent,
-                model,
-                modelReasoningEffort,
-                yolo,
-                sessionType,
-                worktreeName,
-                effort,
-                permissionMode,
-                serviceTier,
-                collaborationMode,
-                copilotAgentMode,
-                startingMode
-            })
+            body: JSON.stringify(options)
         })
     }
 

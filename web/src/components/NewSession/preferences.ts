@@ -1,8 +1,5 @@
 import {
-    CREATABLE_AGENT_FLAVORS,
     getPermissionModesForFlavor,
-    usesSharedPermissionModeState,
-    type AgentFlavor,
     type PermissionMode
 } from '@hapi/protocol'
 import {
@@ -11,42 +8,19 @@ import {
 } from '@hapi/protocol/peerSpawnDefaults'
 import {
     CLAUDE_EFFORT_OPTIONS,
-    CODEX_REASONING_EFFORT_OPTIONS,
-    type AgentType,
-    type CodexReasoningEffort,
-    type LaunchEffort,
-    type NewSessionServiceTier
+    type LaunchEffort
 } from './types'
 
-const AGENT_STORAGE_KEY = 'hapi:newSession:agent'
-const YOLO_STORAGE_KEY = 'hapi:newSession:yolo'
 const LAUNCH_SETTINGS_STORAGE_PREFIX = 'hapi:newSession:launchSettings:v1'
 
-/** Last-used launch knobs per machine + agent. Model and permission mode are
- * not remembered: they always seed from hub peerSpawnDefaults (#2063). */
+/** Last-used launch knobs per machine. Model and permission mode are not
+ * remembered: they always seed from hub peerSpawnDefaults (#2063). */
 export type PreferredLaunchSettings = {
     effort: LaunchEffort
-    modelReasoningEffort: CodexReasoningEffort
-    serviceTier?: NewSessionServiceTier
 }
 
 export type ResolvedLaunchSettings = PreferredLaunchSettings & {
-    permissionMode?: PermissionMode
-}
-
-// Only launchable flavors are valid defaults; a stale 'gemini' preference
-// (no longer creatable) falls back to 'claude'.
-const VALID_AGENTS = CREATABLE_AGENT_FLAVORS
-
-const YOLO_STYLE_PERMISSION_MODES: ReadonlySet<PermissionMode> = new Set([
-    'yolo',
-    'safe-yolo',
-    'bypassPermissions',
-    'always-proceed'
-])
-
-export function isYoloStylePermissionMode(mode: PermissionMode): boolean {
-    return YOLO_STYLE_PERMISSION_MODES.has(mode)
+    permissionMode: PermissionMode
 }
 
 /**
@@ -56,86 +30,23 @@ export function isYoloStylePermissionMode(mode: PermissionMode): boolean {
 export function seedNewSessionFromPeerSpawnDefaults(
     defaults: ResolvedPeerSpawnDefaults
 ): {
-    agent: AgentType
-    yoloMode: boolean
     permissionMode: PermissionMode
     model: string | undefined
 } {
-    const agent = VALID_AGENTS.includes(defaults.agent as AgentType)
-        ? defaults.agent as AgentType
-        : 'claude'
-    const permissionMode = getPermissionModesForFlavor(agent).includes(defaults.permissionMode)
-        ? defaults.permissionMode
-        : (isYoloStylePermissionMode(defaults.permissionMode) ? defaults.permissionMode : 'default')
-    const model = defaults.models[agent]?.trim() || undefined
     return {
-        agent,
-        yoloMode: isYoloStylePermissionMode(permissionMode),
-        permissionMode,
-        model
+        permissionMode: resolvePermissionModeForFlavor(defaults.permissionMode, 'claude'),
+        model: defaults.models.claude?.trim() || undefined
     }
 }
 
-export function loadPreferredAgent(): AgentType {
-    try {
-        const stored = localStorage.getItem(AGENT_STORAGE_KEY)
-        if (stored && VALID_AGENTS.includes(stored as AgentType)) {
-            return stored as AgentType
-        }
-    } catch {
-        // Ignore storage errors
-    }
-    return 'claude'
+// The `:claude` suffix keeps launch settings saved by multi-agent builds.
+function launchSettingsStorageKey(machineId: string): string {
+    return `${LAUNCH_SETTINGS_STORAGE_PREFIX}:${encodeURIComponent(machineId)}:claude`
 }
 
-export function savePreferredAgent(agent: AgentType): void {
+export function loadPreferredLaunchSettings(machineId: string): PreferredLaunchSettings | null {
     try {
-        localStorage.setItem(AGENT_STORAGE_KEY, agent)
-    } catch {
-        // Ignore storage errors
-    }
-}
-
-export function loadPreferredYoloMode(): boolean {
-    try {
-        const stored = localStorage.getItem(YOLO_STORAGE_KEY)
-        // No key → stock yolo (matches hub peerSpawnDefaults / STOCK_PEER_SPAWN_DEFAULTS).
-        if (stored === null) {
-            return true
-        }
-        return stored === 'true'
-    } catch {
-        return true
-    }
-}
-
-/** True only when the operator previously persisted a Yolo preference. */
-export function hasSavedPreferredYoloMode(): boolean {
-    try {
-        return localStorage.getItem(YOLO_STORAGE_KEY) !== null
-    } catch {
-        return false
-    }
-}
-
-export function savePreferredYoloMode(enabled: boolean): void {
-    try {
-        localStorage.setItem(YOLO_STORAGE_KEY, enabled ? 'true' : 'false')
-    } catch {
-        // Ignore storage errors
-    }
-}
-
-function launchSettingsStorageKey(machineId: string, agent: AgentType): string {
-    return `${LAUNCH_SETTINGS_STORAGE_PREFIX}:${encodeURIComponent(machineId)}:${agent}`
-}
-
-export function loadPreferredLaunchSettings(
-    machineId: string,
-    agent: AgentType
-): PreferredLaunchSettings | null {
-    try {
-        const raw = localStorage.getItem(launchSettingsStorageKey(machineId, agent))
+        const raw = localStorage.getItem(launchSettingsStorageKey(machineId))
         if (!raw) {
             return null
         }
@@ -144,12 +55,7 @@ export function loadPreferredLaunchSettings(
             return null
         }
         return {
-            effort: typeof parsed.effort === 'string' ? parsed.effort : 'auto',
-            modelReasoningEffort: typeof parsed.modelReasoningEffort === 'string'
-                ? parsed.modelReasoningEffort
-                : 'default',
-            ...(agent === 'codex' && (parsed.serviceTier === 'fast' || parsed.serviceTier === 'standard')
-                ? { serviceTier: parsed.serviceTier } : {})
+            effort: typeof parsed.effort === 'string' ? parsed.effort : 'auto'
         }
     } catch {
         return null
@@ -158,12 +64,11 @@ export function loadPreferredLaunchSettings(
 
 export function savePreferredLaunchSettings(
     machineId: string,
-    agent: AgentType,
     settings: PreferredLaunchSettings
 ): void {
     try {
         localStorage.setItem(
-            launchSettingsStorageKey(machineId, agent),
+            launchSettingsStorageKey(machineId),
             JSON.stringify(settings)
         )
     } catch {
@@ -171,47 +76,21 @@ export function savePreferredLaunchSettings(
     }
 }
 
-function resolvePreferredOptionValue(
-    preferredValue: string,
-    availableValues: readonly string[],
-    fallbackValue: string
-): string {
-    return availableValues.includes(preferredValue) ? preferredValue : fallbackValue
-}
-
 export function resolvePreferredLaunchSettings(
-    agent: AgentType,
     preferred: PreferredLaunchSettings | null,
     hubPermissionMode?: PermissionMode
 ): ResolvedLaunchSettings {
-    const effort = agent === 'claude'
-        ? resolvePreferredOptionValue(
-            preferred?.effort ?? 'auto',
-            CLAUDE_EFFORT_OPTIONS.map((option) => option.value),
-            'auto'
-        )
-        : (preferred?.effort ?? 'auto')
-    const modelReasoningEffort = agent === 'opencode'
-        ? resolvePreferredOptionValue(
-            preferred?.modelReasoningEffort ?? 'default',
-            CODEX_REASONING_EFFORT_OPTIONS
-                .filter((option) => option.value !== 'xhigh')
-                .map((option) => option.value),
-            'default'
-        )
-        : (preferred?.modelReasoningEffort ?? 'default')
-    const fallbackPermissionMode = resolvePermissionModeForFlavor('default', agent as AgentFlavor)
+    const preferredEffort = preferred?.effort ?? 'auto'
+    const effort = CLAUDE_EFFORT_OPTIONS.some((option) => option.value === preferredEffort)
+        ? preferredEffort
+        : 'auto'
+    const fallbackPermissionMode = resolvePermissionModeForFlavor('default', 'claude')
     const hubMode = hubPermissionMode
-        ? resolvePermissionModeForFlavor(hubPermissionMode, agent as AgentFlavor)
+        ? resolvePermissionModeForFlavor(hubPermissionMode, 'claude')
         : undefined
-    const permissionMode = usesSharedPermissionModeState(agent)
-        ? hubMode && getPermissionModesForFlavor(agent).includes(hubMode) ? hubMode : fallbackPermissionMode
-        : undefined
+    const permissionMode = hubMode && getPermissionModesForFlavor('claude').includes(hubMode)
+        ? hubMode
+        : fallbackPermissionMode
 
-    return {
-        effort,
-        modelReasoningEffort,
-        ...(agent === 'codex' && preferred?.serviceTier ? { serviceTier: preferred.serviceTier } : {}),
-        ...(permissionMode ? { permissionMode } : {})
-    }
+    return { effort, permissionMode }
 }

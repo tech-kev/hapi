@@ -7,19 +7,17 @@
  * - No E2E encryption; data is stored as JSON in SQLite
  */
 
-import { type SessionReadStateRequest, isKnownFlavor, matchesClaudeSessionId, isLiveLifecycleState, isSteeringSupportedForSession, hasActiveSteeringTurn, MACHINE_CAPABILITIES, type LocalResumeTarget, type ResumableSession, type SessionEndReason } from '@hapi/protocol'
+import { type SessionReadStateRequest, isKnownFlavor, isRemovedFlavor, isRunnableFlavor, matchesClaudeSessionId, isLiveLifecycleState, isSteeringSupportedForSession, hasActiveSteeringTurn, MACHINE_CAPABILITIES, type LocalResumeTarget, type ResumableSession, type SessionEndReason } from '@hapi/protocol'
 import {
     cliBinaryUpdatedOnDisk,
     isMachineCapabilitySkewed,
 } from '@hapi/protocol/runnerCapabilities'
-import type { AbortChunkedUploadResponse, CursorChatStoreStatus, CursorMigrateOutcome, CursorMigrateToAcpRequest, InitChunkedUploadRequest, InitChunkedUploadResponse, MessageContextResponse, MessageDeliveryMode, MessagesResponse, QueuedStateResponse, RewindConversationErrorCode, SlashCommandsResponse, UploadChunkResponse } from '@hapi/protocol/apiTypes'
+import type { AbortChunkedUploadResponse, InitChunkedUploadRequest, InitChunkedUploadResponse, MessageContextResponse, MessageDeliveryMode, MessagesResponse, QueuedStateResponse, RewindConversationErrorCode, SlashCommandsResponse, UploadChunkResponse } from '@hapi/protocol/apiTypes'
 import { FORK_PREVIEW_TAIL_ROWS, type ForkBoundary, type ForkBoundaryErrorCode, type ForkPreviewRequest, type ForkPreviewResponse, type ForkPreviewRow } from '@hapi/protocol/forkBoundary'
 import type { UsageQueryAgent, UsageQueryAgentSettings, UsageQueryResult, UsageQuerySettingsResponse, UsageQueryTemplate } from '@hapi/protocol/usageQuery'
 import type { SteerQueuedMessageResponse } from '@hapi/protocol/schemas'
-import type { SessionStopPreparationLease } from '@hapi/protocol/rpcMethods'
 import type { ListLocalSessionsRpcResponse, LocalSessionFlavor } from '@hapi/protocol/localTranscript'
-import type { CopilotReasoningEffortResponse, ImplementCodexPlanResult, KimiReasoningEffortResponse } from '@hapi/protocol/apiTypes'
-import type { AgentFlavor, BackgroundTask, CodexCollaborationMode, CopilotAgentMode, DecryptedMessage, ExternalRef, PermissionMode, Session, SyncEvent } from '@hapi/protocol/types'
+import type { AgentFlavor, BackgroundTask, CodexCollaborationMode, DecryptedMessage, ExternalRef, PermissionMode, Session, SyncEvent } from '@hapi/protocol/types'
 import { hasConversationMessageContent, unwrapRoleWrappedRecordEnvelope } from '@hapi/protocol/messages'
 import type { Server } from 'socket.io'
 import { createHash, randomUUID } from 'node:crypto'
@@ -35,7 +33,6 @@ import type { HapiSessionExportResult } from '@hapi/protocol/sessionExport'
 import type { RpcRegistry } from '../socket/rpcRegistry'
 import { clearAgentTerminalBuffer } from '../socket/agentTerminalBuffer'
 import type { SSEManager } from '../sse/sseManager'
-import { CursorLegacyMigrator, type CursorLegacyMigratorOptions } from '../cursor/cursorLegacyMigrator'
 import { toAttachedJob } from '../store/sessionJobs'
 import {
     buildJobTerminalWakePrompt,
@@ -59,36 +56,16 @@ import {
     RpcTargetMissingError,
     RunnerStopRpcError,
     type FileSearchOptions,
-    type RpcCodexModel,
     type RpcCommandResponse,
     type RpcDeleteUploadResponse,
     type RpcGeneratedImageResponse,
     type RpcListDirectoryResponse,
     type RpcStatFilesResponse,
-    type RpcListAgyModelsResponse,
-    type RpcListPiModelsResponse,
     type RpcListClaudeModelsResponse,
-    type RpcListCodexModelsResponse,
-    type RpcListPiSessionsResponse,
-    type RpcListOpencodeSessionsResponse,
-    type RpcArchiveCodexSessionResponse,
-    type RpcListCursorModelsResponse,
-    type RpcListOpencodeModelsResponse,
-    type RpcListOpencodeModelVariantsResponse,
-    type RpcListGrokModelsResponse,
-    type RpcListDshModelsResponse,
-    type RpcListCopilotModelsResponse,
-    type RpcListKimiModelsResponse,
-    type RpcListGrokReasoningEffortOptionsResponse,
-    type RpcListOpencodeReasoningEffortOptionsResponse,
-    type RpcCursorModel,
-    type RpcCursorChatStoreStatus,
-    type RpcOpencodeModel,
-    type RpcPathExistsResponse,
     type RpcReadFileResponse,
     type RpcUploadFileResponse
 } from './rpcGateway'
-import { resolveConfirmedDshIdentity, SessionCache } from './sessionCache'
+import { SessionCache } from './sessionCache'
 import { ArchiveCleanupError } from './archiveCleanupError'
 import { AutomaticTitleSuggestionService } from './automaticTitleSuggestion'
 import { extractMessageEventType } from '../notifications/eventParsing'
@@ -98,42 +75,27 @@ import { MetadataSchema, type OpenCodeRewindOperation } from '@hapi/protocol/sch
 import type { OpenCodeRewindReport } from '@hapi/protocol/apiTypes'
 import { extractTodoWriteTodosFromMessageContent } from './todos'
 import {
-    readAutoBridgeTransientModelErrorsEnabled,
-    writeAutoBridgeTransientModelErrorsEnabled
-} from '../config/autoBridgeTransientModelErrors'
+    FLAVOR_REMOVED_CODE,
+    getRemovedSessionFlavor,
+    removedFlavorMessage,
+    SessionFlavorRemovedError,
+    type FlavorRemovedCode
+} from './flavorGate'
 import { getConfiguration } from '../configuration'
 import { getSettingsFile, readSettingsOrThrowCached } from '../config/settings'
 
-type PiResumeAttempt = NonNullable<NonNullable<Session['metadata']>['piResumeAttempt']>
 type PtyResumeAttempt = NonNullable<NonNullable<Session['metadata']>['ptyResumeAttempt']>
 
 export type { Session, SyncEvent } from '@hapi/protocol/types'
 export type { Machine } from './machineCache'
 export type { SyncEventListener } from './eventPublisher'
 export type {
-    RpcCodexModel,
     RpcCommandResponse,
     RpcDeleteUploadResponse,
     RpcGeneratedImageResponse,
     RpcListDirectoryResponse,
     RpcStatFilesResponse,
-    RpcListAgyModelsResponse,
-    RpcListPiModelsResponse,
     RpcListClaudeModelsResponse,
-    RpcListCodexModelsResponse,
-    RpcListPiSessionsResponse,
-    RpcListCursorModelsResponse,
-    RpcListOpencodeModelsResponse,
-    RpcListOpencodeModelVariantsResponse,
-    RpcListGrokModelsResponse,
-    RpcListDshModelsResponse,
-    RpcListCopilotModelsResponse,
-    RpcListKimiModelsResponse,
-    RpcListGrokReasoningEffortOptionsResponse,
-    RpcListOpencodeReasoningEffortOptionsResponse,
-    RpcCursorModel,
-    RpcCursorChatStoreStatus,
-    RpcOpencodeModel,
     RpcPathExistsResponse,
     RpcReadFileResponse,
     RpcUploadFileResponse
@@ -141,20 +103,19 @@ export type {
 
 export type ResumeSessionResult =
     | { type: 'success'; sessionId: string }
-    | { type: 'error'; message: string; code: 'session_not_found' | 'access_denied' | 'no_machine_online' | 'resume_unavailable' | 'resume_failed'; rollbackSafe?: boolean }
+    | { type: 'error'; message: string; code: 'session_not_found' | 'access_denied' | 'no_machine_online' | 'resume_unavailable' | 'resume_failed' | FlavorRemovedCode; rollbackSafe?: boolean }
 
 export type ReopenSessionResult =
-    | { type: 'success'; sessionId: string; resumed: boolean; cursorSessionProtocol?: 'acp' | 'stream-json' }
-    | { type: 'error'; message: string; code: 'session_not_found' | 'access_denied' | 'no_machine_online' | 'resume_unavailable' | 'resume_failed' | 'metadata_conflict' }
-    | { type: 'incomplete'; message: string; missing: [string, ...string[]] }
+    | { type: 'success'; sessionId: string; resumed: boolean }
+    | { type: 'error'; message: string; code: 'session_not_found' | 'access_denied' | 'no_machine_online' | 'resume_unavailable' | 'resume_failed' | 'metadata_conflict' | FlavorRemovedCode }
 
 export type LocalResumeTargetResult =
     | { type: 'success'; target: LocalResumeTarget }
-    | { type: 'error'; message: string; code: 'session_not_found' | 'access_denied' | 'resume_unavailable' }
+    | { type: 'error'; message: string; code: 'session_not_found' | 'access_denied' | 'resume_unavailable' | FlavorRemovedCode }
 
 export type LocalResumeTargetByAgentResult =
     | { type: 'success'; target: LocalResumeTarget | null; historical: boolean }
-    | { type: 'error'; message: string; code: 'resume_unavailable' }
+    | { type: 'error'; message: string; code: 'resume_unavailable' | FlavorRemovedCode }
 
 export type LocalResumePrepareResult =
     | { type: 'success'; revived: boolean }
@@ -163,18 +124,6 @@ export type LocalResumePrepareResult =
 export type LocalHandoffResult =
     | { type: 'success' }
     | { type: 'error'; message: string; code: 'session_not_found' | 'access_denied' | 'already_local' | 'handoff_failed' | 'control_mode_not_applicable' }
-
-export type ClearOpencodeSessionResult =
-    | { type: 'success'; sessionId: string }
-    | {
-        type: 'error'
-        message: string
-        code: 'session_not_found' | 'access_denied' | 'clear_unavailable' | 'spawn_failed' | 'replacement_link_failed'
-    }
-
-export type CursorChatStoreStatusResult =
-    | { type: 'success'; status: CursorChatStoreStatus }
-    | { type: 'error'; message: string; code: 'session_not_found' | 'access_denied' | 'resume_unavailable' | 'no_machine_online' | 'probe_failed' }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
     return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -227,11 +176,6 @@ function extractClaudeUserMessageTextFromAgentOutput(content: unknown): string |
 
 export class SyncEngine {
     private readonly archiveRequests = new Map<string, Promise<void>>()
-    // KillSession's beforeKill drain completes before the CLI's async cleanup
-    // closes the session socket, so a runner prepare-stop that loses that race
-    // can still be honored for the exact killed generation while its archive
-    // is in flight.
-    private readonly archiveDrainedGenerations = new Map<string, { machineId: string; pid: number; processStartMarker: string }>()
     private readonly eventPublisher: EventPublisher
     private readonly sessionCache: SessionCache
     private readonly machineCache: MachineCache
@@ -243,22 +187,14 @@ export class SyncEngine {
     private readonly titleTurnCompletedIds = new Set<string>()
     private readonly rpcGateway: RpcGateway
     private inactivityTimer: NodeJS.Timeout | null = null
-    /** Sessions that emitted `session-ready` (Cursor ACP or validated Pi get_state). */
+    /** Sessions that emitted `session-ready`. */
     private readonly sessionReadyIds = new Set<string>()
     /** Same-ID PTY rows with a resume currently in flight. */
     private readonly ptyResumeInFlightIds = new Set<string>()
     /** PTY rows kept fail-closed after a metadata write/clear failure. */
     private readonly ptyResumeQuarantinedIds = new Set<string>()
-    /** Original Pi rows with a native resume currently in flight. */
-    private readonly piResumeInFlightIds = new Set<string>()
-    /** Pi rows whose runner child could not be confirmed terminated. */
-    private readonly piResumeQuarantinedIds = new Set<string>()
-    /** Unexpected version-skew temp child -> original row whose retry is blocked until child ends. */
-    private readonly piUnexpectedTempOriginalIds = new Map<string, string>()
     /** Serialize scratchlist uploads per session so disk-byte caps cannot race. */
     private readonly scratchlistUploadTails = new Map<string, Promise<unknown>>()
-    /** Coalesce duplicate clear requests so retries cannot spawn two fresh sessions. */
-    private readonly opencodeClearTails = new Map<string, Promise<ClearOpencodeSessionResult>>()
     /** Coalesce concurrent resume/reopen requests so parallel callers share in-flight startup. */
     private readonly resumeTails = new Map<string, Promise<ResumeSessionResult>>()
     private readonly reopenTails = new Map<string, Promise<ReopenSessionResult>>()
@@ -321,15 +257,8 @@ export class SyncEngine {
      * Defaults to "1" for unit tests; startHub overwrites with getOrCreateOwnerId().
      */
     private hubOwnerUserId: string = '1'
-    /** Test-only settings root so session-ready reconcile can run without full hub boot. */
+    /** Test-only settings root so settings reads work without full hub boot. */
     private settingsDataDirForTests: string | null = null
-    /** Serialize settings write/fanout with first-activation / session-ready reconcile. */
-    private autoBridgeConfigTail: Promise<unknown> = Promise.resolve()
-    /**
-     * Active Cursor sessions whose last auto-bridge Settings RPC failed.
-     * Heartbeats retry persisted desired state until reconcile succeeds.
-     */
-    private readonly pendingAutoBridgeReconcile = new Set<string>()
 
     constructor(
         private readonly store: Store,
@@ -496,51 +425,6 @@ export class SyncEngine {
                 throw originalError
             }
             throw fallbackError
-        }
-    }
-
-    async getCursorChatStoreStatus(sessionId: string, namespace: string): Promise<CursorChatStoreStatusResult> {
-        const access = this.sessionCache.resolveSessionAccess(sessionId, namespace)
-        if (!access.ok) {
-            return {
-                type: 'error',
-                message: access.reason === 'access-denied' ? 'Session access denied' : 'Session not found',
-                code: access.reason === 'access-denied' ? 'access_denied' : 'session_not_found'
-            }
-        }
-
-        const metadata = access.session.metadata
-        if (metadata?.flavor !== 'cursor' || !metadata.path || !metadata.cursorSessionId) {
-            return {
-                type: 'error',
-                message: 'Cursor resume metadata is unavailable',
-                code: 'resume_unavailable'
-            }
-        }
-
-        const targetMachine = this.resolveOnlineMachineForSession(
-            access.session,
-            namespace,
-            { strictMachineId: true }
-        )
-        if (!targetMachine) {
-            return { type: 'error', message: 'No machine online', code: 'no_machine_online' }
-        }
-
-        try {
-            const status = await this.rpcGateway.getCursorChatStoreStatus(
-                targetMachine.id,
-                metadata.path,
-                metadata.cursorSessionId,
-                metadata.homeDir
-            )
-            return { type: 'success', status }
-        } catch (error) {
-            return {
-                type: 'error',
-                message: error instanceof Error ? error.message : 'Failed to inspect Cursor chat store',
-                code: 'probe_failed'
-            }
         }
     }
 
@@ -717,7 +601,6 @@ export class SyncEngine {
     }
 
     getDeliverableMessagesAfter(sessionId: string, options: { afterSeq: number; limit: number; now: number }): DecryptedMessage[] {
-        if (this.openCodeRewindPending(sessionId)) return []
         return this.messageService.getDeliverableMessagesAfter(sessionId, options)
     }
 
@@ -754,9 +637,6 @@ export class SyncEngine {
                 this.reconcileSteerDeliveryOwner(beforeMetadata, after)
                 this.reconcilePendingClaudeRewind(after)
                 if (after?.metadata && !this.hasSameAgentSessionIds(beforeMetadata, after.metadata)) {
-                    if (!this.canRunCursorDedup(after)) {
-                        return
-                    }
                     void this.sessionCache.deduplicateByAgentSessionId(event.sessionId).catch(() => {
                         // best-effort: dedup failure is harmless, web-side safety net hides remaining duplicates
                     })
@@ -772,9 +652,6 @@ export class SyncEngine {
             this.reconcileSteerDeliveryOwner(beforeMetadata, after)
             this.reconcilePendingClaudeRewind(after)
             if (after?.metadata && !this.hasSameAgentSessionIds(beforeMetadata, after.metadata)) {
-                if (!this.canRunCursorDedup(after)) {
-                    return
-                }
                 void this.sessionCache.deduplicateByAgentSessionId(event.sessionId).catch(() => {
                     // best-effort: dedup failure is harmless, web-side safety net hides remaining duplicates
                 })
@@ -792,14 +669,6 @@ export class SyncEngine {
             if (!wasActive && nowActive) {
                 this.requeuePendingJobTerminalWakes()
             }
-            return
-        }
-
-        if (event.type === 'machine-agy-models-updated' && event.machineId) {
-            // The runner just reported its agy catalog moved; drop the
-            // cached list so the web's event-driven refetch sees it cold.
-            this.modelListCache.release(event.machineId)
-            this.eventPublisher.emit(event)
             return
         }
 
@@ -861,7 +730,6 @@ export class SyncEngine {
         // revived after clearSessionArchiveMetadata; self-archived CLIs keep
         // their existing reconnect path. Drop before replaying queued prompts.
         if (before?.metadata?.lifecycleState === 'archived' && before.metadata.archivedBy === 'hub') return
-        const wasActive = before?.active === true
         const wasThinking = before?.thinking === true
         if (!wasThinking && payload.thinking === true) {
             this.automaticTitleSuggestionService.onTurnStarted(payload.sid)
@@ -873,143 +741,16 @@ export class SyncEngine {
         }
         this.messageService.replayImmediateQueuedMessages(payload.sid)
         this.triggerDedupIfNeeded(payload.sid)
-        // First inactive → active: catch toggles while inactive (fanout is
-        // active-only). Also retry sessions whose prior fanout/rollback RPC failed.
-        if (!wasActive || this.pendingAutoBridgeReconcile.has(payload.sid)) {
-            void this.reconcileCursorAutoBridgeSetting(payload.sid)
-        }
     }
 
     handleSessionReady(payload: { sid: string; time: number }): void {
-        const session = this.sessionCache.getSession(payload.sid)
-        if (session?.metadata?.flavor === 'opencode' && session.metadata.opencodeForkPending) {
-            if (session.metadata.conversationHistoryDiverged
-                || session.metadata.opencodeHistoryCheckpoint?.sessionId !== session.metadata.opencodeSessionId
-                || session.metadata.opencodeHistoryCheckpoint?.localMessageIds?.length !== 0
-                || session.metadata.opencodeHistoryCheckpoint?.localPublicationPending) return
-            try {
-                this.completeOpencodeForkValidation(payload.sid, session.namespace)
-            } catch {
-                return
-            }
-        }
         this.sessionReadyIds.add(payload.sid)
-        if (session?.active && session.metadata?.codexResumePending
-            && session.metadata.codexResumePending.nativeSessionId === session.metadata.codexSessionId) {
-            this.writeCodexResumePending(session.id, session.namespace, undefined)
-        }
-        if (session?.metadata?.piResumeAttempt) {
-            void this.writePiResumeAttempt(payload.sid, session.namespace, null)
-                .then(() => {
-                    this.piResumeQuarantinedIds.delete(payload.sid)
-                    this.triggerDedupIfNeeded(payload.sid)
-                })
-                .catch(() => {})
-        }
-        // session-ready fires after set-session-config is registered (alive can
-        // race earlier). Re-read under the same lock as Settings fanout.
-        void this.reconcileCursorAutoBridgeSetting(payload.sid)
         this.triggerDedupIfNeeded(payload.sid)
     }
 
     /** @internal test hook — hub settings dataDir without createConfiguration(). */
     setSettingsDataDirForTests(dataDir: string | null): void {
         this.settingsDataDirForTests = dataDir
-    }
-
-    /**
-     * Owner hub setting changed: push to every active default-namespace Cursor CLI.
-     * Serialized with first-activation / session-ready reconcile.
-     */
-    async fanoutAutoBridgeTransientModelErrors(enabled: boolean): Promise<void> {
-        await this.withAutoBridgeConfigLock(async () => {
-            await this.pushAutoBridgeSettingToActiveCursorSessions(enabled)
-        })
-    }
-
-    /**
-     * Persist the owner auto-bridge pref and fanout under one lock so concurrent
-     * Settings PUTs cannot interleave disk write / rollback / RPC push.
-     */
-    async applyAutoBridgeTransientModelErrorsSetting(
-        dataDir: string,
-        enabled: boolean
-    ): Promise<void> {
-        await this.withAutoBridgeConfigLock(async () => {
-            const previous = await readAutoBridgeTransientModelErrorsEnabled(dataDir)
-            await writeAutoBridgeTransientModelErrorsEnabled(dataDir, enabled)
-            try {
-                await this.pushAutoBridgeSettingToActiveCursorSessions(enabled)
-            } catch (error) {
-                await writeAutoBridgeTransientModelErrorsEnabled(dataDir, previous)
-                await this.pushAutoBridgeSettingToActiveCursorSessions(previous).catch(() => {})
-                throw error
-            }
-        })
-    }
-
-    private async pushAutoBridgeSettingToActiveCursorSessions(enabled: boolean): Promise<void> {
-        const targets = this.sessionCache.getSessions().filter(
-            (session) => session.active
-                && session.namespace === 'default'
-                && session.metadata?.flavor === 'cursor'
-        )
-        const results = await Promise.allSettled(
-            targets.map((session) => this.rpcGateway.requestSessionConfig(session.id, {
-                autoBridgeTransientModelErrors: enabled
-            }))
-        )
-        results.forEach((result, index) => {
-            const id = targets[index]!.id
-            if (result.status === 'rejected') {
-                this.pendingAutoBridgeReconcile.add(id)
-            } else {
-                this.pendingAutoBridgeReconcile.delete(id)
-            }
-        })
-        if (results.some((result) => result.status === 'rejected')) {
-            throw new Error('Failed to update every active Cursor session')
-        }
-    }
-
-    /**
-     * Push the current owner hub auto-bridge pref to one Cursor CLI.
-     * Best-effort: never throws into the socket path.
-     */
-    async reconcileCursorAutoBridgeSetting(sessionId: string): Promise<void> {
-        try {
-            await this.withAutoBridgeConfigLock(async () => {
-                const session = this.sessionCache.getSession(sessionId)
-                    ?? this.sessionCache.refreshSession(sessionId)
-                if (!session) {
-                    return
-                }
-                if (session.namespace !== 'default' || session.metadata?.flavor !== 'cursor') {
-                    return
-                }
-                const dataDir = this.resolveSettingsDataDir()
-                if (!dataDir) {
-                    return
-                }
-                const enabled = await readAutoBridgeTransientModelErrorsEnabled(dataDir)
-                await this.rpcGateway.requestSessionConfig(sessionId, {
-                    autoBridgeTransientModelErrors: enabled
-                })
-                this.pendingAutoBridgeReconcile.delete(sessionId)
-            })
-        } catch (error) {
-            this.pendingAutoBridgeReconcile.add(sessionId)
-            console.warn(
-                `[sync] failed to reconcile auto-bridge setting for session ${sessionId}`,
-                error
-            )
-        }
-    }
-
-    private withAutoBridgeConfigLock<T>(fn: () => Promise<T>): Promise<T> {
-        const run = this.autoBridgeConfigTail.then(fn, fn)
-        this.autoBridgeConfigTail = run.then(() => undefined, () => undefined)
-        return run
     }
 
     private resolveSettingsDataDir(): string | null {
@@ -1029,8 +770,7 @@ export class SyncEngine {
 
     private reconcileSteerDeliveryOwner(before: Session['metadata'], after: Session | undefined): void {
         const current = after?.metadata
-        if ((before?.flavor !== 'opencode' && before?.flavor !== 'claude')
-            || current?.flavor !== before.flavor) return
+        if (before?.flavor !== 'claude' || current?.flavor !== before.flavor) return
         // Steer admission closes before an existing request finishes draining.
         // Only replacement of the owning worker ends its confirmation lease.
         if (before.machineId !== current.machineId || before.hostPid !== current.hostPid
@@ -1042,7 +782,7 @@ export class SyncEngine {
     private markSteerDispatchesUncertain(session: Session | undefined): void {
         // These launchers own confirmation through a single worker. Shared-client
         // runtimes have separate delivery ownership and are not fenced here.
-        if (session?.metadata?.flavor !== 'opencode' && session?.metadata?.flavor !== 'claude') return
+        if (session?.metadata?.flavor !== 'claude') return
         const localIds = this.store.messages.markDispatchingMessagesIndeterminate(session.id)
         if (localIds.length > 0) {
             this.eventPublisher.emit({ type: 'messages-indeterminate', sessionId: session.id, localIds })
@@ -1051,22 +791,8 @@ export class SyncEngine {
 
     handleSessionEnd(payload: { sid: string; time: number; reason?: SessionEndReason }): void {
         const before = this.sessionCache.getSession(payload.sid)
-        if (before?.metadata?.opencodeClearOperation?.state === 'reserved' && payload.reason !== 'cleared') {
-            const operation = before.metadata.opencodeClearOperation
-            if (this.transitionClearOperation(payload.sid, before.namespace, operation, 'abort-needed')) {
-                this.abortOpenCodeClearSession(payload.sid, before.namespace, operation.replacementSessionId, 'abort-needed')
-            }
-        }
-        const ownsPiAttempt = before?.metadata?.piResumeAttempt !== undefined
         const ownsPtyAttempt = before?.metadata?.ptyResumeAttempt !== undefined
-        const isPiAttemptChild = this.sessionCache.getSessions().some(
-            (session) => session.metadata?.piResumeAttempt?.childSessionId === payload.sid
-        )
-        const restorePiArchive = ownsPiAttempt && !this.sessionReadyIds.has(payload.sid)
         const restorePtyArchive = ownsPtyAttempt && !this.sessionReadyIds.has(payload.sid)
-        const isCursorAcp = before?.metadata?.flavor === 'cursor'
-            && before.metadata.cursorSessionProtocol === 'acp'
-        const shouldRetryDedup = !ownsPiAttempt && !isPiAttemptChild && (!isCursorAcp || this.sessionReadyIds.has(payload.sid))
 
         this.sessionCache.handleSessionEnd(payload)
         this.markSteerDispatchesUncertain(this.sessionCache.getSession(payload.sid))
@@ -1080,17 +806,9 @@ export class SyncEngine {
             reason: payload.reason
         })
         // Retry dedup now that this session is inactive — a prior dedup may have
-        // skipped it because it was still active at the time. Cursor ACP rows that
-        // never reached session-ready must not dedup-merge the original on failure.
-        if (shouldRetryDedup) {
-            this.triggerDedupIfNeeded(payload.sid)
-        }
+        // skipped it because it was still active at the time.
+        this.triggerDedupIfNeeded(payload.sid)
         this.sessionReadyIds.delete(payload.sid)
-        this.piResumeQuarantinedIds.delete(payload.sid)
-        this.piUnexpectedTempOriginalIds.delete(payload.sid)
-        if (ownsPiAttempt || isPiAttemptChild) {
-            void this.clearPiAttemptForEndedSession(payload.sid, restorePiArchive)
-        }
         if (ownsPtyAttempt) {
             void this.writePtyResumeAttempt(payload.sid, before!.namespace, null, restorePtyArchive).catch(() => {})
         }
@@ -1576,6 +1294,20 @@ export class SyncEngine {
                 return
             }
 
+            // A removed agent's session is read-only: it can never be resumed
+            // to receive the wake, so drop it instead of retrying forever.
+            if (!session.active && getRemovedSessionFlavor(session) !== null) {
+                console.warn('[session-job-wake] dropped: session flavor removed', {
+                    sessionId: ownerSessionId,
+                    jobKey: ownerJobKey,
+                    flavor: session.metadata?.flavor,
+                })
+                this.store.sessionJobs.markTerminalWakeDelivered(ownerSessionId, ownerJobKey, claimId)
+                this.clearJobTerminalWakeRetry(ownerSessionId, ownerJobKey)
+                this.clearJobTerminalWakeRetry(sessionId, job.key)
+                return
+            }
+
             if (!session.active) {
                 const resume = await this.resumeSession(ownerSessionId, namespace)
                 if (resume.type !== 'success') {
@@ -1601,42 +1333,6 @@ export class SyncEngine {
                 if (!becameActive) {
                     releaseAndRetry({ reason: 'not_active', sessionId: targetId })
                     return
-                }
-            }
-
-            // Pi can be active before piSessionId lands (#1143) — wait briefly.
-            const live = this.sessionCache.getSession(targetId)
-            if (live?.metadata?.flavor === 'pi') {
-                const piReady = await waitUntilSessionActive({
-                    getActive: () => {
-                        const s = this.sessionCache.getSession(targetId)
-                        const id = s?.metadata?.piSessionId
-                        return typeof id === 'string' && id.length > 0
-                    },
-                    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-                    now: Date.now,
-                    timeoutMs: 30_000,
-                    pollMs: 250,
-                })
-                if (!piReady) {
-                    releaseAndRetry({ reason: 'pi_session_id_missing', sessionId: targetId })
-                    return
-                }
-                // Re-check active after pi wait (mid-wait flips).
-                if (this.sessionCache.getSession(targetId)?.active !== true) {
-                    const resume = await this.resumeSession(targetId, namespace)
-                    if (resume.type !== 'success') {
-                        releaseAndRetry({
-                            reason: 're_resume_failed',
-                            sessionId: targetId,
-                            code: resume.code,
-                        })
-                        return
-                    }
-                    targetId = resume.sessionId
-                    const loc = this.resolveJobWakeLocation(ownerSessionId, ownerJobKey, namespace)
-                    ownerSessionId = loc.sessionId
-                    ownerJobKey = loc.jobKey
                 }
             }
 
@@ -1895,10 +1591,7 @@ export class SyncEngine {
         this.sessionCache.reconcileKeepaliveIdle()
         // Piggybacked on the inactivity tick; not a logical part of expireInactive
         // but shares its 5s cadence (avoids a second timer).
-        const held = new Set(this.historyActionsInFlight)
-        for (const session of this.sessionCache.getSessions()) if (this.openCodeRewindPending(session.id)) held.add(session.id)
-        this.messageService.releaseMatureScheduledMessages(Date.now(), held)
-        void this.reconcileOpenCodeClears()
+        this.messageService.releaseMatureScheduledMessages(Date.now(), new Set(this.historyActionsInFlight))
         this.reconcileDerivedToolWork()
     }
 
@@ -1944,53 +1637,10 @@ export class SyncEngine {
         return true
     }
 
-    private async reconcileOpenCodeClears(): Promise<void> {
-        for (let session of this.sessionCache.getSessions()) {
-            const operation = session.metadata?.opencodeClearOperation
-            if (session.active || !operation) continue
-            if (operation.state === 'reserved') continue
-            if (operation.state === 'abort-needed') {
-                this.abortOpenCodeClearSession(session.id, session.namespace, operation.replacementSessionId, 'abort-needed')
-                continue
-            }
-            if (!['cleanup-confirmed', 'finalizing', 'pending', 'failed'].includes(operation.state)) continue
-            if (session.metadata?.lifecycleState !== 'archived' || session.metadata.archiveReason !== 'Cleared by /clear') {
-                const result = this.store.sessions.updateSessionMetadata(session.id, {
-                    ...session.metadata,
-                    lifecycleState: 'archived',
-                    lifecycleStateSince: Date.now(),
-                    archiveReason: 'Cleared by /clear'
-                }, session.metadataVersion, session.namespace, { touchUpdatedAt: false })
-                if (result.result !== 'success') continue
-                session = this.sessionCache.refreshSession(session.id) ?? session
-            }
-            await this.clearOpenCodeSession(session.id, session.namespace).catch(() => {})
-        }
-    }
-
     private reloadAll(): void {
         this.sessionCache.reloadAll()
         this.machineCache.reloadAll()
         this.reconcilePendingClaudeRewinds()
-        this.queuePersistedActiveCursorAutoBridgeReconcile()
-    }
-
-    /**
-     * Hub restart: in-memory pendingAutoBridgeReconcile is empty. If SQLite
-     * restored a Cursor row as already active, the first heartbeat is not an
-     * inactive→active transition — seed those ids so handleSessionAlive still
-     * pushes persisted settings.json.
-     */
-    private queuePersistedActiveCursorAutoBridgeReconcile(): void {
-        for (const session of this.sessionCache.getSessions()) {
-            if (
-                session.active
-                && session.namespace === 'default'
-                && session.metadata?.flavor === 'cursor'
-            ) {
-                this.pendingAutoBridgeReconcile.add(session.id)
-            }
-        }
     }
 
     getOrCreateSession(
@@ -2059,7 +1709,7 @@ export class SyncEngine {
             deliveryMode?: MessageDeliveryMode | 'default'
         }
     ): Promise<void> {
-        if (this.historyActionsInFlight.has(sessionId) || this.openCodeRewindPending(sessionId)) {
+        if (this.historyActionsInFlight.has(sessionId)) {
             throw new Error('Conversation history action already in progress')
         }
         if (!this.sessionCache.getSession(sessionId)?.thinking) {
@@ -2154,7 +1804,6 @@ export class SyncEngine {
         sessionId: string,
         messageId: string
     ): Promise<RetryIndeterminateMessageResult> {
-        if (this.openCodeRewindPending(sessionId)) throw new Error('OpenCode rewind requires reconciliation')
         return this.messageService.retryIndeterminateMessage(sessionId, messageId)
     }
 
@@ -2170,18 +1819,12 @@ export class SyncEngine {
         messageId: string,
         options?: { automatic?: boolean }
     ): Promise<SteerQueuedMessageResponse> {
-        if (this.openCodeRewindPending(sessionId)) return { status: 'failed', error: 'OpenCode rewind requires reconciliation', localId: null }
         const session = this.getSession(sessionId)
         if (!session) {
             return { status: 'failed', error: 'Session not found', localId: null }
         }
         if (!isSteeringSupportedForSession(session.metadata)) {
-            // An agy session gets its ACP marker only once its CLI has picked
-            // the transport, a few seconds after spawn.
-            const error = session.metadata?.flavor === 'agy'
-                ? 'Antigravity is not running on agy acp (yet); Steer is not available'
-                : 'Steering is only supported for Claude, Pi, Codex, OpenCode, Antigravity, and Cursor ACP sessions'
-            return { status: 'failed', error, localId: null }
+            return { status: 'failed', error: 'Steering is only supported for Claude sessions', localId: null }
         }
         if (session.agentState?.controlledByUser === true && !session.metadata?.capabilities?.concurrentClients) {
             return { status: 'failed', error: 'Steering is only available for remote sessions', localId: null }
@@ -2264,12 +1907,10 @@ export class SyncEngine {
     }
 
     async abortSession(sessionId: string): Promise<void> {
-        if (this.openCodeRewindPending(sessionId)) throw new Error('OpenCode rewind requires reconciliation')
         await this.rpcGateway.abortSession(sessionId)
     }
 
     private assertConversationHistoryIdle(session: Session, allowRunningHistoricalFork = false, requireActive = true): void {
-        if (this.openCodeRewindPending(session.id)) throw new Error('OpenCode rewind requires reconciliation')
         if (requireActive && !session.active) {
             throw new Error('Session must be active')
         }
@@ -2356,35 +1997,6 @@ export class SyncEngine {
             if (updated.result === 'success') { this.sessionCache.refreshSession(childId); return }
             if (updated.result === 'error') return
         }
-    }
-
-    /**
-     * A native fork may be created before its runner child has loaded it. Wait
-     * for the exact persisted native id; Pi additionally requires its
-     * validated `session-ready` event before the fork is visible to callers.
-     */
-    private async waitForExactNativeForkBound(
-        childId: string,
-        expectedNativeSessionId: string,
-        metadataKey: 'grokSessionId' | 'piSessionId' | 'opencodeSessionId' | 'codexSessionId',
-        requireSessionReady: boolean,
-        timeoutMs: number = 60_000
-    ): Promise<boolean> {
-        const startedAt = Date.now()
-        while (Date.now() - startedAt < timeoutMs) {
-            this.sessionCache.refreshSession(childId)
-            const child = this.sessionCache.getSession(childId)
-            const boundId = child?.metadata?.[metadataKey]
-            if (typeof boundId === 'string' && boundId.length > 0) {
-                if (boundId !== expectedNativeSessionId) return false
-                if (!requireSessionReady || this.sessionReadyIds.has(childId)) return true
-            }
-            if (child && !child.active && Date.now() - startedAt > 5_000) {
-                return false
-            }
-            await new Promise((resolve) => setTimeout(resolve, 250))
-        }
-        return false
     }
 
     /** Drop history locators that no longer have a corresponding message row. */
@@ -2479,22 +2091,6 @@ export class SyncEngine {
         }
     }
 
-    private completeOpencodeForkValidation(sessionId: string, namespace: string): void {
-        for (let attempt = 0; attempt < 3; attempt += 1) {
-            const session = this.sessionCache.refreshSession(sessionId)
-            if (!session?.metadata || session.namespace !== namespace) throw new Error('OpenCode fork child disappeared')
-            if (!session.metadata.opencodeForkPending) return
-            const result = this.store.sessions.updateSessionMetadata(sessionId,
-                { ...session.metadata, opencodeForkPending: undefined }, session.metadataVersion, namespace, { touchUpdatedAt: false })
-            if (result.result === 'success') {
-                this.sessionCache.refreshSession(sessionId)
-                return
-            }
-            if (result.result !== 'version-mismatch') break
-        }
-        throw new Error('OpenCode fork child validation could not be committed')
-    }
-
     private markConversationHistoryDiverged(sessionId: string, namespace: string): void {
         for (let attempt = 0; attempt < 3; attempt += 1) {
             const session = this.sessionCache.getSessionByNamespace(sessionId, namespace)
@@ -2518,153 +2114,20 @@ export class SyncEngine {
         }
     }
 
-    private archivedForkPending(sessionId: string, namespace?: string): boolean {
-        const session = namespace ? this.sessionCache.getSessionByNamespace(sessionId, namespace) : this.sessionCache.getSession(sessionId)
-        if (!session) return false
-        if (session.metadata?.codexArchivedFork) return true
-        const parent = session.metadata?.forkedFrom
-            ? this.sessionCache.getSessionByNamespace(session.metadata.forkedFrom, session.namespace) : undefined
-        return parent?.metadata?.codexArchivedFork?.childSessionId === sessionId
-    }
-
     private isPtySession(sessionId: string, namespace: string): boolean {
         const session = this.sessionCache.getSessionByNamespace(sessionId, namespace)
         return (session?.agentState as { startingMode?: string } | null)?.startingMode === 'pty'
-    }
-
-    private writeCodexResumePending(sessionId: string, namespace: string,
-        pending: NonNullable<Session['metadata']>['codexResumePending']): void {
-        for (let retry = 0; retry < 5; retry++) {
-            const current = this.sessionCache.refreshSession(sessionId)
-            if (!current?.metadata || current.namespace !== namespace) throw new Error('Codex resume source changed')
-            const result = this.store.sessions.updateSessionMetadata(sessionId,
-                { ...current.metadata, codexResumePending: pending ?? null }, current.metadataVersion, namespace, { touchUpdatedAt: false })
-            if (result.result === 'success') { this.sessionCache.refreshSession(sessionId); return }
-            if (result.result === 'error') break
-        }
-        throw new Error('Failed to persist Codex resume state')
-    }
-
-    private async reconcileCodexResume(session: Session): Promise<boolean> {
-        const pending = session.metadata?.codexResumePending
-        if (!pending) return true
-        if (session.active && this.sessionReadyIds.has(session.id) && session.metadata?.codexSessionId === pending.nativeSessionId) {
-            this.writeCodexResumePending(session.id, session.namespace, undefined)
-            return true
-        }
-        const stopped = await this.rpcGateway.stopRunnerSession(pending.machineId, session.id)
-        if (stopped !== 'stopped' && stopped !== 'already_gone') return false
-        if (this.sessionCache.getSession(session.id)?.active) this.handleSessionEnd({ sid: session.id, time: Date.now(), reason: 'error' })
-        this.writeCodexResumePending(session.id, session.namespace, undefined)
-        return true
-    }
-
-    private setArchivedForkAttempt(sessionId: string, namespace: string,
-        attempt: NonNullable<Session['metadata']>['codexArchivedFork'], allowActiveClear = false): Session {
-        for (let retry = 0; retry < 5; retry++) {
-            const source = this.sessionCache.refreshSession(sessionId)
-            if (!source || source.namespace !== namespace || (source.active && !(allowActiveClear && !attempt)) || !source.metadata) throw new Error('Archived source changed during fork')
-            const result = this.store.sessions.updateSessionMetadata(sessionId,
-                { ...source.metadata, codexArchivedFork: attempt ?? null }, source.metadataVersion, namespace, { touchUpdatedAt: false })
-            if (result.result === 'success') return this.sessionCache.refreshSession(sessionId)!
-            if (result.result === 'error') break
-        }
-        throw new Error('Failed to persist archived fork reservation')
-    }
-
-    private async forkArchivedCodexSession(source: Session, namespace: string, messageLocalId?: string): Promise<
-        { type: 'success'; sessionId: string } | { type: 'error'; message: string }
-    > {
-        try {
-            const metadata = source.metadata!
-            const { machineId, codexSessionId, path } = this.assertArchivedForkEligible(source, namespace, messageLocalId)
-            let attempt = metadata.codexArchivedFork
-            if (attempt && attempt.boundaryLocalId !== messageLocalId) throw new Error('A previous archived fork is pending at another boundary; retry that fork first')
-            const turnId = attempt ? attempt.boundaryTurnId : messageLocalId ? metadata.conversationHistoryTurns?.[messageLocalId] : undefined
-            if (messageLocalId) {
-                if (!attempt) this.assertInvokedHistoryBoundary(source.id, messageLocalId)
-                if (!turnId) throw new Error('No native history point for this message')
-            }
-            if (!attempt) {
-                attempt = { operationId: randomUUID(), childSessionId: randomUUID(),
-                    ...(messageLocalId ? { boundaryLocalId: messageLocalId, boundaryTurnId: turnId! } : {}) }
-                this.setArchivedForkAttempt(source.id, namespace, attempt)
-            }
-            const childId = attempt.childSessionId
-            let child = this.sessionCache.refreshSession(childId)
-            if (child?.active) {
-                if (!attempt.nativeSessionId || child.metadata?.codexSessionId !== attempt.nativeSessionId
-                    || child.namespace !== namespace || child.metadata?.forkedFrom !== source.id) throw new Error('Archived fork child binding is unconfirmed')
-                if (!await this.waitForExactNativeForkBound(childId, attempt.nativeSessionId, 'codexSessionId', true, 90_000)
-                    || !this.sessionCache.getSession(childId)?.active) throw new Error('Archived fork child native startup is not confirmed')
-                this.setArchivedForkAttempt(source.id, namespace, undefined)
-                return { type: 'success', sessionId: childId }
-            }
-            if (!child) {
-                child = this.sessionCache.getOrCreateSession(`archived-fork:${attempt.operationId}`, {
-                    path: path, host: metadata.host, machineId: machineId, flavor: 'codex',
-                    forkedFrom: source.id, startedBy: 'runner',
-                    summary: buildForkSessionSummary(metadata)
-                }, null, namespace, source.model ?? undefined, source.effort ?? undefined, source.modelReasoningEffort ?? undefined, childId)
-            } else if (child.namespace !== namespace || child.metadata?.forkedFrom !== source.id) throw new Error('Invalid archived fork reservation')
-            if (attempt.spawnAttempted) {
-                const stopped = await this.rpcGateway.stopRunnerSession(machineId, childId)
-                if (stopped !== 'stopped' && stopped !== 'already_gone') throw new Error('Previous fork launcher outcome is unconfirmed; retry after cleanup')
-            }
-            if (!attempt.nativeSessionId) {
-                const result = await this.rpcGateway.forkArchivedCodex(machineId, {
-                    operationId: attempt.operationId, sourceSessionId: source.id,
-                    sourceThreadId: codexSessionId, directory: path,
-                    ...(messageLocalId ? { boundary: { localId: messageLocalId, turnId: turnId! } } : {})
-                })
-                if ('error' in result) {
-                    if (result.rollbackSafe) {
-                        this.setArchivedForkAttempt(source.id, namespace, undefined, true)
-                        await this.sessionCache.deleteSession(childId)
-                    }
-                    throw new Error(result.error)
-                }
-                if (result.nativeSessionId === codexSessionId) throw new Error('Native fork reused the source identity')
-                attempt = { ...attempt, nativeSessionId: result.nativeSessionId }
-                this.setArchivedForkAttempt(source.id, namespace, attempt)
-            }
-            child = this.sessionCache.refreshSession(childId)!
-            const updated = this.store.sessions.updateSessionMetadata(childId,
-                { ...child.metadata!, codexSessionId: attempt.nativeSessionId }, child.metadataVersion, namespace, { touchUpdatedAt: false })
-            if (updated.result !== 'success') throw new Error('Failed to bind native fork to its child')
-            this.sessionCache.refreshSession(childId)
-            attempt = { ...attempt, spawnAttempted: true }
-            this.setArchivedForkAttempt(source.id, namespace, attempt)
-            const spawn = await this.rpcGateway.spawnSession(machineId, path, 'codex',
-                source.model ?? undefined, source.modelReasoningEffort ?? undefined, undefined, 'simple', undefined,
-                attempt.nativeSessionId, source.effort ?? undefined, source.permissionMode, source.serviceTier ?? undefined,
-                childId, source.collaborationMode)
-            if (spawn.type === 'success' && spawn.sessionId !== childId) throw new Error('Fork launcher returned a different session')
-            if (spawn.type === 'error' && spawn.childStarted === false) throw new Error(spawn.message)
-            // A slow Runner can confirm its already-created child after the
-            // spawn RPC deadline. Observe the reserved binding; never spawn a
-            // second engine just because that acknowledgement was delayed.
-            const deadline = Date.now() + 90_000
-            let bound = false
-            do {
-                const ready = this.sessionCache.refreshSession(childId)
-                if (!ready || ready.metadata?.codexSessionId !== attempt.nativeSessionId) throw new Error('Fork child native binding changed')
-                bound = ready.active && this.sessionReadyIds.has(childId)
-                if (!bound) await new Promise(resolve => setTimeout(resolve, 250))
-            } while (!bound && Date.now() < deadline)
-            if (!bound) throw new Error(spawn.type === 'error' ? spawn.message : 'Archived fork child did not become ready')
-            this.setArchivedForkAttempt(source.id, namespace, undefined)
-            return { type: 'success', sessionId: childId }
-        } catch (error) {
-            return { type: 'error', message: `${error instanceof Error ? error.message : String(error)}. The source was not reopened; retry the same fork to reconcile a pending operation.` }
-        }
     }
 
     async branchConversation(
         sessionId: string,
         namespace: string,
         request: BranchConversationRequest
-    ): Promise<({ type: 'success' } & BranchConversationResponse) | { type: 'error'; message: string }> {
+    ): Promise<({ type: 'success' } & BranchConversationResponse) | { type: 'error'; message: string; code?: FlavorRemovedCode }> {
+        const candidate = this.sessionCache.getSessionByNamespace(sessionId, namespace)
+        if (candidate && isRemovedFlavor(candidate.metadata?.flavor)) {
+            return { type: 'error', message: removedFlavorMessage(candidate.metadata?.flavor), code: FLAVOR_REMOVED_CODE }
+        }
         if (this.historyActionsInFlight.has(sessionId)) {
             return { type: 'error', message: 'Conversation history action already in progress' }
         }
@@ -2685,20 +2148,16 @@ export class SyncEngine {
                         ? { warning: 'Launch outcome is uncertain. Inspect this child before starting another branch.' } : {}) }
             }
             this.assertConversationHistoryIdle(source, false, false)
-            if (!['claude', 'codex'].includes(source.metadata?.flavor ?? 'claude')) {
-                throw new Error('Portable branches currently support Claude Code and Codex source sessions')
+            if (request.agent !== 'claude') {
+                throw new Error('Branches can only start Claude Code sessions')
             }
             const machineId = source.metadata?.machineId
             const directory = source.metadata?.path
             const machine = machineId ? this.getMachineByNamespace(machineId, namespace) : undefined
             if (!machineId || !directory || !machine?.active) throw new Error('Source machine must be online')
             if (request.model) {
-                const catalog = request.agent === 'claude'
-                    ? await this.listClaudeModelsForMachine(machineId)
-                    : await this.listCodexModelsForMachine(machineId)
-                const models = 'availableModels' in catalog
-                    ? catalog.availableModels?.map(model => model.value)
-                    : 'models' in catalog ? catalog.models?.map(model => model.id) : []
+                const catalog = await this.listClaudeModelsForMachine(machineId)
+                const models = catalog.availableModels?.map(model => model.value)
                 if (!catalog.success || !models?.includes(request.model)) throw new Error('Selected model is not available on the source machine')
             }
             // Catalog discovery is asynchronous; reject if a new turn began meanwhile.
@@ -2739,7 +2198,7 @@ export class SyncEngine {
                     machineId, directory, request.agent, request.model,
                     undefined, undefined, request.workspace === 'worktree' ? 'worktree' : 'simple',
                     request.worktreeName, undefined, undefined, undefined, undefined,
-                    undefined, undefined, undefined, 'remote', undefined, childId
+                    undefined, 'remote', undefined, childId
                 )
                 if (spawn.type !== 'success') {
                     if (spawn.childStarted === false) {
@@ -2777,13 +2236,10 @@ export class SyncEngine {
         messageLocalId?: string,
         latestCompleted = false,
         boundary?: ForkBoundary
-    ): Promise<{ type: 'success'; sessionId: string } | { type: 'error'; message: string; code?: ForkBoundaryErrorCode }> {
+    ): Promise<{ type: 'success'; sessionId: string } | { type: 'error'; message: string; code?: ForkBoundaryErrorCode | FlavorRemovedCode }> {
         const candidate = this.sessionCache.getSessionByNamespace(sessionId, namespace)
-        if (candidate?.metadata?.codexResumePending) {
-            return { type: 'error', message: 'Codex resume startup is unconfirmed; retry resume or archive to confirm its process stopped before forking' }
-        }
-        if (this.archivedForkPending(sessionId, namespace) && (!candidate?.metadata?.codexArchivedFork || candidate.active)) {
-            return { type: 'error', message: 'Archived fork is pending; wait for its child binding before creating another branch' }
+        if (candidate && isRemovedFlavor(candidate.metadata?.flavor)) {
+            return { type: 'error', message: removedFlavorMessage(candidate.metadata?.flavor), code: FLAVOR_REMOVED_CODE }
         }
         if (this.historyActionsInFlight.has(sessionId)) {
             return { type: 'error', message: 'Conversation history action already in progress' }
@@ -2801,35 +2257,6 @@ export class SyncEngine {
      * after the confirm lock is taken and before any flavor dispatch. Returns
      * a human-readable reason when the source moved since the preview.
      */
-    /** Admission guards shared by the archived-fork confirm and its preview:
-     *  a preview must never answer a boundary the confirm would refuse.
-     *  Returns the machine binding the guards verified. */
-    private assertArchivedForkEligible(source: Session, namespace: string, messageLocalId?: string): {
-        machineId: string
-        codexSessionId: string
-        path: string
-    } {
-        const metadata = source.metadata
-        // An attached runtime is the desktop's own thread: fork it there,
-        // not through HAPI.
-        if (metadata?.codexRuntime?.kind === 'attached') {
-            throw new Error('Fork external threads in the owning desktop, then use hapi attach')
-        }
-        if (metadata?.flavor !== 'codex' || !metadata.codexSessionId || !metadata.machineId || !metadata.path) {
-            throw new Error('Inactive fork requires a Codex session with native history and a machine binding')
-        }
-        if (metadata.conversationHistoryDiverged) throw new Error('Conversation history is diverged; refuse further fork/rewind')
-        if (this.store.messages.getUninvokedLocalMessages(source.id).length) throw new Error('Session has queued messages')
-        const machine = this.getMachine(metadata.machineId)
-        if (!machine?.active || machine.namespace !== namespace) throw new Error('Source machine is offline')
-        if (!machine.metadata?.capabilities?.includes(MACHINE_CAPABILITIES.ForkArchivedCodex)) {
-            throw new Error('Upgrade the source Runner to fork archived Codex sessions')
-        }
-        const attempt = metadata.codexArchivedFork
-        if (attempt && attempt.boundaryLocalId !== messageLocalId) throw new Error('A previous archived fork is pending at another boundary; retry that fork first')
-        return { machineId: metadata.machineId, codexSessionId: metadata.codexSessionId, path: metadata.path }
-    }
-
     private boundaryMovedReason(
         sessionId: string,
         source: Session,
@@ -2872,10 +2299,9 @@ export class SyncEngine {
                 if (!boundaryRow || boundaryRow.invokedAt == null) {
                     return 'The boundary message is no longer part of the invoked history'
                 }
-                // A live non-Codex message fork must still be idle at confirm
-                // (Codex message forks legitimately run); without this the
-                // busy rejection surfaces as an uncoded dead end.
-                if (source.thinking && this.resolveFlavor(source) !== 'codex') {
+                // A live message fork must still be idle at confirm; without
+                // this the busy rejection surfaces as an uncoded dead end.
+                if (source.thinking) {
                     return 'The source session started running since the preview'
                 }
                 break
@@ -2915,13 +2341,15 @@ export class SyncEngine {
         namespace: string,
         intent: ForkPreviewRequest['intent'],
         messageLocalId?: string
-    ): Promise<{ type: 'success'; preview: ForkPreviewResponse } | { type: 'error'; message: string }> {
+    ): Promise<{ type: 'success'; preview: ForkPreviewResponse } | { type: 'error'; message: string; code?: typeof FLAVOR_REMOVED_CODE }> {
         const access = this.resolveSessionAccess(sessionId, namespace)
         if (!access.ok) {
             return { type: 'error', message: access.reason === 'not-found' ? 'Session not found' : 'Access denied' }
         }
         const source = access.session
-        const flavor = this.resolveFlavor(source)
+        if (isRemovedFlavor(source.metadata?.flavor)) {
+            return { type: 'error', message: removedFlavorMessage(source.metadata?.flavor), code: FLAVOR_REMOVED_CODE }
+        }
         const history = source.metadata?.capabilities?.conversationHistory
         const guardError = (error: unknown) =>
             ({ type: 'error' as const, message: error instanceof Error ? error.message : String(error) })
@@ -2943,58 +2371,20 @@ export class SyncEngine {
             } catch (error) {
                 return guardError(error)
             }
-            return this.buildForkPreviewResponse(sessionId, source, flavor, 'rewind', messageLocalId)
+            return this.buildForkPreviewResponse(sessionId, source, 'rewind', messageLocalId)
         }
 
         // Mirror forkConversation's admission guards on the fork intents: the
         // preview must never open a dialog whose confirm the engine refuses
         // outright. (The rewind confirm runs its own guards, so rewind
         // previews keep theirs.)
-        if (source.metadata?.codexResumePending) {
-            return { type: 'error', message: 'Codex resume startup is unconfirmed; retry resume or archive to confirm its process stopped before forking' }
-        }
-        if (this.archivedForkPending(sessionId, namespace) && (!source.metadata?.codexArchivedFork || source.active)) {
-            return { type: 'error', message: 'Archived fork is pending; wait for its child binding before creating another branch' }
-        }
-
         if (!source.active) {
-            // Archived fork is hub-decided and the transcript is static; run
-            // the same admission guards as the confirm so the preview cannot
-            // answer a boundary the confirm would refuse.
-            try {
-                this.assertArchivedForkEligible(source, namespace, intent === 'message' ? messageLocalId : undefined)
-            } catch (error) {
-                return guardError(error)
-            }
-            if (intent === 'message') {
-                try {
-                    this.assertInvokedHistoryBoundary(sessionId, messageLocalId!)
-                } catch (error) {
-                    return guardError(error)
-                }
-                // forkArchivedCodexSession resolves the native turn from a
-                // pending attempt or the conversationHistoryTurns map and
-                // throws 'No native history point' without either; refuse the
-                // same message up front.
-                if (!source.metadata?.codexArchivedFork
-                    && !source.metadata?.conversationHistoryTurns?.[messageLocalId!]) {
-                    return { type: 'error', message: 'No native history point for this message' }
-                }
-            }
-            return this.buildForkPreviewResponse(sessionId, source, flavor, intent === 'message' ? 'message' : 'current', messageLocalId)
+            return { type: 'error', message: 'Fork requires a running session; reopen it first' }
         }
 
-        // The hub resolves the mode from the live session; a running Codex
-        // with a verified completed turn previews through that turn.
-        let mode: 'current' | 'message' | 'latestCompleted' = intent === 'message' ? 'message' : 'current'
-        if (intent === 'current' && flavor === 'codex' && source.thinking
-            && history?.forkLatestCompleted === true) {
-            mode = 'latestCompleted'
-        }
-
+        const mode: 'current' | 'message' = intent === 'message' ? 'message' : 'current'
         try {
-            this.assertConversationHistoryIdle(source,
-                (Boolean(messageLocalId) || mode === 'latestCompleted') && flavor === 'codex')
+            this.assertConversationHistoryIdle(source)
         } catch (error) {
             return guardError(error)
         }
@@ -3008,55 +2398,25 @@ export class SyncEngine {
             } catch (error) {
                 return guardError(error)
             }
-        } else if (mode === 'latestCompleted') {
-            // latestCompleted is CLI-decided: an old runner cannot answer it
-            // without re-introducing the drift the preview exists to prevent.
-            if (history?.forkPreview !== true) {
-                return { type: 'error', message: 'Update the runner to preview this fork' }
-            }
         } else if (history?.forkCurrent !== true) {
             return { type: 'error', message: 'Fork current is not supported for this session' }
         }
 
-        return this.buildForkPreviewResponse(sessionId, source, flavor, mode, messageLocalId)
+        return this.buildForkPreviewResponse(sessionId, source, mode, messageLocalId)
     }
 
     private async buildForkPreviewResponse(
         sessionId: string,
         source: Session,
-        flavor: AgentFlavor,
         mode: ForkBoundary['mode'],
         messageLocalId?: string
     ): Promise<{ type: 'success'; preview: ForkPreviewResponse } | { type: 'error'; message: string }> {
-        // A preview-capable shared runtime decides its own boundary: ask it
-        // where the native history cut sits instead of mirroring it from hub
-        // rows. Every other flavor is hub-decided and answered from rows.
-        let nativeCut: { nativeTurnId?: string; cutBeforeLocalId?: string } = {}
-        let rows = this.store.messages.getAllMessages(sessionId)
-        if (mode !== 'rewind' && source.active && flavor === 'codex'
-            && source.metadata?.capabilities?.conversationHistory?.forkPreview === true) {
-            // The native cut and the hub transcript must describe the same
-            // history: fingerprint the transcript before the boundary RPC and
-            // reject when a turn completes in between, so the token never pins
-            // a tail the sampled cut does not cover (same guard as the
-            // OpenCode rewind reservation).
-            const fingerprintBefore = createHash('sha256').update(JSON.stringify(rows)).digest('hex')
-            try {
-                nativeCut = await this.rpcGateway.previewForkBoundary(sessionId,
-                    mode === 'message' ? { mode, messageLocalId } : { mode })
-            } catch (error) {
-                return { type: 'error', message: error instanceof Error ? error.message : String(error) }
-            }
-            rows = this.store.messages.getAllMessages(sessionId)
-            if (createHash('sha256').update(JSON.stringify(rows)).digest('hex') !== fingerprintBefore) {
-                return { type: 'error', message: 'The source conversation changed while the preview was prepared; try again' }
-            }
-        }
+        const rows = this.store.messages.getAllMessages(sessionId)
         let resolved: ResolvedBoundary<StoredMessage>
         try {
             resolved = mode === 'rewind'
                 ? resolveRewindBoundary(rows, messageLocalId!)
-                : resolveForkBoundary(rows, { mode, messageLocalId, cutBeforeLocalId: nativeCut.cutBeforeLocalId })
+                : resolveForkBoundary(rows, { mode, messageLocalId })
         } catch (error) {
             return { type: 'error', message: error instanceof Error ? error.message : String(error) }
         }
@@ -3072,7 +2432,6 @@ export class SyncEngine {
                 v: 1,
                 mode,
                 ...(messageLocalId && (mode === 'message' || mode === 'rewind') ? { messageLocalId } : {}),
-                ...(nativeCut.nativeTurnId ? { nativeTurnId: nativeCut.nativeTurnId } : {}),
                 sourceActive: source.active,
                 epoch: this.store.messages.getMessageEpoch(sessionId),
                 tailSeq: resolved.tailSeq
@@ -3103,13 +2462,15 @@ export class SyncEngine {
                 return { type: 'error', message: moved, code: 'boundary_moved' }
             }
         }
-        if (latestCompleted && (messageLocalId || !source.active || this.resolveFlavor(source) !== 'codex'
-            || source.metadata?.capabilities?.conversationHistory?.forkLatestCompleted !== true)) {
+        // Only Codex supported a latest-completed fork of a running turn.
+        if (latestCompleted) {
             return { type: 'error', message: 'No verified completed turn is available for this session' }
         }
-        if (!source.active) return this.forkArchivedCodexSession(source, namespace, messageLocalId)
+        if (!source.active) {
+            return { type: 'error', message: 'Fork requires a running session; reopen it first' }
+        }
         try {
-            this.assertConversationHistoryIdle(source, (Boolean(messageLocalId) || latestCompleted) && this.resolveFlavor(source) === 'codex')
+            this.assertConversationHistoryIdle(source)
         } catch (error) {
             return { type: 'error', message: error instanceof Error ? error.message : String(error) }
         }
@@ -3138,11 +2499,9 @@ export class SyncEngine {
         try {
             rpcResult = await this.rpcGateway.forkConversation(
                 sessionId,
-                latestCompleted
-                    ? { latestCompleted: true, ...(boundary?.nativeTurnId ? { lastTurnId: boundary.nativeTurnId } : {}) }
-                    : messageLocalId
-                        ? { messageLocalId }
-                        : boundary?.nativeTurnId ? { lastTurnId: boundary.nativeTurnId } : {}
+                messageLocalId
+                    ? { messageLocalId }
+                    : boundary?.nativeTurnId ? { lastTurnId: boundary.nativeTurnId } : {}
             )
         } catch (error) {
             return { type: 'error', message: error instanceof Error ? error.message : String(error) }
@@ -3166,15 +2525,6 @@ export class SyncEngine {
         ) {
             return { type: 'error', message: 'Native fork did not return a session id' }
         }
-        if (latestCompleted && (!rpcResult.sessionId || !rpcResult.completedTurnId)) {
-            return { type: 'error', message: 'Runner did not verify the completed-turn fork boundary' }
-        }
-        if (rpcResult.sessionId) {
-            const child = await this.validateSharedChild(source, rpcResult.sessionId, rpcResult.nativeSessionId)
-            if (!child || child.metadata?.forkedFrom !== sessionId) return { type: 'error', message: 'Invalid shared-runtime fork binding' }
-            this.restoreForkSummaryMetadata(child.id, namespace, buildForkSessionSummary(source.metadata))
-            return { type: 'success', sessionId: child.id }
-        }
 
         // Native fork RPC can race CLI metadata/transcript updates. Construct
         // the child only from a fresh source snapshot, never the pre-RPC row.
@@ -3185,12 +2535,6 @@ export class SyncEngine {
         source = refreshedSource
 
         const flavor = this.resolveFlavor(source)
-        if (flavor === 'opencode'
-            && (rpcResult.opencodeHistoryCheckpoint?.sessionId !== rpcResult.nativeSessionId
-                || rpcResult.opencodeHistoryCheckpoint.localMessageIds?.length !== 0
-                || rpcResult.opencodeHistoryCheckpoint.localPublicationPending)) {
-            return { type: 'error', message: 'OpenCode fork did not return a verified child history checkpoint' }
-        }
         const childId = randomUUID()
         let prefix
         try {
@@ -3231,25 +2575,11 @@ export class SyncEngine {
                     .filter(([localId]) => copiedLocalIds.has(localId))
             )
         }
-        if (flavor === 'codex') {
-            childMetadata.codexSessionId = rpcResult.nativeSessionId
-        } else if (flavor === 'opencode') {
-            childMetadata.opencodeHistoryCheckpoint = rpcResult.opencodeHistoryCheckpoint
-            childMetadata.opencodeForkPending = true
-        } else if (flavor === 'grok') {
-            childMetadata.grokSessionId = rpcResult.nativeSessionId
-        } else if (flavor === 'pi') {
-            childMetadata.piSessionId = rpcResult.nativeSessionId
-        } else if (flavor === 'claude') {
-            // Child will bind the forked Claude id after --fork-session starts.
-            childMetadata.claudeSessionId = rpcResult.forkSession ? undefined : rpcResult.nativeSessionId
-        }
+        // Child will bind the forked Claude id after --fork-session starts.
+        childMetadata.claudeSessionId = rpcResult.forkSession ? undefined : rpcResult.nativeSessionId
 
-        // A Pi native fork already carries the branch's authoritative model and
-        // thinking state. Do not replay the source wrapper's current overrides
-        // onto the child; the resumed child will report its own get_state.
-        const forkModel = flavor === 'pi' ? undefined : source.model ?? undefined
-        const forkEffort = flavor === 'pi' ? undefined : source.effort ?? undefined
+        const forkModel = source.model ?? undefined
+        const forkEffort = source.effort ?? undefined
 
         let childCreated = false
         let spawnAttempted = false
@@ -3296,8 +2626,6 @@ export class SyncEngine {
                 source.permissionMode,
                 source.serviceTier ?? undefined,
                 childId,
-                source.collaborationMode,
-                undefined,
                 undefined,
                 rpcResult.forkSession === true,
                 undefined,
@@ -3315,45 +2643,11 @@ export class SyncEngine {
             // source history lock (caller holds historyActionsInFlight) until
             // the child binds a distinct native id — otherwise the source can
             // advance before --fork-session materializes.
-            if (flavor === 'claude' && rpcResult.forkSession === true) {
+            if (rpcResult.forkSession === true) {
                 const bound = await this.waitForClaudeForkBound(childId, rpcResult.nativeSessionId)
                 if (!bound) {
                     throw new Error('Claude fork did not materialize before timeout')
                 }
-            }
-
-            // Grok forks at RPC time, but spawn may still fall back to a blank
-            // session if load fails. Do not report success until the child is
-            // bound to the exact forked native id.
-            if (flavor === 'grok') {
-                const bound = await this.waitForExactNativeForkBound(
-                    childId, rpcResult.nativeSessionId, 'grokSessionId', false
-                )
-                if (!bound) {
-                    throw new Error('Grok fork could not load the forked native session')
-                }
-            }
-
-            if (flavor === 'pi') {
-                const bound = await this.waitForExactNativeForkBound(
-                    childId, rpcResult.nativeSessionId, 'piSessionId', true
-                )
-                if (!bound) {
-                    throw new Error('Pi fork could not load the exact native session before ready')
-                }
-            }
-
-            if (flavor === 'opencode') {
-                // The CLI seeds opencodeSessionId from the resume id before ACP
-                // initialize, so only the validated session-ready fence proves
-                // the forked native session actually loaded.
-                const bound = await this.waitForExactNativeForkBound(
-                    childId, rpcResult.nativeSessionId, 'opencodeSessionId', true
-                )
-                if (!bound) {
-                    throw new Error('OpenCode fork could not load the forked native session')
-                }
-                this.completeOpencodeForkValidation(childId, namespace)
             }
 
             return { type: 'success', sessionId: childId }
@@ -3394,7 +2688,11 @@ export class SyncEngine {
         namespace: string,
         messageLocalId: string,
         boundary?: ForkBoundary
-    ): Promise<{ type: 'success' } | { type: 'error'; message: string; code?: RewindConversationErrorCode; hydrateFailed?: boolean }> {
+    ): Promise<{ type: 'success' } | { type: 'error'; message: string; code?: RewindConversationErrorCode | FlavorRemovedCode; hydrateFailed?: boolean }> {
+        const candidate = this.sessionCache.getSessionByNamespace(sessionId, namespace)
+        if (candidate && isRemovedFlavor(candidate.metadata?.flavor)) {
+            return { type: 'error', message: removedFlavorMessage(candidate.metadata?.flavor), code: FLAVOR_REMOVED_CODE }
+        }
         if (this.historyActionsInFlight.has(sessionId)) {
             return { type: 'error', message: 'Conversation history action already in progress' }
         }
@@ -3641,8 +2939,6 @@ export class SyncEngine {
             return { type: 'error', message: error instanceof Error ? error.message : String(error) }
         }
 
-        if (session.metadata?.flavor === 'opencode') return await this.rewindOpenCode(session, namespace, messageLocalId)
-
         this.claudeRewindRpcsInFlight.set(sessionId, messageLocalId)
         // The CLI persists this bound with its intent, so recovery after a
         // lost reply or a hub restart cuts exactly what was discarded now.
@@ -3728,173 +3024,19 @@ export class SyncEngine {
         }
     }
 
-    private openCodeRewindPending(sessionId: string): boolean {
-        const phase = (this.store.sessions.getSession(sessionId)?.metadata as Session['metadata'])?.opencodeRewind?.phase
-        return phase === 'reserved' || phase === 'prepared' || phase === 'unknown'
-    }
-
-    private async rewindOpenCode(session: Session, namespace: string, localId: string): Promise<{ type: 'success' } | { type: 'error'; message: string }> {
-        const current = this.store.sessions.getSession(session.id)!
-        const metadata = MetadataSchema.parse(current.metadata)
-        const checkpoint = metadata.opencodeHistoryCheckpoint
-        const index = metadata.conversationHistoryIndexes?.[localId]
-        const nativeMessageId = index === undefined ? undefined : checkpoint?.userMessageIds[index]
-        if (!metadata.opencodeWorkerId || !metadata.opencodeWorkerProcess
-            || metadata.opencodeWorkerProcess.workerId !== metadata.opencodeWorkerId
-            || !checkpoint || !nativeMessageId || checkpoint.localPublicationPending
-            || checkpoint.localMessageIds === undefined || checkpoint.sessionId !== metadata.opencodeSessionId) {
-            return { type: 'error', message: 'OpenCode rewind requires a verified native boundary and worker' }
-        }
-        const messages = this.store.messages.getAllMessages(session.id)
-        const boundary = messages.find(m => m.localId === localId && m.invokedAt != null)
-        if (!boundary) return { type: 'error', message: 'History boundary is not invoked' }
-        const operation: OpenCodeRewindOperation = { operationId: randomUUID(), nativeSessionId: checkpoint.sessionId,
-            workerId: metadata.opencodeWorkerId, workerPid: metadata.opencodeWorkerProcess.pid, workerStartMarker: metadata.opencodeWorkerProcess.startMarker,
-            requestedLocalId: localId, nativeMessageId, cutoffSeq: boundary.seq,
-            sourceEpoch: this.store.messages.getMessageEpoch(session.id), sourceMaxSeq: Math.max(0, ...messages.map(m => m.seq)),
-            sourceTranscriptHash: createHash('sha256').update(JSON.stringify(messages)).digest('hex'),
-            reservationVersion: current.metadataVersion + 1, phase: 'reserved' }
-        // Durable reservation before the first native/RPC await. No generic
-        // metadata retry can reserve against a different source version.
-        const reserved = this.store.sessions.updateSessionMetadata(session.id, { ...metadata, opencodeRewind: operation }, current.metadataVersion, namespace)
-        if (reserved.result !== 'success') return { type: 'error', message: 'OpenCode source metadata changed before reservation' }
-        this.sessionCache.refreshSession(session.id)
-        try {
-            await this.rpcGateway.rewindConversation(session.id, { messageLocalId: localId, opencodeRewind: operation })
-        } catch { /* durable state below is authoritative, never an RPC success alone */ }
-        const latest = (this.store.sessions.getSession(session.id)?.metadata as Session['metadata'])?.opencodeRewind
-        if (latest?.operationId === operation.operationId && latest.phase === 'committed') return { type: 'success' }
-        return { type: 'error', message: 'OpenCode rewind remains blocked pending native/Hub reconciliation' }
-    }
-
-    reportOpenCodeRewind(sessionId: string, namespace: string, report: OpenCodeRewindReport, expectedVersion: number): OpenCodeRewindOperation {
-        let invalidated = false
-        const operation = this.store.runInTransaction(() => {
-            const current = this.store.sessions.getSession(sessionId)
-            if (!current || current.namespace !== namespace) throw new Error('Session access denied')
-            const metadata = MetadataSchema.parse(current.metadata)
-            const op = metadata.opencodeRewind
-            const incoming = report.operation
-            const keys = ['operationId', 'nativeSessionId', 'workerId', 'workerPid', 'workerStartMarker', 'requestedLocalId', 'nativeMessageId',
-                'cutoffSeq', 'sourceEpoch', 'sourceMaxSeq', 'reservationVersion', 'sourceTranscriptHash'] as const
-            if (!op || keys.some(key => op[key] !== incoming[key]) || metadata.opencodeSessionId !== op.nativeSessionId) throw new Error('OpenCode rewind operation mismatch')
-            // Check the operation tombstone BEFORE the optimistic version/cutoff.
-            // An old report after a new turn cannot truncate that turn again.
-            if (op.phase === 'committed') {
-                if (report.phase === 'applied' && (report.sourceHash !== op.sourceHash || report.prefixHash !== op.prefixHash)) throw new Error('Committed proof mismatch')
-                return op
-            }
-            if (op.phase === 'rejected') return op
-            if (current.metadataVersion !== expectedVersion) throw new Error('OpenCode rewind metadata version changed')
-            let next: OpenCodeRewindOperation = { ...op }
-            let nextMetadata = metadata
-            // A reserved operation has not durably authorized native mutation.
-            // Keep it rejectable when preparation failed before persistence.
-            if (report.phase === 'unknown') next.phase = op.phase === 'reserved' ? 'reserved' : 'unknown'
-            else if (report.phase === 'rejected') {
-                if (op.phase !== 'reserved' && !(report.unchanged && op.sourceHash === report.sourceHash && op.prefixHash === report.prefixHash)) {
-                    throw new Error('Native mutation cannot be rejected without recovery evidence')
-                }
-                next.phase = 'rejected'
-            } else {
-                const rows = this.store.messages.getAllMessages(sessionId)
-                const hubBoundary = rows.find(m => m.localId === op.requestedLocalId && m.seq === op.cutoffSeq && m.invokedAt != null)
-                if (this.store.messages.getMessageEpoch(sessionId) !== op.sourceEpoch
-                    || createHash('sha256').update(JSON.stringify(rows)).digest('hex') !== op.sourceTranscriptHash
-                    || Math.max(0, ...rows.map(m => m.seq)) !== op.sourceMaxSeq
-                    || !hubBoundary
-                    || this.store.messages.getUninvokedLocalMessages(sessionId).length) throw new Error('OpenCode source transcript changed')
-                if (!report.sourceHash?.match(/^[a-f0-9]{64}$/) || !report.prefixHash?.match(/^[a-f0-9]{64}$/)) throw new Error('Missing native source/prefix proof')
-                if (report.phase === 'prepared') {
-                    if (op.phase !== 'reserved') throw new Error('OpenCode preparation is not repeatable after mutation')
-                    next = { ...op, phase: 'prepared', sourceHash: report.sourceHash, prefixHash: report.prefixHash }
-                } else {
-                    if (op.sourceHash !== report.sourceHash || op.prefixHash !== report.prefixHash) throw new Error('Native proof does not match the prepared operation')
-                    const checkpoint = report.checkpoint
-                    const source = metadata.opencodeHistoryCheckpoint
-                    const boundary = source?.messageIds.indexOf(op.nativeMessageId) ?? -1
-                    const expected = source?.messageIds.slice(0, boundary)
-                    if (!checkpoint || boundary < 0 || checkpoint.sessionId !== op.nativeSessionId || checkpoint.localPublicationPending
-                        || checkpoint.localMessageIds === undefined || JSON.stringify(checkpoint.messageIds) !== JSON.stringify(expected)
-                        || JSON.stringify(checkpoint.userMessageIds) !== JSON.stringify(source!.userMessageIds.slice(0, source!.userMessageIds.indexOf(op.nativeMessageId)))) {
-                        throw new Error('Retained native checkpoint does not match the requested boundary')
-                    }
-                    const indexes: Record<string, number> = {}
-                    for (const [local, index] of Object.entries(metadata.conversationHistoryIndexes ?? {})) {
-                        const target = source!.userMessageIds[index]
-                        const nextIndex = checkpoint.userMessageIds.indexOf(target!)
-                        if (nextIndex >= 0) indexes[local] = nextIndex
-                    }
-                    if (JSON.stringify(Object.entries(indexes).sort()) !== JSON.stringify(Object.entries(report.indexes ?? {}).sort())) throw new Error('Retained locator mismatch')
-                    this.store.messages.truncateOpenCodeRewind(sessionId, op.cutoffSeq, hubBoundary.id)
-                    next = { ...op, phase: 'committed' }
-                    nextMetadata = { ...metadata, opencodeHistoryCheckpoint: checkpoint, conversationHistoryIndexes: indexes,
-                        conversationHistoryPoints: Object.fromEntries(Object.keys(indexes).map(key => [key, true as const])) }
-                    invalidated = true
-                }
-            }
-            const updated = this.store.sessions.updateSessionMetadata(sessionId, { ...nextMetadata, opencodeRewind: next }, current.metadataVersion, namespace)
-            if (updated.result !== 'success') throw new Error('OpenCode rewind metadata CAS failed')
-            if (invalidated) {
-                const todos = this.store.messages.getAllMessages(sessionId).map(m => extractTodoWriteTodosFromMessageContent(m.content)).filter(Boolean).at(-1) ?? null
-                this.store.sessions.replaceSessionTodos(sessionId, todos, namespace)
-            }
-            return next
-        })
-        // Only publish after the encompassing database transaction commits.
-        this.sessionCache.refreshSession(sessionId)
-        if (invalidated) this.eventPublisher.emit({ type: 'messages-invalidated', sessionId, namespace, reason: 'rewind', truncateFromLocalId: operation.requestedLocalId })
-        return operation
-    }
-
-    async prepareOpenCodeSessionStop(sessionId: string, pid: number, processStartMarker: string,
-        preparationLease: SessionStopPreparationLease, machineId: string): Promise<'ready' | 'not_required'> {
-        if (this.openCodeRewindPending(sessionId)) throw new Error('OpenCode rewind requires reconciliation')
-        const metadata = this.sessionCache.getSession(sessionId)?.metadata
-        if (metadata?.machineId !== machineId) throw new Error('Session machine does not match runner')
-        if (metadata?.flavor !== 'opencode') return 'not_required'
-        // Only request the session RPC here. Calling archiveSession would
-        // recurse into the runner's StopSession handler that is awaiting us.
-        const requestPreparation = async () => this.rpcGateway.killSession(sessionId, {
-            prepareOnly: true, expectedMachineId: machineId, expectedPid: pid, expectedProcessStartMarker: processStartMarker, preparationLease
-        })
-        let result: Awaited<ReturnType<typeof requestPreparation>>
-        try {
-            result = await requestPreparation()
-        } catch (error) {
-            // KillSession's beforeKill drain may already have completed while
-            // the CLI's async cleanup closed the session socket: honor the
-            // remembered drained generation for this exact target instead of
-            // failing the runner's stop coordination.
-            const drained = this.archiveDrainedGenerations.get(sessionId)
-            if (!drained || drained.machineId !== machineId || drained.pid !== pid
-                || drained.processStartMarker !== processStartMarker) throw error
-            result = { pid, machineId, processStartMarker, preparationLease }
-        }
-        if (result.pid !== pid || result.processStartMarker !== processStartMarker || result.machineId !== machineId) {
-            throw new Error('Session shutdown preparation did not confirm the target generation')
-        }
-        if (result.preparationLease?.id !== preparationLease.id || result.preparationLease.expiresAt !== preparationLease.expiresAt) {
-            throw new Error('Session shutdown preparation did not confirm the lease')
-        }
-        return 'ready'
-    }
-
     async archiveSession(sessionId: string): Promise<void> {
-        if (this.openCodeRewindPending(sessionId)) throw new Error('OpenCode rewind requires reconciliation')
         const existing = this.archiveRequests.get(sessionId)
         if (existing) return existing
         const operation = this.archiveSessionOnce(sessionId)
         this.archiveRequests.set(sessionId, operation)
         try { await operation } finally {
             if (this.archiveRequests.get(sessionId) === operation) this.archiveRequests.delete(sessionId)
-            this.archiveDrainedGenerations.delete(sessionId)
         }
     }
 
     private async archiveSessionOnce(sessionId: string): Promise<void> {
-        if (this.historyActionsInFlight.has(sessionId) || this.archivedForkPending(sessionId)) {
-            throw new Error('Archived fork is in progress; retry the fork to reconcile it before archiving')
+        if (this.historyActionsInFlight.has(sessionId)) {
+            throw new Error('A conversation history action is in progress; retry archiving when it finishes')
         }
         this.historyActionsInFlight.add(sessionId)
         try {
@@ -3939,15 +3081,8 @@ export class SyncEngine {
         }
 
         const sessionMeta = this.sessionCache.getSession(sessionId)?.metadata
-        const machineId = sessionMeta?.codexResumePending?.machineId ?? sessionMeta?.machineId
-        // Remember the drained generation so a concurrent prepare-stop can
-        // still be honored after the CLI's cleanup disconnects the socket.
-        if (machineId && typeof killPid === 'number' && killPid > 0
-            && typeof killProcessStartMarker === 'string' && killProcessStartMarker.length > 0) {
-            this.archiveDrainedGenerations.set(sessionId, { machineId, pid: killPid, processStartMarker: killProcessStartMarker })
-        }
-        const runnerSpawned = Boolean(sessionMeta?.codexResumePending) || sessionMeta?.startedBy === 'runner'
-            || sessionMeta?.startedFromRunner === true
+        const machineId = sessionMeta?.machineId
+        const runnerSpawned = sessionMeta?.startedBy === 'runner' || sessionMeta?.startedFromRunner === true
         if (machineId && runnerSpawned) {
             // Missing Runner acknowledgement leaves cleanup unconfirmed.
             let status = await stopRunner(machineId, sessionId)
@@ -3986,7 +3121,6 @@ export class SyncEngine {
                 if (
                     stored
                     && isMachineSpawnPreallocatedStub(stored)
-                    && !sessionMeta?.codexResumePending
                     && !(typeof sessionMeta?.hostPid === 'number' && sessionMeta.hostPid > 0)
                 ) {
                     status = 'already_gone'
@@ -4021,8 +3155,6 @@ export class SyncEngine {
         }
         this.releaseSessionEnumerations(sessionId)
         this.handleSessionEnd({ sid: sessionId, time: Date.now() })
-        const archivedSession = this.sessionCache.getSession(sessionId)
-        if (archivedSession?.metadata?.codexResumePending) this.writeCodexResumePending(sessionId, archivedSession.namespace, undefined)
     }
 
     /**
@@ -4048,218 +3180,7 @@ export class SyncEngine {
         this.io.of('/cli').to(`session:${sessionId}`).emit('update', update)
     }
 
-    /**
-     * Apply the post-migration metadata flip in hapi.db:
-     *   - metadata.cursorSessionProtocol = 'acp'
-     *   - session.model = lastUsedModel (if provided)
-     *
-     * Returns 'success' on a clean write, 'version-mismatch' if the metadata
-     * version moved underneath us (caller retries) or 'not-found' if the row
-     * is gone.
-     *
-     * Used by CursorLegacyMigrator after the on-disk transplant + verify
-     * succeeds. Kept on the engine (not on the migrator) so that all hapi.db
-     * writes funnel through the existing cache-refresh path.
-     */
-    flipCursorSessionProtocolToAcp(
-        sessionId: string,
-        namespace: string,
-        lastUsedModel: string | null
-    ): { result: 'success' | 'version-mismatch' | 'not-found' | 'session-active' } {
-        for (let attempt = 0; attempt < 2; attempt += 1) {
-            const latest = this.sessionCache.getSessionByNamespace(sessionId, namespace)
-                ?? this.sessionCache.refreshSession(sessionId)
-            if (!latest?.metadata) {
-                return { result: 'not-found' }
-            }
-            // Combined SSE-event payload contract (UX A++): clear the
-            // `cursorMigrationState='in_progress'` flag in the SAME metadata
-            // write that flips `cursorSessionProtocol` to 'acp'. The web
-            // banner keys off `cursorMigrationState`, so a single SSE
-            // session-updated event swaps both atomically — banner gone,
-            // protocol flipped — preventing a flicker window where the
-            // banner has already disappeared but the chat hasn't re-rendered
-            // to the ACP transport yet.
-            const carriedMigrationState = latest.metadata.cursorMigrationState
-            // Atomic active-check inside the same synchronous flip op so
-            // that a resume cannot land between the migrator's recheck
-            // and the actual DB update. Bun is single-threaded — once
-            // we've read `latest` and the row is inactive, no other JS
-            // can mutate active=true until this method returns. Codex
-            // review #34 P1 v2: the migrator's recheck is best-effort;
-            // this is the authoritative gate.
-            //
-            // Codex review #34 P2 v5: only block on `active === true`,
-            // NOT on lifecycleState === 'running'. After a force-archive
-            // flow archiveSession() synchronously sets active=false but
-            // the cleanup metadata write that flips lifecycleState
-            // 'running' → 'archived' may still be in-flight, and that
-            // is OUR archive completing, not a resume race. The active
-            // flag is the authoritative live-runner signal.
-            if (latest.active === true) {
-                return { result: 'session-active' }
-            }
-            // Codex review #34 P2 v7: ALSO clear a stale lifecycleState
-            // value if it still says 'running'. The migrator now skips
-            // archiveSession() for stale-running rows (active=false but
-            // lifecycle=running with --force-archive-running) because
-            // there's no live runner to archive. Without this fixup,
-            // successfully migrated stale rows would retain lifecycle=
-            // running forever and any downstream code that filters by
-            // lifecycleState (not the cache active flag) would keep
-            // treating archived ACP sessions as live.
-            // tiann/hapi#1820: 'idle' is the same stale-live case as 'running'
-            // once the row is inactive, so clear it the same way.
-            const oldLifecycle = typeof latest.metadata.lifecycleState === 'string' ? latest.metadata.lifecycleState : undefined
-            const nextMetadata: typeof latest.metadata = {
-                ...latest.metadata,
-                cursorSessionProtocol: 'acp' as const,
-                ...(isLiveLifecycleState(oldLifecycle) ? { lifecycleState: 'archived' as const } : {})
-            }
-            // Drop the migration-in-progress flag in the same write (see
-            // header comment). Safe whether or not it was set.
-            if (carriedMigrationState !== undefined) {
-                delete nextMetadata.cursorMigrationState
-            }
-            const result = this.store.sessions.updateSessionMetadata(
-                sessionId,
-                nextMetadata,
-                latest.metadataVersion,
-                namespace,
-                { touchUpdatedAt: false }
-            )
-            if (result.result === 'version-mismatch') {
-                this.sessionCache.refreshSession(sessionId)
-                continue
-            }
-            if (result.result !== 'success') {
-                return { result: 'not-found' }
-            }
-            this.sessionCache.refreshSession(sessionId)
-            if (lastUsedModel && lastUsedModel.trim().length > 0) {
-                this.store.sessions.setSessionModel(sessionId, lastUsedModel.trim(), namespace, { touchUpdatedAt: false })
-                this.sessionCache.refreshSession(sessionId)
-            }
-            return { result: 'success' }
-        }
-        return { result: 'version-mismatch' }
-    }
-
-    /**
-     * Migrate a single legacy cursor session to ACP. Hub-side; runs on the
-     * operator's machine (the hub host); see tiann/hapi#824 design.
-     * Returns a structured outcome (ok or refusal); does not throw.
-     */
-    async migrateLegacyCursorSession(
-        sessionId: string,
-        namespace: string,
-        request: CursorMigrateToAcpRequest
-    ): Promise<CursorMigrateOutcome> {
-        const session = this.sessionCache.getSessionByNamespace(sessionId, namespace)
-            ?? this.sessionCache.refreshSession(sessionId)
-        if (!session) {
-            return { ok: false, sessionId, reason: 'internal_error', message: 'session not found in namespace', durationMs: 0 }
-        }
-        const migrator = this.buildMigratorForRequest(request)
-        return migrator.migrateOne(session, {
-            keepSource: request.keepSource,
-            forceArchiveRunning: request.forceArchiveRunning,
-            skipVerify: request.skipVerify
-        })
-    }
-
-    private buildMigratorForRequest(_request: CursorMigrateToAcpRequest): CursorLegacyMigrator {
-        const migratorOpts: CursorLegacyMigratorOptions = {}
-        return new CursorLegacyMigrator(migratorOpts, {
-            archiveSession: async (sessionId) => {
-                await this.archiveSession(sessionId)
-            },
-            // NOTE: no awaitSessionInactive injection — handleSessionEnd()
-            // synchronously sets cache.active=false inside archiveSession,
-            // so any cache-based poll would return immediately and provide
-            // false reassurance. The migrator now relies on
-            // awaitLockRelease's minimum-dwell + SQLite busy-probe +
-            // size-stability combination instead. Codex review #34 P1 v3.
-            getCurrentSession: (sessionId, namespace) => {
-                const s = this.sessionCache.getSessionByNamespace(sessionId, namespace)
-                if (!s) return null
-                return {
-                    active: s.active === true,
-                    lifecycleState: typeof s.metadata?.lifecycleState === 'string' ? s.metadata.lifecycleState : undefined,
-                    cursorSessionProtocol: typeof s.metadata?.cursorSessionProtocol === 'string' ? s.metadata.cursorSessionProtocol : undefined
-                }
-            },
-            updateSessionAfterMigrate: (sessionId, namespace, lastUsedModel) => {
-                const result = this.flipCursorSessionProtocolToAcp(sessionId, namespace, lastUsedModel)
-                if (result.result === 'success') return { ok: true }
-                if (result.result === 'session-active') return { ok: false, reason: 'session_active' as const }
-                return { ok: false, reason: 'version_mismatch_or_missing' as const }
-            },
-            // tiann/hapi#872: size sanity check needs to compare HAPI's known
-            // message history against the candidate legacy store's blob
-            // count. The store-handle stays on the engine; we only thread
-            // the count through so the migrator stays free of a direct
-            // hub.Store dependency.
-            getHapiMessageCount: (sessionId, _namespace) => {
-                try {
-                    return this.store.messages.countMessages(sessionId)
-                } catch (err) {
-                    // tiann/hapi#873 cold review: a silent 0 here trips
-                    // the migrator's "skip sanity" branch and chronically
-                    // disables the floor. Warn so a broken countMessages
-                    // (lock contention pattern, schema drift) is visible
-                    // in journalctl.
-                    console.warn('[auto-migrate] countMessages threw; size sanity skipped', {
-                        sessionId,
-                        err: err instanceof Error ? err.message : String(err)
-                    })
-                    return 0
-                }
-            }
-        })
-    }
-
-    private async validateSharedChild(source: Session, id: string, nativeId?: string): Promise<Session | null> {
-        if (!source.metadata?.capabilities?.concurrentClients || id === source.id) return null
-        const deadline = Date.now() + 5_000
-        do {
-            const child = this.sessionCache.refreshSession(id)
-            if (child && child.namespace === source.namespace
-                && child.metadata?.machineId === source.metadata.machineId
-                && child.metadata?.hostPid === source.metadata.hostPid
-                && child.metadata?.capabilities?.concurrentClients
-                && child.metadata.codexSessionId && (!nativeId || child.metadata.codexSessionId === nativeId)) return child
-            await new Promise(resolve => setTimeout(resolve, 50))
-        } while (Date.now() < deadline)
-        return null
-    }
-
-    async clearConversation(sessionId: string, namespace: string): Promise<{ sessionId: string }> {
-        if (this.openCodeRewindPending(sessionId)) throw new Error('OpenCode rewind requires reconciliation')
-        const access = this.sessionCache.resolveSessionAccess(sessionId, namespace)
-        if (!access.ok || !access.session.active || !access.session.metadata?.capabilities?.concurrentClients) {
-            throw new Error('Clear requires an active shared session')
-        }
-        const result = await this.rpcGateway.clearConversation(access.sessionId)
-        const child = await this.validateSharedChild(access.session, result.sessionId)
-        if (!child) throw new Error('Invalid shared-runtime clear binding')
-        // No superseded-session redirect: only the initiating client navigates.
-        return { sessionId: child.id }
-    }
-
-    async implementCodexPlan(sessionId: string, namespace: string, planId: string): Promise<ImplementCodexPlanResult> {
-        const access = this.sessionCache.resolveSessionAccess(sessionId, namespace)
-        if (!access.ok || !access.session.active || access.session.metadata?.flavor !== 'codex'
-            || !access.session.metadata.capabilities?.concurrentClients) {
-            return { ok: false, code: 'unavailable', error: 'Plan implementation requires an active shared Codex session' }
-        }
-        // CLI validates native history and deduplicates already accepted actions.
-        // A stale Hub plan id must not prevent a safe retry of a lost RPC reply.
-        return await this.rpcGateway.implementCodexPlan(access.sessionId, planId)
-    }
-
     async switchSession(sessionId: string, to: 'remote' | 'local'): Promise<void> {
-        if (this.openCodeRewindPending(sessionId)) throw new Error('OpenCode rewind requires reconciliation')
         if (this.getSession(sessionId)?.metadata?.capabilities?.concurrentClients) throw new Error('control_mode_not_applicable')
         if (this.historyActionsInFlight.has(sessionId)) {
             throw new Error('Conversation history action already in progress')
@@ -4302,66 +3223,13 @@ export class SyncEngine {
         await this.sessionCache.updateSessionSummary(sessionId, text, titleLocked)
     }
 
-    async acknowledgeModelError(sessionId: string, eventId: string): Promise<void> {
-        await this.sessionCache.acknowledgeModelError(sessionId, eventId)
-    }
-
     async markModelErrorNotified(sessionId: string, eventId: string): Promise<void> {
         await this.sessionCache.markModelErrorNotified(sessionId, eventId)
     }
 
-    async bridgeModelError(sessionId: string, eventId: string): Promise<{ ok: boolean; reason?: string }> {
-        const session = this.sessionCache.refreshSession(sessionId)
-            ?? this.sessionCache.getSession(sessionId)
-        if (!session) {
-            throw new Error('Session not found')
-        }
-
-        const err = session.metadata?.lastModelError
-        if (!err) {
-            throw new Error('No model error to bridge')
-        }
-        if (err.eventId !== eventId) {
-            throw new Error('Model error changed; refresh before bridging.')
-        }
-        if (!err.transient) {
-            throw new Error('Model error is not transient')
-        }
-        if (err.bridgedForEventId === err.eventId) {
-            throw new Error('Model error was already bridged')
-        }
-        if (err.retriedAndFailed) {
-            throw new Error('Bridge already failed for this error')
-        }
-        if (err.supersededByUserTurn) {
-            throw new Error('Model error was superseded by a newer turn')
-        }
-        if (err.bridgeable === false) {
-            throw new Error('Model error is not bridgeable')
-        }
-
-        // Do not mark bridgedForEventId here — CLI persists recovery only after
-        // the bridge prompt actually succeeds.
-        return await this.rpcGateway.bridgeModelError(sessionId, {
-            eventId: err.eventId,
-            atTs: err.atTs,
-            kind: err.kind,
-            rawSnippet: err.rawSnippet,
-            lastUserMessage: err.lastUserMessage,
-            priorAssistantClaimsDone: err.priorAssistantClaimsDone,
-            transient: err.transient,
-            bridgedForEventId: err.bridgedForEventId,
-            retriedAndFailed: err.retriedAndFailed,
-            supersededByUserTurn: err.supersededByUserTurn,
-            bridgeable: err.bridgeable
-        })
-    }
-
     async deleteSession(sessionId: string): Promise<void> {
-        if (this.openCodeRewindPending(sessionId)) throw new Error('OpenCode rewind requires reconciliation')
-        if (this.sessionCache.getSession(sessionId)?.metadata?.codexResumePending) throw new Error('Codex resume startup is unconfirmed; archive to confirm termination before deleting')
-        if (this.historyActionsInFlight.has(sessionId) || this.archivedForkPending(sessionId)) {
-            throw new Error('Archived fork is pending; reconcile it before deleting the source')
+        if (this.historyActionsInFlight.has(sessionId)) {
+            throw new Error('A conversation history action is in progress; retry deleting when it finishes')
         }
         await this.sessionCache.deleteSession(sessionId)
         this.titleTurnCompletedIds.delete(sessionId)
@@ -4377,13 +3245,9 @@ export class SyncEngine {
             modelReasoningEffort?: string | null
             effort?: string | null
             serviceTier?: string | null
-            collaborationMode?: CodexCollaborationMode
-            copilotAgentMode?: CopilotAgentMode
-            autoBridgeTransientModelErrors?: boolean
         }
     ): Promise<void> {
         const session = this.sessionCache.getSession(sessionId)
-        if (this.openCodeRewindPending(sessionId)) throw new Error('OpenCode rewind requires reconciliation')
         if (!session?.active) {
             // For inactive sessions, update the in-memory cache directly without
             // an RPC call — the CLI is not running yet. The updated value will be
@@ -4404,8 +3268,6 @@ export class SyncEngine {
                 modelReasoningEffort?: Session['modelReasoningEffort']
                 effort?: Session['effort']
                 serviceTier?: Session['serviceTier']
-                collaborationMode?: Session['collaborationMode']
-                copilotAgentMode?: Session['copilotAgentMode']
             }
         }
         if (typeof obj.error === 'string' && obj.error.trim().length > 0) {
@@ -4440,8 +3302,6 @@ export class SyncEngine {
         permissionMode?: PermissionMode,
         serviceTier?: string,
         existingSessionId?: string,
-        collaborationMode?: CodexCollaborationMode,
-        copilotAgentMode?: CopilotAgentMode,
         startingMode?: 'remote' | 'pty',
         // Required for fresh machine spawns so the runner stamps the HAPI id on
         // argv before the first webhook (#1911 Major: unreapable window).
@@ -4451,6 +3311,10 @@ export class SyncEngine {
         /** Leader of the group the new session joins (spawn_peer). */
         groupLeaderId?: string
     ): ReturnType<RpcGateway['spawnSession']> {
+        // Only Claude Code sessions can be started by this build.
+        if (!isRunnableFlavor(agent)) {
+            return { type: 'error', message: removedFlavorMessage(agent), childStarted: false }
+        }
         // Fresh machine spawns historically omitted existingSessionId, so
         // buildCliArgs could not stamp --hapi-session-id / --existing-session-id.
         // A runner restart before the first webhook then left no persisted PID
@@ -4501,8 +3365,6 @@ export class SyncEngine {
                 // Fresh prealloc stubs must not go down reopen (--existing-session-id):
                 // Codex would demand a thread binding that does not exist yet (#1911).
                 preallocated ? undefined : allocatedSessionId,
-                collaborationMode,
-                copilotAgentMode,
                 startingMode,
                 undefined,
                 preallocated ? allocatedSessionId : undefined,
@@ -4572,432 +3434,16 @@ export class SyncEngine {
     }
 
     /**
-     * Spawn a fresh OpenCode HAPI session from a source that its own CLI has
-     * already archived with the `cleared` lifecycle. Deliberately accepts only
-     * that post-cleanup state: a target must never become active while the
-     * source still owns an in-flight OpenCode turn or native compaction.
+     * Runnable flavor of a session. Unset flavor means a legacy Claude row;
+     * a removed agent's flavor is never mapped to Claude. Callers that start
+     * or resume a session must run the legacy gate (`getRemovedSessionFlavor`)
+     * first; this throws if one slips through.
      */
-    async clearOpenCodeSession(sessionId: string, namespace: string): Promise<ClearOpencodeSessionResult> {
-        if (this.openCodeRewindPending(sessionId)) throw new Error('OpenCode rewind requires reconciliation')
-        const clearTailKey = `${namespace}:${sessionId}`
-        const existing = this.opencodeClearTails.get(clearTailKey)
-        if (existing) {
-            return await existing
-        }
-
-        const task = this.clearOpenCodeSessionOnce(sessionId, namespace)
-        this.opencodeClearTails.set(clearTailKey, task)
-        try {
-            return await task
-        } finally {
-            if (this.opencodeClearTails.get(clearTailKey) === task) {
-                this.opencodeClearTails.delete(clearTailKey)
-            }
-        }
-    }
-
-    reserveOpenCodeClearSession(sessionId: string, namespace: string): ClearOpencodeSessionResult {
-        const access = this.sessionCache.resolveSessionAccess(sessionId, namespace)
-        if (!access.ok) {
-            return { type: 'error', message: access.reason === 'access-denied' ? 'Session access denied' : 'Session not found', code: access.reason === 'access-denied' ? 'access_denied' : 'session_not_found' }
-        }
-        const source = access.session
-        const metadata = source.metadata
-        if (!source.active || metadata?.flavor !== 'opencode' || metadata.startedBy !== 'runner' || !metadata.machineId || !metadata.path) {
-            return { type: 'error', message: 'Session is not an active runner-backed OpenCode session', code: 'clear_unavailable' }
-        }
-        const existing = metadata.opencodeClearOperation
-        const operation = !existing || existing.state === 'aborted'
-            ? { replacementSessionId: randomUUID(), state: 'reserved' as const, updatedAt: Date.now() }
-            : existing
-        if (operation !== existing && !this.persistClearOperation(sessionId, namespace, operation)) {
-            return { type: 'error', message: 'Could not persist the OpenCode clear reservation', code: 'replacement_link_failed' }
-        }
-        const replacementMetadata = { ...metadata }
-        delete replacementMetadata.opencodeSessionId
-        delete replacementMetadata.supersededBySessionId
-        delete replacementMetadata.opencodeClearOperation
-        delete replacementMetadata.lifecycleState
-        delete replacementMetadata.lifecycleStateSince
-        delete replacementMetadata.archivedBy
-        delete replacementMetadata.archiveReason
-        replacementMetadata.startedFromRunner = true
-        replacementMetadata.startedBy = 'runner'
-        this.getOrCreateSession(`opencode-clear-replacement:${operation.replacementSessionId}`, replacementMetadata, null, namespace,
-            source.model ?? undefined, source.effort ?? undefined, source.modelReasoningEffort ?? undefined, operation.replacementSessionId)
-        return { type: 'success', sessionId: operation.replacementSessionId }
-    }
-
-    abortOpenCodeClearSession(
-        sessionId: string,
-        namespace: string,
-        replacementSessionId: string,
-        expectedState: 'reserved' | 'abort-needed' = 'reserved',
-        requireInactive: boolean = false
-    ): ClearOpencodeSessionResult {
-        const access = this.sessionCache.resolveSessionAccess(sessionId, namespace)
-        if (!access.ok) return { type: 'error', message: 'Session not found', code: access.reason === 'access-denied' ? 'access_denied' : 'session_not_found' }
-        const operation = access.session.metadata?.opencodeClearOperation
-        if (!operation) return { type: 'error', message: 'Clear reservation not found', code: 'clear_unavailable' }
-        if (operation.state === 'aborted') {
-            if (replacementSessionId !== operation.replacementSessionId) {
-                return { type: 'error', message: 'Clear reservation not found', code: 'clear_unavailable' }
-            }
-            this.sessionCache.refreshConversationContent(operation.replacementSessionId)
-            return { type: 'success', sessionId }
-        }
-        const required = { replacementSessionId, state: expectedState, requireInactive }
-        for (let attempt = 0; attempt < 3; attempt += 1) {
-            const latest = this.sessionCache.getSessionByNamespace(sessionId, namespace) ?? this.sessionCache.refreshSession(sessionId)
-            if (!latest?.metadata) break
-            const current = latest.metadata.opencodeClearOperation
-            if (!current) break
-            if (current.replacementSessionId === required.replacementSessionId && current.state === 'aborted') {
-                this.sessionCache.refreshConversationContent(current.replacementSessionId)
-                return { type: 'success', sessionId }
-            }
-            if ((required.requireInactive && latest.active)
-                || current.replacementSessionId !== required.replacementSessionId
-                || current.state !== required.state) break
-            const result = this.store.abortOpenCodeClearOperation(sessionId, current.replacementSessionId, {
-                ...latest.metadata,
-                opencodeClearOperation: { ...current, state: 'aborted', updatedAt: Date.now(), error: undefined }
-            }, latest.metadataVersion, namespace, required)
-            if (result.result === 'success') {
-                this.sessionCache.refreshSession(sessionId)
-                this.sessionCache.refreshConversationContent(current.replacementSessionId)
-                return { type: 'success', sessionId }
-            }
-            if (result.result !== 'version-mismatch') break
-            this.sessionCache.refreshSession(sessionId)
-        }
-        return { type: 'error', message: 'Could not abort clear reservation', code: 'replacement_link_failed' }
-    }
-
-    confirmOpenCodeClearCleanup(sessionId: string, namespace: string, replacementSessionId: string): ClearOpencodeSessionResult {
-        const access = this.sessionCache.resolveSessionAccess(sessionId, namespace)
-        if (!access.ok) return { type: 'error', message: 'Session not found', code: access.reason === 'access-denied' ? 'access_denied' : 'session_not_found' }
-        const operation = access.session.metadata?.opencodeClearOperation
-        if (!operation) return { type: 'error', message: 'Clear reservation not found', code: 'clear_unavailable' }
-        if (operation.state === 'cleanup-confirmed' && operation.replacementSessionId === replacementSessionId) {
-            return { type: 'success', sessionId: operation.replacementSessionId }
-        }
-        if (operation.state !== 'reserved') return { type: 'error', message: 'Clear reservation not found', code: 'clear_unavailable' }
-        if (operation.replacementSessionId !== replacementSessionId) return { type: 'error', message: 'Clear reservation not found', code: 'clear_unavailable' }
-        if (!this.transitionClearOperation(sessionId, namespace, operation, 'cleanup-confirmed')) {
-            return { type: 'error', message: 'Could not confirm native cleanup', code: 'replacement_link_failed' }
-        }
-        return { type: 'success', sessionId: operation.replacementSessionId }
-    }
-
-    private async clearOpenCodeSessionOnce(sessionId: string, namespace: string): Promise<ClearOpencodeSessionResult> {
-        const access = this.sessionCache.resolveSessionAccess(sessionId, namespace)
-        if (!access.ok) {
-            return {
-                type: 'error',
-                message: access.reason === 'access-denied' ? 'Session access denied' : 'Session not found',
-                code: access.reason === 'access-denied' ? 'access_denied' : 'session_not_found'
-            }
-        }
-
-        const source = access.session
-        const metadata = source.metadata
-        if (source.active
-            || metadata?.flavor !== 'opencode'
-            || metadata.lifecycleState !== 'archived'
-            || metadata.archiveReason !== 'Cleared by /clear') {
-            return {
-                type: 'error',
-                message: 'Session must be an archived OpenCode clear source',
-                code: 'clear_unavailable'
-            }
-        }
-
-        // A completed first request is the durable idempotency record used by
-        // reconnecting/retrying CLI processes after their source socket closed.
-        if (metadata.supersededBySessionId) {
-            return { type: 'success', sessionId: metadata.supersededBySessionId }
-        }
-
-        if (!metadata.machineId || !metadata.path) {
-            return {
-                type: 'error',
-                message: 'OpenCode clear source is missing machine or directory metadata',
-                code: 'clear_unavailable'
-            }
-        }
-        // The source metadata is client-controlled, so validate the recorded
-        // machine through the namespace-scoped cache before any persistent or
-        // runner-facing action.
-        if (!this.getMachineByNamespace(metadata.machineId, namespace)) {
-            return {
-                type: 'error',
-                message: 'OpenCode clear source machine is unavailable in this namespace',
-                code: 'clear_unavailable'
-            }
-        }
-
-        // Persist the replacement identity *before* asking a runner to create
-        // a process. A retry after a lost RPC response therefore uses this same
-        // HAPI id rather than accidentally spawning a second fresh session.
-        let operation = metadata.opencodeClearOperation
-        if (!operation) {
-            operation = {
-                replacementSessionId: randomUUID(),
-                state: 'pending' as const,
-                updatedAt: Date.now()
-            }
-            if (!this.persistClearOperation(sessionId, namespace, operation)) {
-                return {
-                    type: 'error',
-                    message: 'Could not persist the OpenCode clear replacement operation',
-                    code: 'replacement_link_failed'
-                }
-            }
-        } else if (operation.state === 'failed') {
-            operation = { ...operation, state: 'pending', updatedAt: Date.now(), error: undefined }
-            if (!this.persistClearOperation(sessionId, namespace, operation)) {
-                return {
-                    type: 'error',
-                    message: 'Could not resume the OpenCode clear replacement operation',
-                    code: 'replacement_link_failed'
-                }
-            }
-        }
-
-        if (operation.state === 'reserved') {
-            return { type: 'error', message: 'Native OpenCode cleanup is not confirmed', code: 'clear_unavailable' }
-        }
-        if (operation.state === 'cleanup-confirmed') {
-            operation = { ...operation, state: 'finalizing', updatedAt: Date.now() }
-            if (!this.persistClearOperation(sessionId, namespace, operation)) {
-                return { type: 'error', message: 'Could not finalize the OpenCode clear reservation', code: 'replacement_link_failed' }
-            }
-        }
-
-        const replacementMetadata = { ...metadata }
-        delete replacementMetadata.opencodeSessionId
-        delete replacementMetadata.supersededBySessionId
-        delete replacementMetadata.opencodeClearOperation
-        delete replacementMetadata.lifecycleState
-        delete replacementMetadata.lifecycleStateSince
-        delete replacementMetadata.archivedBy
-        delete replacementMetadata.archiveReason
-        replacementMetadata.startedFromRunner = true
-        replacementMetadata.startedBy = 'runner'
-
-        // bootstrapExistingSession requires an existing row. The stable id lets
-        // a runner coalesce retries only while its spawned child remains alive;
-        // replacement.active is the durable cross-runner reconciliation signal.
-        const replacement = this.getOrCreateSession(
-            `opencode-clear-replacement:${operation.replacementSessionId}`,
-            replacementMetadata,
-            null,
-            namespace,
-            source.model ?? undefined,
-            source.effort ?? undefined,
-            source.modelReasoningEffort ?? undefined,
-            operation.replacementSessionId
-        )
-
-        // A previous request can have spawned the target but lost the source
-        // link acknowledgement. Do not ask the runner again in that case.
-        if (replacement.active) {
-            return this.finishOpenCodeClear(sessionId, namespace, operation.replacementSessionId, operation)
-        }
-
-        // Do not supply a native OpenCode resume id. existingSessionId is only
-        // the preallocated HAPI row; OpenCode starts a brand-new native thread.
-        const spawned = await this.spawnSession(
-            metadata.machineId,
-            metadata.path,
-            'opencode',
-            source.model ?? undefined,
-            source.modelReasoningEffort ?? undefined,
-            false,
-            undefined,
-            undefined,
-            undefined,
-            source.effort ?? undefined,
-            source.permissionMode ?? metadata.preferredPermissionMode,
-            source.serviceTier ?? undefined,
-            operation.replacementSessionId,
-            source.collaborationMode
-        )
-        if (spawned.type === 'error') {
-            this.persistClearOperationState(sessionId, namespace, operation, spawned.message)
-            return { type: 'error', message: spawned.message, code: 'spawn_failed' }
-        }
-        if (spawned.sessionId !== operation.replacementSessionId) {
-            const message = 'Runner returned an unexpected OpenCode clear replacement id'
-            this.persistClearOperationState(sessionId, namespace, operation, message)
-            return { type: 'error', message, code: 'spawn_failed' }
-        }
-
-        return this.finishOpenCodeClear(sessionId, namespace, operation.replacementSessionId, operation)
-    }
-
-    private finishOpenCodeClear(
-        sessionId: string,
-        namespace: string,
-        replacementSessionId: string,
-        operation: NonNullable<Session['metadata']>['opencodeClearOperation']
-    ): ClearOpencodeSessionResult {
-        if (!operation) {
-            return {
-                type: 'error',
-                message: 'OpenCode clear operation was not persisted',
-                code: 'replacement_link_failed'
-            }
-        }
-        try {
-            const moved = this.store.messages.moveUninvokedMessages(sessionId, replacementSessionId)
-            if (moved > 0) {
-                this.eventPublisher.emit({ type: 'messages-invalidated', sessionId })
-                this.eventPublisher.emit({ type: 'messages-invalidated', sessionId: replacementSessionId })
-            }
-        } catch (error) {
-            const message = error instanceof Error ? error.message : 'Could not move scheduled prompts to the fresh OpenCode session'
-            this.persistClearOperationState(sessionId, namespace, operation, message)
-            return { type: 'error', message, code: 'replacement_link_failed' }
-        }
-        // Move outliving jobs before writing supersededBySessionId. resolveAttachedJobSessionId
-        // follows that link; without a transfer, heartbeats on the retained source id hit the
-        // empty replacement while the meter row stays frozen on the archived source.
-        this.transferAttachedJobs(sessionId, replacementSessionId, namespace)
-        if (!this.persistClearReplacement(sessionId, namespace, replacementSessionId, operation)) {
-            const message = 'Fresh OpenCode session started but the archived source could not be linked'
-            this.persistClearOperationState(sessionId, namespace, operation, message)
-            return {
-                type: 'error',
-                message,
-                code: 'replacement_link_failed'
-            }
-        }
-        this.messageService.releaseDeliverableQueuedMessages(replacementSessionId)
-        return { type: 'success', sessionId: replacementSessionId }
-    }
-
-    private transitionClearOperation(
-        sessionId: string,
-        namespace: string,
-        expected: NonNullable<NonNullable<Session['metadata']>['opencodeClearOperation']>,
-        state: 'abort-needed' | 'cleanup-confirmed'
-    ): boolean {
-        for (let attempt = 0; attempt < 3; attempt += 1) {
-            const latest = this.sessionCache.getSessionByNamespace(sessionId, namespace)
-                ?? this.sessionCache.refreshSession(sessionId)
-            if (!latest?.metadata) return false
-            const current = latest.metadata.opencodeClearOperation
-            if (current?.replacementSessionId === expected.replacementSessionId && current.state === state) return true
-            if (current?.replacementSessionId !== expected.replacementSessionId || current.state !== expected.state) return false
-            const result = this.store.transitionOpenCodeClearOperation(sessionId, {
-                ...latest.metadata,
-                opencodeClearOperation: { ...expected, state, updatedAt: Date.now(), error: undefined }
-            }, latest.metadataVersion, namespace, {
-                replacementSessionId: expected.replacementSessionId,
-                state: expected.state
-            })
-            if (result.result === 'success') {
-                this.sessionCache.refreshSession(sessionId)
-                return true
-            }
-            if (result.result !== 'version-mismatch') return false
-            this.sessionCache.refreshSession(sessionId)
-        }
-        return false
-    }
-
-    private persistClearOperation(
-        sessionId: string,
-        namespace: string,
-        operation: NonNullable<Session['metadata']>['opencodeClearOperation']
-    ): boolean {
-        if (!operation) return false
-        for (let attempt = 0; attempt < 3; attempt += 1) {
-            const latest = this.sessionCache.getSessionByNamespace(sessionId, namespace)
-                ?? this.sessionCache.refreshSession(sessionId)
-            if (!latest?.metadata) return false
-            if (latest.metadata.supersededBySessionId) {
-                return latest.metadata.supersededBySessionId === operation.replacementSessionId
-            }
-            const existing = latest.metadata.opencodeClearOperation
-            if (existing && existing.replacementSessionId !== operation.replacementSessionId && existing.state !== 'aborted') return false
-            const result = this.store.sessions.updateSessionMetadata(
-                sessionId,
-                { ...latest.metadata, opencodeClearOperation: operation },
-                latest.metadataVersion,
-                namespace,
-                { touchUpdatedAt: false }
-            )
-            if (result.result === 'success') {
-                this.sessionCache.refreshSession(sessionId)
-                return true
-            }
-            if (result.result !== 'version-mismatch') return false
-            this.sessionCache.refreshSession(sessionId)
-        }
-        return false
-    }
-
-    private persistClearOperationState(
-        sessionId: string,
-        namespace: string,
-        operation: NonNullable<Session['metadata']>['opencodeClearOperation'],
-        error: string
-    ): void {
-        if (!operation) return
-        this.persistClearOperation(sessionId, namespace, {
-            ...operation,
-            state: 'failed',
-            updatedAt: Date.now(),
-            error: error.slice(0, 500)
-        })
-    }
-
-    private persistClearReplacement(
-        sessionId: string,
-        namespace: string,
-        replacementSessionId: string,
-        operation: NonNullable<Session['metadata']>['opencodeClearOperation']
-    ): boolean {
-        if (!operation) return false
-        for (let attempt = 0; attempt < 3; attempt += 1) {
-            const latest = this.sessionCache.getSessionByNamespace(sessionId, namespace)
-                ?? this.sessionCache.refreshSession(sessionId)
-            if (!latest?.metadata) return false
-            if (latest.metadata.supersededBySessionId) {
-                return latest.metadata.supersededBySessionId === replacementSessionId
-            }
-            const result = this.store.sessions.updateSessionMetadata(
-                sessionId,
-                {
-                    ...latest.metadata,
-                    supersededBySessionId: replacementSessionId,
-                    opencodeClearOperation: {
-                        ...operation,
-                        state: 'completed',
-                        updatedAt: Date.now(),
-                        error: undefined
-                    }
-                },
-                latest.metadataVersion,
-                namespace,
-                { touchUpdatedAt: false }
-            )
-            if (result.result === 'success') {
-                this.sessionCache.refreshSession(sessionId)
-                return true
-            }
-            if (result.result !== 'version-mismatch') return false
-            this.sessionCache.refreshSession(sessionId)
-        }
-        return false
-    }
-
     private resolveFlavor(session: Session): AgentFlavor {
         const flavor = session.metadata?.flavor
-        return isKnownFlavor(flavor) ? flavor : 'claude'
+        if (isKnownFlavor(flavor)) return flavor
+        if (isRunnableFlavor(flavor)) return 'claude'
+        throw new SessionFlavorRemovedError(flavor)
     }
 
     private resolveAgentResumeId(session: Session, namespace: string): string | null {
@@ -5005,23 +3451,6 @@ export class SyncEngine {
         if (!metadata) {
             return null
         }
-
-        const flavor = this.resolveFlavor(session)
-        if (flavor === 'codex') {
-            return metadata.codexSessionId ?? this.recoverCodexSessionIdFromMessages(session.id, namespace)
-        }
-        if (flavor === 'gemini') return metadata.geminiSessionId ?? null
-        if (flavor === 'opencode') return metadata.opencodeSessionId ?? null
-        if (flavor === 'grok') return metadata.grokSessionId ?? null
-        if (flavor === 'agy') return metadata.agySessionId ?? null
-        if (flavor === 'cursor') return metadata.cursorSessionId ?? null
-        if (flavor === 'kimi') return metadata.kimiSessionId ?? null
-        if (flavor === 'copilot') return metadata.copilotSessionId ?? null
-        if (flavor === 'pi') return metadata.piSessionId ?? null
-        // Current DSH ACP profiles resume persisted sessions through their
-        // `session/resume` method. Never fall through to a stale cross-flavor id.
-        if (flavor === 'dsh') return metadata.dshSessionId ?? null
-
         return metadata.claudeSessionId ?? this.recoverClaudeSessionIdFromMessages(session.id, namespace)
     }
 
@@ -5035,15 +3464,12 @@ export class SyncEngine {
             }
         }
 
-        if (this.archivedForkPending(access.sessionId, namespace)) {
-            return { type: 'error', message: 'Archived fork is pending; retry that fork before resuming', code: 'resume_unavailable' }
-        }
-
         const session = access.session
-        const metadata = session.metadata
-        if (metadata?.codexRuntime?.kind === 'attached') {
-            return { type: 'error', message: 'Open this Codex session on the owning desktop to sync it, or use hapi attach for a manual bridge. HAPI cannot cold-resume it.', code: 'resume_unavailable' }
+        const removedFlavor = getRemovedSessionFlavor(session)
+        if (removedFlavor !== null) {
+            return { type: 'error', message: removedFlavorMessage(removedFlavor), code: FLAVOR_REMOVED_CODE }
         }
+        const metadata = session.metadata
         if (!metadata || typeof metadata.path !== 'string' || metadata.path.length === 0) {
             return { type: 'error', message: 'Session metadata missing path', code: 'resume_unavailable' }
         }
@@ -5150,7 +3576,7 @@ export class SyncEngine {
     ): LocalResumeTargetByAgentResult {
         const candidates: Array<{ session: Session; match: 'current' | 'historical' }> = []
         for (const session of this.getSessionsByNamespace(namespace)) {
-            if (this.resolveFlavor(session) !== 'claude') continue
+            if (getRemovedSessionFlavor(session) !== null) continue
             const metadata = session.metadata
             if (opts?.machineId && metadata?.machineId && metadata.machineId !== opts.machineId) continue
             const match = matchesClaudeSessionId(metadata, agentSessionId)
@@ -5169,7 +3595,7 @@ export class SyncEngine {
         const best = candidates[0]!
         const result = this.resolveLocalResumeTarget(best.session.id, namespace)
         if (result.type === 'error') {
-            return { type: 'error', message: result.message, code: 'resume_unavailable' }
+            return { type: 'error', message: result.message, code: result.code === FLAVOR_REMOVED_CODE ? FLAVOR_REMOVED_CODE : 'resume_unavailable' }
         }
         return { type: 'success', target: result.target, historical: best.match === 'historical' }
     }
@@ -5188,254 +3614,9 @@ export class SyncEngine {
         return undefined
     }
 
-    /**
-     * tiann/hapi#824 — sync-on-open auto-migration. Returns the (possibly
-     * refreshed-from-cache) session. If the session is a legacy stream-json
-     * Cursor session AND the env flag is on, attempts a transplant migration
-     * synchronously before the caller spawns the runner.
-     *
-     * The migrator's verify probe runs in an isolated HAPI_HOME (see
-     * verifyInTempHome), so this method is safe to call even when other ACP
-     * transports are alive on the host: per tiann/hapi#832, two `agent acp`
-     * processes coexist on the same host without conflict, and swear01's
-     * tiann/hapi#835 refactors the agent-acp-active lock into a cross-process
-     * refcount that explicitly supports this. We rely on #835 landing before
-     * this PR — see manifest layer ordering and the dependency note in
-     * PR #34's body.
-     *
-     * Failure modes are all soft — the session is returned unchanged and the
-     * caller proceeds with the legacy launcher.
-     */
-    private async maybeAutoMigrateLegacyCursorSession(session: Session, namespace: string): Promise<Session> {
-        const md = session.metadata
-        const flagRaw = process.env.HAPI_CURSOR_LEGACY_AUTO_MIGRATE?.trim().toLowerCase() ?? ''
-        console.info('[auto-migrate] considering', {
-            sessionId: session.id,
-            flavor: md?.flavor ?? null,
-            proto: md?.cursorSessionProtocol ?? null,
-            hasCursorId: typeof md?.cursorSessionId === 'string' && md.cursorSessionId.length > 0,
-            envFlag: flagRaw === '' ? '(unset; default on)' : flagRaw
-        })
-
-        if (flagRaw === '0' || flagRaw === 'false' || flagRaw === 'no' || flagRaw === 'off') {
-            console.info('[auto-migrate] skipped: env flag disabled', { sessionId: session.id })
-            return session
-        }
-        if (!md || md.flavor !== 'cursor') {
-            console.info('[auto-migrate] skipped: not a cursor session', { sessionId: session.id, flavor: md?.flavor ?? null })
-            return session
-        }
-        if (md.cursorSessionProtocol === 'acp') {
-            console.info('[auto-migrate] skipped: already ACP', { sessionId: session.id })
-            return session
-        }
-        if (typeof md.cursorSessionId !== 'string' || md.cursorSessionId.length === 0) {
-            console.info('[auto-migrate] skipped: no cursorSessionId', { sessionId: session.id })
-            return session
-        }
-
-        console.info('[auto-migrate] starting transplant', { sessionId: session.id, cursorSessionId: md.cursorSessionId })
-        // UX A++: surface the migration to the user via a banner in the
-        // web UI. We set `cursorMigrationState='in_progress'` on the row
-        // BEFORE the long-running transplant; the sessionCache.refresh()
-        // call emits a `session-updated` SSE event the web client uses to
-        // render the banner. The flag is cleared on success by the same
-        // metadata write that flips cursorSessionProtocol to 'acp' (see
-        // flipCursorSessionProtocolToAcp) so the banner disappears in the
-        // same render tick the chat re-renders as ACP — no flicker. On
-        // failure we clear the flag explicitly in the catch path below.
-        const flagSet = this.setCursorMigrationStateInProgress(session.id, namespace)
-        let bannerCleanupNeeded = flagSet
-        try {
-            const migrator = this.buildMigratorForRequest({})
-            // Codex #34 P2 (round 13): for inactive rows whose metadata
-            // still reads `lifecycleState === 'running'` (e.g. orphaned by
-            // a hub crash where the lifecycle transition didn't land), the
-            // migrator's preflight refuses with `running_refused` unless
-            // `forceArchiveRunning` is true. resumeSession's caller-side
-            // guard already ensured `session.active === false` (see the
-            // early-return above), so we know there's no runner to yank;
-            // the `running` lifecycle is stale metadata, not a live agent.
-            // This is exactly the stale-row case the sync-on-open path is
-            // meant to clean up — refusing here would defeat the whole
-            // point and silently fall back to the legacy launcher forever.
-            const outcome = await migrator.migrateOne(session, { forceArchiveRunning: true })
-            if (outcome.ok) {
-                console.info('[auto-migrate] success', {
-                    sessionId: session.id,
-                    cursorSessionId: md.cursorSessionId,
-                    acpSessionId: outcome.acpSessionId,
-                    durationMs: outcome.durationMs,
-                    sourceRemoved: outcome.sourceRemoved,
-                    replayNotifications: outcome.replayNotifications,
-                    lastUsedModelPreserved: outcome.lastUsedModelPreserved
-                })
-                // Successful migration already cleared the flag atomically
-                // in flipCursorSessionProtocolToAcp; skip the cleanup write.
-                bannerCleanupNeeded = false
-                const refreshed = this.sessionCache.getSessionByNamespace(session.id, namespace)
-                if (refreshed) return refreshed
-                return session
-            }
-            // tiann/hapi#872: ambiguous source store OR size-mismatch
-            // means the migrator refused to transplant likely-alien
-            // content. Surface this to the UI banner instead of silently
-            // clearing the in-progress flag, so the operator can act
-            // (verify which workspace-hash drawer holds the real history,
-            // delete the stale siblings, retry) rather than have us
-            // silently fall back to the legacy launcher and pretend the
-            // ambiguity never happened.
-            if (outcome.reason === 'ambiguous_legacy_store' || outcome.reason === 'size_mismatch') {
-                console.warn('[auto-migrate] refusing to transplant; surfacing ambiguous banner', {
-                    sessionId: session.id,
-                    reason: outcome.reason,
-                    message: outcome.message
-                })
-                const promoted = this.setCursorMigrationStateAmbiguous(session.id, namespace)
-                if (promoted) {
-                    // We replaced the in-progress flag with the
-                    // ambiguous flag; the cleanup write below would
-                    // wipe both, so suppress it.
-                    bannerCleanupNeeded = false
-                } else {
-                    // Promotion to 'ambiguous' failed (cache miss, repeated
-                    // version-mismatch, or non-version write failure). The
-                    // operator-facing warning above already fired; the
-                    // finally{} block will fall through to clear the
-                    // in-progress flag so the user is not left with a
-                    // permanent "Upgrading..." banner. Log so the gap is
-                    // diagnosable from journalctl. tiann/hapi#872.
-                    console.warn('[auto-migrate] failed to promote cursorMigrationState to "ambiguous"; banner will clear via cleanup', {
-                        sessionId: session.id,
-                        reason: outcome.reason
-                    })
-                }
-                return session
-            }
-            // Soft fail — log and let the legacy launcher handle it.
-            console.info('[auto-migrate] legacy cursor session left as stream-json', {
-                sessionId: session.id,
-                reason: outcome.reason,
-                message: outcome.message
-            })
-        } catch (err) {
-            console.warn('[auto-migrate] unexpected error; falling back to legacy launcher', {
-                sessionId: session.id,
-                err: err instanceof Error ? err.message : String(err)
-            })
-        } finally {
-            // Failure or exception path: clear the in-progress banner flag
-            // so the user isn't left with a permanent "Upgrading..." banner
-            // even though we silently fell back to the legacy launcher.
-            if (bannerCleanupNeeded) {
-                this.clearCursorMigrationState(session.id, namespace)
-            }
-        }
-        return session
-    }
-
-    /**
-     * Replace `cursorMigrationState='in_progress'` with `'ambiguous'` so
-     * the web banner can switch from "Upgrading..." to "Manual resolution
-     * needed". Returns true if the new flag persisted. tiann/hapi#872.
-     */
-    private setCursorMigrationStateAmbiguous(sessionId: string, namespace: string): boolean {
-        for (let attempt = 0; attempt < 2; attempt += 1) {
-            const latest = this.sessionCache.getSessionByNamespace(sessionId, namespace)
-                ?? this.sessionCache.refreshSession(sessionId)
-            if (!latest?.metadata) return false
-            if (latest.metadata.cursorMigrationState === 'ambiguous') return true
-            const nextMetadata = { ...latest.metadata, cursorMigrationState: 'ambiguous' as const }
-            const result = this.store.sessions.updateSessionMetadata(
-                sessionId,
-                nextMetadata,
-                latest.metadataVersion,
-                namespace,
-                { touchUpdatedAt: false }
-            )
-            if (result.result === 'success') {
-                this.sessionCache.refreshSession(sessionId)
-                return true
-            }
-            if (result.result === 'version-mismatch') {
-                this.sessionCache.refreshSession(sessionId)
-                continue
-            }
-            return false
-        }
-        return false
-    }
-
-    /**
-     * Set `metadata.cursorMigrationState='in_progress'` on the session row
-     * with a single retry on version-mismatch. Returns true if the flag was
-     * persisted (so the caller knows the finally-cleanup is required), false
-     * if the write failed entirely — in which case the banner never appeared
-     * and there's nothing to clean up. UX A++ helper for the auto-migrate
-     * banner; see maybeAutoMigrateLegacyCursorSession.
-     */
-    private setCursorMigrationStateInProgress(sessionId: string, namespace: string): boolean {
-        for (let attempt = 0; attempt < 2; attempt += 1) {
-            const latest = this.sessionCache.getSessionByNamespace(sessionId, namespace)
-                ?? this.sessionCache.refreshSession(sessionId)
-            if (!latest?.metadata) return false
-            if (latest.metadata.cursorMigrationState === 'in_progress') return true
-            const nextMetadata = { ...latest.metadata, cursorMigrationState: 'in_progress' as const }
-            const result = this.store.sessions.updateSessionMetadata(
-                sessionId,
-                nextMetadata,
-                latest.metadataVersion,
-                namespace,
-                { touchUpdatedAt: false }
-            )
-            if (result.result === 'success') {
-                this.sessionCache.refreshSession(sessionId)
-                return true
-            }
-            if (result.result === 'version-mismatch') {
-                this.sessionCache.refreshSession(sessionId)
-                continue
-            }
-            return false
-        }
-        return false
-    }
-
-    /**
-     * Clear `metadata.cursorMigrationState` (failure / exception cleanup).
-     * Idempotent; safe to call when the flag was never set. UX A++ helper.
-     */
-    private clearCursorMigrationState(sessionId: string, namespace: string): void {
-        for (let attempt = 0; attempt < 2; attempt += 1) {
-            const latest = this.sessionCache.getSessionByNamespace(sessionId, namespace)
-                ?? this.sessionCache.refreshSession(sessionId)
-            if (!latest?.metadata) return
-            if (latest.metadata.cursorMigrationState === undefined) return
-            const nextMetadata: typeof latest.metadata = { ...latest.metadata }
-            delete nextMetadata.cursorMigrationState
-            const result = this.store.sessions.updateSessionMetadata(
-                sessionId,
-                nextMetadata,
-                latest.metadataVersion,
-                namespace,
-                { touchUpdatedAt: false }
-            )
-            if (result.result === 'success') {
-                this.sessionCache.refreshSession(sessionId)
-                return
-            }
-            if (result.result === 'version-mismatch') {
-                this.sessionCache.refreshSession(sessionId)
-                continue
-            }
-            return
-        }
-    }
-
     /** Inactive session with directory path but no agent thread and no prior user turn. */
     private canFreshSpawnNeverStartedSession(session: Session, sessionId: string, namespace: string): boolean {
         const metadata = session.metadata
-        if (metadata?.codexRuntime?.kind === 'attached') return false
         if (!metadata || typeof metadata.path !== 'string' || metadata.path.length === 0) {
             return false
         }
@@ -5445,33 +3626,7 @@ export class SyncEngine {
         return this.store.messages.getFirstMessages(sessionId, 1).length === 0
     }
 
-    private isOpenCodeClearSource(session: Session): boolean {
-        const metadata = session.metadata
-        return metadata?.flavor === 'opencode'
-            && (metadata.archiveReason === 'Cleared by /clear'
-                || (metadata.opencodeClearOperation !== undefined && metadata.opencodeClearOperation.state !== 'aborted')
-                || metadata.supersededBySessionId !== undefined)
-    }
-
-    private async recoverInactiveReservedClear(session: Session, namespace: string): Promise<boolean> {
-        const operation = session.metadata?.opencodeClearOperation
-        const machineId = session.metadata?.machineId
-        if (session.active || operation?.state !== 'reserved' || !machineId) return false
-        try {
-            const status = await this.rpcGateway.stopRunnerSession(machineId, session.id)
-            if (status === 'still_alive' || status === 'unknown') return false
-            return this.abortOpenCodeClearSession(
-                session.id, namespace, operation.replacementSessionId, 'reserved', true
-            ).type === 'success'
-        } catch {
-            return false
-        }
-    }
-
     async resumeSession(sessionId: string, namespace: string, opts?: { permissionMode?: PermissionMode }): Promise<ResumeSessionResult> {
-        if (this.archivedForkPending(sessionId, namespace)) {
-            return { type: 'error', message: 'Archived fork is in progress; retry the fork before reopening', code: 'resume_failed' }
-        }
         const isPty = this.isPtySession(sessionId, namespace)
         if (!isPty) {
             const existing = this.resumeTails.get(sessionId)
@@ -5479,7 +3634,7 @@ export class SyncEngine {
         }
 
         if (this.historyActionsInFlight.has(sessionId)) {
-            return { type: 'error', message: 'Archived fork is in progress; retry the fork before reopening', code: 'resume_failed' }
+            return { type: 'error', message: 'A conversation history action is in progress; retry reopening when it finishes', code: 'resume_failed' }
         }
         this.historyActionsInFlight.add(sessionId)
         const promise = (async () => {
@@ -5507,19 +3662,10 @@ export class SyncEngine {
         }
 
         let initialSession = access.session
-        if (initialSession.metadata?.codexResumePending) {
-            if (!await this.reconcileCodexResume(initialSession)) return { type: 'error', message: 'Codex resume startup is still unconfirmed', code: 'resume_failed', rollbackSafe: false }
-            initialSession = this.sessionCache.getSessionByNamespace(sessionId, namespace) ?? initialSession
-        }
-        if (await this.recoverInactiveReservedClear(initialSession, namespace)) {
-            initialSession = this.sessionCache.getSessionByNamespace(sessionId, namespace) ?? initialSession
-        }
-        if (this.isOpenCodeClearSource(initialSession)) {
-            return {
-                type: 'error',
-                message: 'This OpenCode session was replaced by /clear',
-                code: 'resume_unavailable'
-            }
+        // Legacy read-only gate: a removed agent's session is never restarted.
+        const removedFlavor = getRemovedSessionFlavor(initialSession)
+        if (removedFlavor !== null) {
+            return { type: 'error', message: removedFlavorMessage(removedFlavor), code: FLAVOR_REMOVED_CODE }
         }
         const initialPtyMode =
             (initialSession.agentState as { startingMode?: 'local' | 'remote' | 'pty' } | null)?.startingMode === 'pty'
@@ -5550,14 +3696,7 @@ export class SyncEngine {
             return { type: 'success', sessionId: access.sessionId }
         }
 
-        // tiann/hapi#824 — invisible, automatic, per-session ACP migration on
-        // first open. If this is a legacy stream-json Cursor session and we
-        // can safely migrate it right now (no other agent acp transport
-        // would block the post-migration ACP launcher), run the transplant
-        // synchronously before resuming. The user sees the regular session
-        // loading state for ~3–5s longer; the session opens as ACP.
-        const session = await this.maybeAutoMigrateLegacyCursorSession(initialSession, namespace)
-
+        const session = initialSession
         const targetResult = this.resolveLocalResumeTarget(access.sessionId, namespace)
         let flavor: AgentFlavor
         let resumeToken: string | undefined
@@ -5581,78 +3720,9 @@ export class SyncEngine {
 
         const metadata = session.metadata!
 
-        const targetMachine = this.resolveOnlineMachineForSession(
-            session,
-            namespace,
-            {
-                strictMachineId: flavor === 'cursor'
-                    || ((flavor === 'pi' || flavor === 'opencode' || flavor === 'dsh') && resumeToken !== undefined)
-            }
-        )
+        const targetMachine = this.resolveOnlineMachineForSession(session, namespace)
         if (!targetMachine) {
             return { type: 'error', message: 'No machine online', code: 'no_machine_online' }
-        }
-
-        if (flavor === 'pi' && resumeToken && targetMachine.runnerState?.capabilities?.piExistingSessionResume !== true) {
-            return { type: 'error', message: 'Pi resume requires an upgraded runner', code: 'resume_failed' }
-        }
-
-        const requiresPiNativeReady = flavor === 'pi' && resumeToken !== undefined
-        if (requiresPiNativeReady) {
-            if (this.isPiResumeBlocked(access.sessionId)) {
-                return { type: 'error', message: 'Pi resume is already in progress', code: 'resume_failed' }
-            }
-            this.piResumeInFlightIds.add(access.sessionId)
-            this.sessionReadyIds.delete(access.sessionId)
-            try {
-                await this.writePiResumeAttempt(access.sessionId, namespace, {
-                    state: 'resuming',
-                    machineId: targetMachine.id,
-                    startedAt: Date.now(),
-                    archiveSnapshot: {
-                        lifecycleState: metadata.lifecycleState,
-                        lifecycleStateSince: metadata.lifecycleStateSince,
-                        archivedBy: metadata.archivedBy,
-                        archiveReason: metadata.archiveReason,
-                    },
-                })
-            } catch {
-                this.piResumeInFlightIds.delete(access.sessionId)
-                return { type: 'error', message: 'Failed to record Pi resume attempt', code: 'resume_failed' }
-            }
-        }
-
-        if (flavor === 'cursor' && resumeToken) {
-            try {
-                const chatStatus = await this.rpcGateway.getCursorChatStoreStatus(
-                    targetMachine.id,
-                    directory,
-                    resumeToken,
-                    metadata.homeDir
-                )
-                if (!chatStatus.onDisk) {
-                    return {
-                        type: 'error',
-                        message: 'Cursor chat data is no longer available on the recorded machine',
-                        code: 'resume_unavailable'
-                    }
-                }
-                // Thread dir without store.db: nothing was ever persisted, so
-                // there is nothing to resume; start a fresh Cursor thread.
-                if (chatStatus.store === 'empty') {
-                    resumeToken = undefined
-                }
-            } catch (error) {
-                // Soft-fail on probe skew / missing handler (#1084): definitive
-                // onDisk:false still blocks above; probe errors must not be
-                // reported as missing chat data.
-                const message = error instanceof Error ? error.message : 'Failed to inspect Cursor chat store'
-                console.warn('[resume] Cursor chat-store probe failed; proceeding with reopen attempt', {
-                    sessionId: access.sessionId,
-                    machineId: targetMachine.id,
-                    message
-                })
-            }
         }
 
         const metadataPermissionMode = session.metadata?.preferredPermissionMode
@@ -5693,11 +3763,10 @@ export class SyncEngine {
             // replacement process's readiness barrier.
             this.sessionReadyIds.delete(access.sessionId)
         }
-        let piResumeSucceeded = false
         let ptyResumeSucceeded = false
         try {
             // #1911 M1: clear archived lifecycle immediately before spawn so the
-            // CLI is not refused / cannot CAS-resurrect. Pi/PTY attempt rows
+            // CLI is not refused / cannot CAS-resurrect. The PTY attempt row
             // above already captured archiveSnapshot while the row was archived.
             const liveBeforeSpawn = this.sessionCache.getSessionByNamespace(access.sessionId, namespace)
                 ?? this.sessionCache.refreshSession(access.sessionId)
@@ -5710,10 +3779,6 @@ export class SyncEngine {
                 }
             }
 
-            if (flavor === 'codex' && resumeToken) {
-                this.sessionReadyIds.delete(access.sessionId)
-                this.writeCodexResumePending(access.sessionId, namespace, { machineId: targetMachine.id, nativeSessionId: resumeToken })
-            }
             const spawnResult = await this.rpcGateway.spawnSession(
                 targetMachine.id,
                 directory,
@@ -5728,49 +3793,11 @@ export class SyncEngine {
                 preferredPermissionMode,
                 session.serviceTier ?? undefined,
                 access.sessionId,
-                session.collaborationMode ?? undefined,
-                session.copilotAgentMode ?? undefined,
                 resumedStartingMode
             )
 
             if (spawnResult.type !== 'success') {
-                if (flavor === 'codex' && resumeToken) {
-                    if (spawnResult.childStarted === false) this.writeCodexResumePending(access.sessionId, namespace, undefined)
-                    else return { type: 'error', message: spawnResult.message, code: 'resume_failed', rollbackSafe: false }
-                }
-                if (requiresPiNativeReady) {
-                    const stopped = await this.terminateInPlacePiResume(
-                        targetMachine.id,
-                        access.sessionId,
-                        namespace
-                    )
-                    if (!stopped) {
-                        await this.quarantinePiResume(access.sessionId, namespace, targetMachine.id)
-                        return {
-                            type: 'error',
-                            message: spawnResult.message,
-                            code: 'resume_failed',
-                            rollbackSafe: false,
-                        }
-                    }
-                }
                 return { type: 'error', message: spawnResult.message, code: 'resume_failed' }
-            }
-
-            if (requiresPiNativeReady && spawnResult.sessionId !== access.sessionId) {
-                const removed = await this.terminateUnexpectedPiTemp(
-                    targetMachine.id,
-                    spawnResult.sessionId,
-                    access.sessionId,
-                    namespace
-                )
-                return {
-                    type: 'error',
-                    message: removed
-                        ? 'Pi runner created an unexpected session; upgrade the runner and retry'
-                        : 'Pi runner created an unexpected live session; upgrade the runner and retry',
-                    code: 'resume_failed'
-                }
             }
 
             const becameActive = await this.waitForSessionActive(spawnResult.sessionId)
@@ -5790,31 +3817,13 @@ export class SyncEngine {
                         }
                     }
                 }
-                if (requiresPiNativeReady) {
-                    const inactive = await this.terminateInPlacePiResume(
-                        targetMachine.id,
-                        access.sessionId,
-                        namespace
-                    )
-                    if (!inactive) {
-                        await this.quarantinePiResume(access.sessionId, namespace, targetMachine.id)
-                        return { type: 'error', message: 'Pi resume failed and the child is still active', code: 'resume_failed', rollbackSafe: false }
-                    }
-                }
                 return { type: 'error', message: 'Session failed to become active', code: 'resume_failed' }
             }
 
-            const needsReadyBeforeSuccess = resumedStartingMode === 'pty'
-                || requiresPiNativeReady
-                || (
-                    spawnResult.sessionId !== access.sessionId
-                    && flavor === 'cursor'
-                    && metadata.cursorSessionProtocol === 'acp'
-                )
-            if (needsReadyBeforeSuccess) {
+            if (resumedStartingMode === 'pty') {
                 const readyResult = await this.waitForSessionReady(spawnResult.sessionId)
                 if (readyResult !== 'ready') {
-                    if (resumedStartingMode === 'pty' && readyResult === 'timeout') {
+                    if (readyResult === 'timeout') {
                         let status: 'stopped' | 'already_gone' | 'still_alive' | 'unknown'
                         try {
                             status = await this.rpcGateway.stopRunnerSession(
@@ -5857,43 +3866,22 @@ export class SyncEngine {
                             }
                         }
                     }
-                    if (requiresPiNativeReady && readyResult !== 'ended') {
-                        const inactive = await this.terminateInPlacePiResume(
-                            targetMachine.id,
-                            access.sessionId,
-                            namespace
-                        )
-                        if (!inactive) {
-                            await this.quarantinePiResume(access.sessionId, namespace, targetMachine.id)
-                            return { type: 'error', message: 'Pi native resume timed out and the child is still active', code: 'resume_failed', rollbackSafe: false }
+                    try {
+                        // Child stopped after timeout — restore archive from
+                        // the attempt snapshot (clear-before-spawn already ran).
+                        await this.writePtyResumeAttempt(access.sessionId, namespace, null, true)
+                    } catch {
+                        this.ptyResumeQuarantinedIds.add(access.sessionId)
+                        return {
+                            type: 'error',
+                            message: 'PTY resume failed and cleanup metadata could not be cleared',
+                            code: 'resume_failed',
+                            rollbackSafe: false,
                         }
                     }
-                    if (resumedStartingMode === 'pty') {
-                        try {
-                            // Child stopped after timeout — restore archive from
-                            // the attempt snapshot (clear-before-spawn already ran).
-                            await this.writePtyResumeAttempt(access.sessionId, namespace, null, true)
-                        } catch {
-                            this.ptyResumeQuarantinedIds.add(access.sessionId)
-                            return {
-                                type: 'error',
-                                message: 'PTY resume failed and cleanup metadata could not be cleared',
-                                code: 'resume_failed',
-                                rollbackSafe: false,
-                            }
-                        }
-                    }
-                    const message = flavor === 'pi'
-                        ? readyResult === 'ended'
-                            ? 'Pi session ended before native resume completed'
-                            : 'Pi session failed to become native-ready'
-                        : resumedStartingMode === 'pty'
-                            ? readyResult === 'ended'
-                                ? 'Session ended before the agent PTY became ready'
-                                : 'Session failed to become ready'
-                        : readyResult === 'ended'
-                            ? 'Session ended before Cursor ACP load completed'
-                            : 'Session failed to become ready'
+                    const message = readyResult === 'ended'
+                        ? 'Session ended before the agent PTY became ready'
+                        : 'Session failed to become ready'
                     return { type: 'error', message, code: 'resume_failed' }
                 }
             }
@@ -5913,8 +3901,6 @@ export class SyncEngine {
             }
 
             this.sessionCache.markSessionActive(spawnResult.sessionId)
-            piResumeSucceeded = true
-            if (requiresPiNativeReady) await this.writePiResumeAttempt(access.sessionId, namespace, null)
             if (resumedStartingMode === 'pty') {
                 try {
                     await this.writePtyResumeAttempt(access.sessionId, namespace, null)
@@ -5946,15 +3932,6 @@ export class SyncEngine {
                     await this.writePtyResumeAttempt(access.sessionId, namespace, null, true).catch(() => {})
                 }
             }
-            if (requiresPiNativeReady) {
-                this.piResumeInFlightIds.delete(access.sessionId)
-                if (!piResumeSucceeded && this.sessionCache.getSession(access.sessionId)?.metadata?.piResumeAttempt?.state === 'resuming') {
-                    await this.writePiResumeAttempt(access.sessionId, namespace, null, true).catch(() => {})
-                }
-                if (piResumeSucceeded) {
-                    this.triggerDedupIfNeeded(access.sessionId)
-                }
-            }
         }
     }
 
@@ -5964,25 +3941,18 @@ export class SyncEngine {
      * Behaviour:
      * - Active session: idempotent no-op (`resumed: false`).
      * - Non-archived inactive session: forwards to `resumeSession` without touching metadata.
-     * - Archived session: validates that the agent has enough metadata to resume (Cursor
-     *   sessions require a `cursorSessionId` once they have any messages), clears the
-     *   archive metadata (`lifecycleState`, `archivedBy`, `archiveReason`), defaults the
-     *   Cursor protocol to `stream-json` for pre-#799 sessions, then forwards to
-     *   `resumeSession`. The CLI's `sessionFactory` will re-stamp `lifecycleState='running'`
+     * - Session of a removed agent flavor: refused with `flavor_removed` (read-only).
+     * - Archived session: clears the archive metadata (`lifecycleState`, `archivedBy`,
+     *   `archiveReason`), then forwards to `resumeSession`. The CLI's `sessionFactory` will re-stamp `lifecycleState='running'`
      *   when it boots, so we do not pre-write that here.
      *
      * Failure rollback: if `resumeSession` fails (no machine online, spawn timeout, etc.)
      * the archive snapshot is restored so the operator can retry without losing
      * `archiveReason`/`archivedBy`/`lifecycleState` and the UI still shows the row as
      * archived rather than a dangling inactive non-archived ghost.
-     *
-     * Returns `incomplete` (HTTP 422 from the route layer) when the agent metadata
-     * needed to resume is missing.
+
      */
     async reopenSession(sessionId: string, namespace: string): Promise<ReopenSessionResult> {
-        if (this.archivedForkPending(sessionId, namespace)) {
-            return { type: 'error', message: 'Archived fork is in progress; retry the fork before reopening', code: 'resume_failed' }
-        }
         const isPty = this.isPtySession(sessionId, namespace)
         if (!isPty) {
             const existing = this.reopenTails.get(sessionId)
@@ -5998,7 +3968,7 @@ export class SyncEngine {
         }
 
         if (this.historyActionsInFlight.has(sessionId)) {
-            return { type: 'error', message: 'Archived fork is in progress; retry the fork before reopening', code: 'resume_failed' }
+            return { type: 'error', message: 'A conversation history action is in progress; retry reopening when it finishes', code: 'resume_failed' }
         }
         this.historyActionsInFlight.add(sessionId)
         const promise = (async () => {
@@ -6026,12 +3996,10 @@ export class SyncEngine {
         }
 
         let session = access.session
-        if (session.metadata?.codexResumePending) {
-            const result = await this.resumeSessionUnlocked(sessionId, namespace)
-            return result.type === 'error' ? result : { type: 'success', sessionId: result.sessionId, resumed: true }
-        }
-        if (await this.recoverInactiveReservedClear(session, namespace)) {
-            session = this.sessionCache.getSessionByNamespace(sessionId, namespace) ?? session
+        // Legacy read-only gate: a removed agent's session is never restarted.
+        const removedFlavor = getRemovedSessionFlavor(session)
+        if (removedFlavor !== null) {
+            return { type: 'error', message: removedFlavorMessage(removedFlavor), code: FLAVOR_REMOVED_CODE }
         }
         let metadata = session.metadata
         const isPtyResume =
@@ -6060,31 +4028,6 @@ export class SyncEngine {
             metadata = session.metadata
         }
 
-        if (this.isOpenCodeClearSource(session)) {
-            return {
-                type: 'error',
-                message: 'This OpenCode session was replaced by /clear',
-                code: 'resume_unavailable'
-            }
-        }
-
-        if (metadata?.flavor === 'pi' && this.isPiResumeBlocked(access.sessionId)) {
-            if (session.active) {
-                return { type: 'error', message: 'Pi resume is already in progress', code: 'resume_failed' }
-            }
-            if (metadata.piResumeAttempt && !this.piResumeInFlightIds.has(access.sessionId)) {
-                const reconciled = await this.reconcilePersistedPiResumeAttempt(session)
-                return {
-                    type: 'error',
-                    message: reconciled
-                        ? 'Previous Pi resume attempt was cleaned up; retry'
-                        : 'Pi resume is already in progress',
-                    code: 'resume_failed'
-                }
-            }
-            return { type: 'error', message: 'Pi resume is already in progress', code: 'resume_failed' }
-        }
-
         if (session.active) {
             return { type: 'success', sessionId: access.sessionId, resumed: false }
         }
@@ -6092,17 +4035,6 @@ export class SyncEngine {
         const isArchived = metadata?.lifecycleState === 'archived'
 
         if (isArchived && metadata) {
-            if (metadata.flavor === 'cursor' && !metadata.cursorSessionId) {
-                const hasMessages = this.store.messages.getFirstMessages(access.sessionId, 1).length > 0
-                if (hasMessages) {
-                    return {
-                        type: 'incomplete',
-                        message: 'Cursor session id is missing from metadata; reopen requires the original cursor chat id',
-                        missing: ['cursorSessionId']
-                    }
-                }
-            }
-
             const archiveSnapshot = {
                 lifecycleState: metadata.lifecycleState,
                 archivedBy: metadata.archivedBy,
@@ -6111,12 +4043,12 @@ export class SyncEngine {
             }
 
             // #1911 M1: clear runs inside resumeSession immediately before spawn
-            // (after Pi/PTY attempt rows capture archiveSnapshot). Hub restart
+            // (after the PTY attempt row captures archiveSnapshot). Hub restart
             // between clear and spawn leaves a non-archived inactive row;
             // archiveSnapshot still rolls back on resume failure while alive.
             const resumeResult = await this.resumeSessionUnlocked(access.sessionId, namespace)
             if (resumeResult.type === 'error') {
-                // Never restore archived metadata over a live Pi child. A live
+                // Never restore archived metadata over a live child. A live
                 // row blocks retry by itself and must remain visible as active.
                 const current = this.sessionCache.getSessionByNamespace(access.sessionId, namespace)
                 if (resumeResult.rollbackSafe !== false && !current?.active) {
@@ -6129,18 +4061,7 @@ export class SyncEngine {
                 return resumeResult
             }
 
-            const after = this.sessionCache.getSessionByNamespace(access.sessionId, namespace)?.metadata
-            const cursorSessionProtocol = after?.flavor === 'cursor'
-                && (after.cursorSessionProtocol === 'acp' || after.cursorSessionProtocol === 'stream-json')
-                ? after.cursorSessionProtocol
-                : undefined
-
-            return {
-                type: 'success',
-                sessionId: resumeResult.sessionId,
-                resumed: true,
-                ...(cursorSessionProtocol ? { cursorSessionProtocol } : {})
-            }
+            return { type: 'success', sessionId: resumeResult.sessionId, resumed: true }
         }
 
         // Not active and not archived (e.g. brand-new session that has not yet connected,
@@ -6155,7 +4076,6 @@ export class SyncEngine {
     }
 
     async handoffSessionToLocal(sessionId: string, namespace: string): Promise<LocalHandoffResult> {
-        if (this.openCodeRewindPending(sessionId)) throw new Error('OpenCode rewind requires reconciliation')
         const access = this.sessionCache.resolveSessionAccess(sessionId, namespace)
         if (!access.ok) {
             return {
@@ -6213,57 +4133,6 @@ export class SyncEngine {
         return null
     }
 
-    private recoverCodexSessionIdFromMessages(sessionId: string, namespace: string): string | null {
-        const messages = this.messageService.getMessages(sessionId, 200)
-        for (let i = messages.length - 1; i >= 0; i -= 1) {
-            const content = messages[i].content
-            if (this.isCodexContextResetMessage(content)) return null
-
-            const found = this.extractCodexParentThreadId(content)
-            if (!found) continue
-
-            return this.persistRecoveredAgentSessionId(sessionId, namespace, 'codexSessionId', found)
-        }
-        return null
-    }
-
-    private isCodexContextResetMessage(value: unknown): boolean {
-        const message = asRecord(value)
-        const content = asRecord(message?.content)
-        const event = asRecord(content?.data)
-        return message?.role === 'agent'
-            && content?.type === 'event'
-            && event?.type === 'message'
-            && event.message === 'Context was reset'
-    }
-
-    private extractCodexParentThreadId(value: unknown): string | null {
-        const message = asRecord(value)
-        const content = asRecord(message?.content)
-        const event = asRecord(content?.data)
-        if (message?.role !== 'agent' || content?.type !== 'codex' || !event) {
-            return null
-        }
-
-        const scope = asRecord(event.scope)
-        const roles = [event.scope_role, event.scopeRole, scope?.role]
-            .filter((role) => role !== undefined)
-        if (roles.length === 0 || roles.some((role) => role !== 'parent')) {
-            return null
-        }
-
-        const threadIds: string[] = []
-        for (const threadId of [event.thread_id, event.threadId, scope?.thread_id, scope?.threadId]) {
-            if (threadId === undefined) continue
-
-            const normalized = this.normalizeAgentSessionId(threadId)
-            if (!normalized) return null
-            threadIds.push(normalized)
-        }
-        const uniqueThreadIds = [...new Set(threadIds)]
-        return uniqueThreadIds.length === 1 ? uniqueThreadIds[0] : null
-    }
-
     private extractClaudeSessionId(value: unknown): string | null {
         if (!value || typeof value !== 'object') {
             return null
@@ -6303,7 +4172,7 @@ export class SyncEngine {
     private persistRecoveredAgentSessionId(
         sessionId: string,
         namespace: string,
-        field: 'claudeSessionId' | 'codexSessionId',
+        field: 'claudeSessionId',
         agentSessionId: string
     ): string {
         for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -6345,186 +4214,7 @@ export class SyncEngine {
         prev: Session['metadata'] | null,
         next: NonNullable<Session['metadata']>
     ): boolean {
-        const prevDsh = prev ? resolveConfirmedDshIdentity(prev) : null
-        const nextDsh = resolveConfirmedDshIdentity(next)
-        return prevDsh?.machineId === nextDsh?.machineId
-            && prevDsh?.sessionId === nextDsh?.sessionId
-            && (prev?.codexSessionId ?? null) === (next.codexSessionId ?? null)
-            && (prev?.claudeSessionId ?? null) === (next.claudeSessionId ?? null)
-            && (prev?.geminiSessionId ?? null) === (next.geminiSessionId ?? null)
-            && (prev?.opencodeSessionId ?? null) === (next.opencodeSessionId ?? null)
-            && (prev?.grokSessionId ?? null) === (next.grokSessionId ?? null)
-            && (prev?.cursorSessionId ?? null) === (next.cursorSessionId ?? null)
-            && (prev?.piSessionId ?? null) === (next.piSessionId ?? null)
-            && (prev?.kimiSessionId ?? null) === (next.kimiSessionId ?? null)
-            && (prev?.agySessionId ?? null) === (next.agySessionId ?? null)
-            && (prev?.copilotSessionId ?? null) === (next.copilotSessionId ?? null)
-    }
-
-    private canRunCursorDedup(session: Session): boolean {
-        if (this.piResumeInFlightIds.has(session.id) || this.piResumeQuarantinedIds.has(session.id)) return false
-        if (session.metadata?.piResumeAttempt) return false
-        if (this.sessionCache.getSessions().some((candidate) => candidate.metadata?.piResumeAttempt?.childSessionId === session.id)) return false
-        const piSessionId = session.metadata?.piSessionId
-        if (piSessionId && this.sessionCache.getSessions().some((candidate) =>
-            candidate.id !== session.id
-            && candidate.namespace === session.namespace
-            && candidate.metadata?.piResumeAttempt !== undefined
-            && candidate.metadata.piSessionId === piSessionId
-        )) return false
-        if (session.metadata?.flavor !== 'cursor') {
-            return true
-        }
-        if (session.metadata?.cursorSessionProtocol !== 'acp') {
-            return true
-        }
-        return this.sessionReadyIds.has(session.id)
-    }
-
-    private async terminateInPlacePiResume(
-        machineId: string,
-        sessionId: string,
-        namespace: string
-    ): Promise<boolean> {
-        const existingAttempt = this.sessionCache.getSession(sessionId)?.metadata?.piResumeAttempt
-        await this.writePiResumeAttempt(sessionId, namespace, {
-            ...existingAttempt,
-            state: 'terminating',
-            machineId,
-            startedAt: Date.now(),
-        })
-        let status: 'stopped' | 'already_gone' | 'still_alive' | 'unknown'
-        try {
-            status = await this.rpcGateway.stopRunnerSession(machineId, sessionId)
-        } catch {
-            status = 'still_alive'
-        }
-
-        await new Promise((resolve) => setTimeout(resolve, 0))
-        const session = this.sessionCache.refreshSession(sessionId) ?? this.sessionCache.getSession(sessionId)
-        const attemptClearedByEnd = session?.metadata?.piResumeAttempt === undefined
-        if (status === 'still_alive' || status === 'unknown') {
-            if (attemptClearedByEnd) return true
-            return false
-        }
-        if (session?.active) this.handleSessionEnd({ sid: sessionId, time: Date.now(), reason: 'error' })
-        await this.writePiResumeAttempt(sessionId, namespace, null, true).catch(() => {})
-        return true
-    }
-
-    private async terminateUnexpectedPiTemp(
-        machineId: string,
-        sessionId: string,
-        originalSessionId: string,
-        namespace: string
-    ): Promise<boolean> {
-        this.piUnexpectedTempOriginalIds.set(sessionId, originalSessionId)
-        const existingAttempt = this.sessionCache.getSession(originalSessionId)?.metadata?.piResumeAttempt
-        await this.writePiResumeAttempt(originalSessionId, namespace, {
-            ...existingAttempt,
-            state: 'terminating',
-            machineId,
-            startedAt: Date.now(),
-            childSessionId: sessionId,
-        })
-        let status: 'stopped' | 'already_gone' | 'still_alive' | 'unknown'
-        try {
-            status = await this.rpcGateway.stopRunnerSession(machineId, sessionId)
-        } catch {
-            status = 'still_alive'
-        }
-
-        await new Promise((resolve) => setTimeout(resolve, 0))
-        const session = this.sessionCache.refreshSession(sessionId) ?? this.sessionCache.getSession(sessionId)
-        const original = this.sessionCache.refreshSession(originalSessionId) ?? this.sessionCache.getSession(originalSessionId)
-        const attemptClearedByEnd = original?.metadata?.piResumeAttempt === undefined
-        if ((status === 'still_alive' || status === 'unknown') && !attemptClearedByEnd) {
-            await this.writePiResumeAttempt(originalSessionId, namespace, {
-                ...existingAttempt,
-                state: 'quarantined',
-                machineId,
-                startedAt: Date.now(),
-                childSessionId: sessionId,
-            })
-            return false
-        }
-        if (session?.active) this.handleSessionEnd({ sid: sessionId, time: Date.now(), reason: 'error' })
-        const remaining = this.sessionCache.getSession(sessionId)
-        if (remaining && !remaining.active) {
-            await this.sessionCache.deleteSession(sessionId)
-            this.releaseSessionEnumerations(sessionId)
-        }
-        this.piUnexpectedTempOriginalIds.delete(sessionId)
-        await this.writePiResumeAttempt(originalSessionId, namespace, null, true).catch(() => {})
-        return true
-    }
-
-    private async quarantinePiResume(sessionId: string, namespace: string, machineId: string): Promise<void> {
-        this.piResumeQuarantinedIds.add(sessionId)
-        const existingAttempt = this.sessionCache.getSession(sessionId)?.metadata?.piResumeAttempt
-        await this.writePiResumeAttempt(sessionId, namespace, {
-            ...existingAttempt,
-            state: 'quarantined',
-            machineId,
-            startedAt: Date.now(),
-        })
-    }
-
-    private isPiResumeBlocked(sessionId: string): boolean {
-        const metadataAttempt = this.sessionCache.getSession(sessionId)?.metadata?.piResumeAttempt
-        return this.piResumeInFlightIds.has(sessionId)
-            || this.piResumeQuarantinedIds.has(sessionId)
-            || metadataAttempt !== undefined
-            || [...this.piUnexpectedTempOriginalIds.values()].includes(sessionId)
-    }
-
-    private async writePiResumeAttempt(
-        sessionId: string,
-        namespace: string,
-        attempt: PiResumeAttempt | null,
-        restoreArchive = false
-    ): Promise<void> {
-        for (let i = 0; i < 5; i += 1) {
-            const current = this.sessionCache.getSessionByNamespace(sessionId, namespace) ?? this.sessionCache.refreshSession(sessionId)
-            if (!current?.metadata) return
-            const next = { ...current.metadata }
-            if (attempt) next.piResumeAttempt = attempt
-            else {
-                const snapshot = current.metadata.piResumeAttempt?.archiveSnapshot
-                delete next.piResumeAttempt
-                if (restoreArchive && snapshot) {
-                    if (snapshot.lifecycleState === undefined) delete next.lifecycleState
-                    else next.lifecycleState = snapshot.lifecycleState
-                    if (snapshot.lifecycleStateSince === undefined) delete next.lifecycleStateSince
-                    else next.lifecycleStateSince = snapshot.lifecycleStateSince
-                    if (snapshot.archivedBy === undefined) delete next.archivedBy
-                    else next.archivedBy = snapshot.archivedBy
-                    if (snapshot.archiveReason === undefined) delete next.archiveReason
-                    else next.archiveReason = snapshot.archiveReason
-                }
-            }
-            const result = this.store.sessions.updateSessionMetadata(sessionId, next, current.metadataVersion, namespace, { touchUpdatedAt: false })
-            if (result.result === 'success') {
-                this.sessionCache.refreshSession(sessionId)
-                return
-            }
-            if (result.result !== 'version-mismatch') throw new Error('Failed to update Pi resume attempt')
-            this.sessionCache.refreshSession(sessionId)
-        }
-        throw new Error('Pi resume attempt metadata was modified concurrently')
-    }
-
-    private async clearPiAttemptForEndedSession(endedSessionId: string, restoreArchive: boolean): Promise<void> {
-        const ended = this.sessionCache.getSession(endedSessionId)
-        if (ended?.metadata?.piResumeAttempt) {
-            await this.writePiResumeAttempt(endedSessionId, ended.namespace, null, restoreArchive).catch(() => {})
-            return
-        }
-        for (const session of this.sessionCache.getSessions()) {
-            if (session.metadata?.piResumeAttempt?.childSessionId === endedSessionId) {
-                await this.writePiResumeAttempt(session.id, session.namespace, null, true).catch(() => {})
-            }
-        }
+        return (prev?.claudeSessionId ?? null) === (next.claudeSessionId ?? null)
     }
 
     private async writePtyResumeAttempt(
@@ -6597,33 +4287,6 @@ export class SyncEngine {
         }
     }
 
-    private async reconcilePersistedPiResumeAttempt(session: Session): Promise<boolean> {
-        const attempt = session.metadata?.piResumeAttempt
-        if (!attempt) return true
-        const childSessionId = attempt.childSessionId ?? session.id
-        let status: 'stopped' | 'already_gone' | 'still_alive' | 'unknown'
-        try {
-            status = await this.rpcGateway.stopRunnerSession(attempt.machineId, childSessionId)
-        } catch {
-            return false
-        }
-        if (status === 'still_alive' || status === 'unknown') return false
-
-        const child = this.sessionCache.getSession(childSessionId)
-        if (child?.active) this.handleSessionEnd({ sid: childSessionId, time: Date.now(), reason: 'error' })
-        if (childSessionId !== session.id) {
-            const remaining = this.sessionCache.getSession(childSessionId)
-            if (remaining && !remaining.active) {
-                await this.sessionCache.deleteSession(childSessionId)
-                this.releaseSessionEnumerations(childSessionId)
-            }
-        }
-        await this.writePiResumeAttempt(session.id, session.namespace, null, true)
-        this.piResumeQuarantinedIds.delete(session.id)
-        this.piUnexpectedTempOriginalIds.delete(childSessionId)
-        return true
-    }
-
     private recordPromptTitle(sessionId: string, content: unknown): void {
         const metadata = this.sessionCache.getSession(sessionId)?.metadata
         if (!metadata || metadata.name?.trim() || metadata.summary?.text?.trim() || metadata.promptTitle) return
@@ -6639,13 +4302,6 @@ export class SyncEngine {
     private triggerDedupIfNeeded(sessionId: string): void {
         const session = this.sessionCache.getSession(sessionId)
         if (session?.metadata) {
-            // DSH dedup starts only from the confirmed publish in
-            // session-updated. Keepalive, end and expiry must not collapse a
-            // row before ACP has confirmed its native id.
-            if (session.metadata.flavor === 'dsh') return
-            if (!this.canRunCursorDedup(session)) {
-                return
-            }
             void this.sessionCache.deduplicateByAgentSessionId(sessionId).catch(() => {
                 // best-effort: web-side safety net hides remaining duplicates
             })
@@ -6861,73 +4517,12 @@ export class SyncEngine {
         )
     }
 
-    async listAgyModelsForMachine(
-        machineId: string,
-        options?: { refresh?: boolean }
-    ): Promise<RpcListAgyModelsResponse> {
-        // An explicit refresh must actually hit the engine; bypass the cache
-        // entirely. `machine-agy-models-changed` invalidates the entry via
-        // handleRealtimeEvent so plain fetches revalidate too.
-        if (options?.refresh === true) {
-            return await this.rpcGateway.listAgyModelsForMachine(machineId, options)
-        }
-        return await this.modelListCache.get(
-            `${machineId}|agy-models`,
-            () => this.rpcGateway.listAgyModelsForMachine(machineId),
-            SyncEngine.modelListCacheable
-        ) as RpcListAgyModelsResponse
-    }
-
-    async listPiModelsForMachine(machineId: string): Promise<RpcListPiModelsResponse> {
-        return await this.modelListCache.get(
-            `${machineId}|pi-models`,
-            () => this.rpcGateway.listPiModelsForMachine(machineId),
-            SyncEngine.modelListCacheable
-        ) as RpcListPiModelsResponse
-    }
-
-    async listPiModelsForSession(sessionId: string): Promise<RpcListPiModelsResponse> {
-        return await this.modelListCache.get(
-            `${sessionId}|pi-models`,
-            () => this.rpcGateway.listPiModelsForSession(sessionId),
-            SyncEngine.modelListCacheable
-        ) as RpcListPiModelsResponse
-    }
-
     async listClaudeModelsForMachine(machineId: string): Promise<RpcListClaudeModelsResponse> {
         return await this.modelListCache.get(
             `${machineId}|claude-models`,
             () => this.rpcGateway.listClaudeModelsForMachine(machineId),
             SyncEngine.modelListCacheable
         ) as RpcListClaudeModelsResponse
-    }
-
-    async listCodexModelsForMachine(machineId: string): Promise<RpcListCodexModelsResponse> {
-        return await this.rpcGateway.listCodexModelsForMachine(machineId)
-    }
-
-    async listOpencodeModelVariantsForMachine(machineId: string, cwd?: string | null): Promise<RpcListOpencodeModelVariantsResponse> {
-        return await this.rpcGateway.listOpencodeModelVariantsForMachine(machineId, cwd)
-    }
-
-    async listCodexModelsForSession(sessionId: string): Promise<RpcListCodexModelsResponse> {
-        return await this.rpcGateway.listCodexModelsForSession(sessionId)
-    }
-
-    async listCodexSessionsForMachine(machineId: string, cwd?: string | null, sessionIds?: string[]) {
-        return await this.rpcGateway.listCodexSessionsForMachine(machineId, cwd, sessionIds)
-    }
-
-    async listPiSessionsForMachine(machineId: string, cwd?: string | null, sessionIds?: string[]): Promise<RpcListPiSessionsResponse> {
-        return await this.rpcGateway.listPiSessionsForMachine(machineId, cwd, sessionIds)
-    }
-
-    async listOpencodeSessionsForMachine(machineId: string, cwd?: string | null, sessionIds?: string[]): Promise<RpcListOpencodeSessionsResponse> {
-        return await this.rpcGateway.listOpencodeSessionsForMachine(machineId, cwd, sessionIds)
-    }
-
-    async archiveCodexSessionForMachine(machineId: string, sessionId: string): Promise<RpcArchiveCodexSessionResponse> {
-        return await this.rpcGateway.archiveCodexSessionForMachine(machineId, sessionId)
     }
 
     async listLocalSessionsForMachine(machineId: string, params: {
@@ -6938,88 +4533,4 @@ export class SyncEngine {
         return await this.rpcGateway.listLocalSessionsForMachine(machineId, params)
     }
 
-    async prepareCursorImportForMachine(
-        machineId: string,
-        uuid: string,
-        workspacePath?: string | null
-    ) {
-        return await this.rpcGateway.prepareCursorImportForMachine(machineId, uuid, workspacePath)
-    }
-
-    async listCursorModelsForSession(sessionId: string): Promise<RpcListCursorModelsResponse> {
-        return await this.rpcGateway.listCursorModelsForSession(sessionId)
-    }
-
-    async listCursorModelsForMachine(machineId: string): Promise<RpcListCursorModelsResponse> {
-        return await this.rpcGateway.listCursorModelsForMachine(machineId)
-    }
-
-    async listOpencodeModelsForSession(sessionId: string): Promise<RpcListOpencodeModelsResponse> {
-        return await this.rpcGateway.listOpencodeModelsForSession(sessionId)
-    }
-
-    async listOpencodeModelsForCwd(machineId: string, cwd: string): Promise<RpcListOpencodeModelsResponse> {
-        return await this.rpcGateway.listOpencodeModelsForCwd(machineId, cwd)
-    }
-
-    async listGrokModelsForCwd(machineId: string, cwd: string): Promise<RpcListGrokModelsResponse> {
-        return await this.rpcGateway.listGrokModelsForCwd(machineId, cwd)
-    }
-
-    async listGrokModelsForSession(sessionId: string): Promise<RpcListGrokModelsResponse> {
-        return await this.rpcGateway.listGrokModelsForSession(sessionId)
-    }
-
-    async listDshModelsForMachine(machineId: string): Promise<RpcListDshModelsResponse> {
-        return await this.modelListCache.get(
-            `${machineId}|dsh-models`,
-            () => this.rpcGateway.listDshModelsForMachine(machineId),
-            SyncEngine.modelListCacheable
-        ) as RpcListDshModelsResponse
-    }
-
-    async listDshModelsForSession(sessionId: string): Promise<RpcListDshModelsResponse> {
-        return await this.modelListCache.get(
-            `${sessionId}|dsh-models`,
-            () => this.rpcGateway.listDshModelsForSession(sessionId),
-            SyncEngine.modelListCacheable
-        ) as RpcListDshModelsResponse
-    }
-
-    async listGrokReasoningEffortOptionsForSession(sessionId: string): Promise<RpcListGrokReasoningEffortOptionsResponse> {
-        return await this.rpcGateway.listGrokReasoningEffortOptionsForSession(sessionId)
-    }
-
-    async listCopilotModelsForCwd(machineId: string, cwd: string): Promise<RpcListCopilotModelsResponse> {
-        return await this.rpcGateway.listCopilotModelsForCwd(machineId, cwd)
-    }
-
-    async listCopilotReasoningEffortOptionsForSession(sessionId: string): Promise<CopilotReasoningEffortResponse> {
-        return await this.rpcGateway.listCopilotReasoningEffortOptionsForSession(sessionId)
-    }
-
-    async listCopilotModelsForSession(sessionId: string): Promise<RpcListCopilotModelsResponse> {
-        return await this.rpcGateway.listCopilotModelsForSession(sessionId)
-    }
-
-    async listKimiModelsForCwd(machineId: string, cwd: string): Promise<RpcListKimiModelsResponse> {
-        return await this.rpcGateway.listKimiModelsForCwd(machineId, cwd)
-    }
-
-    async listKimiReasoningEffortOptionsForSession(sessionId: string): Promise<KimiReasoningEffortResponse> {
-        return await this.rpcGateway.listKimiReasoningEffortOptionsForSession(sessionId)
-    }
-
-    async listKimiModelsForSession(sessionId: string): Promise<RpcListKimiModelsResponse> {
-        return await this.rpcGateway.listKimiModelsForSession(sessionId)
-    }
-
-    /** Generic Pi RPC — delegates to rpcGateway.callPiRpc. */
-    async callPiRpc<T = unknown>(sessionId: string, method: string, params?: Record<string, unknown>, timeoutMs?: number): Promise<T> {
-        return await this.rpcGateway.callPiRpc<T>(sessionId, method, params, timeoutMs)
-    }
-
-    async listOpencodeReasoningEffortOptionsForSession(sessionId: string): Promise<RpcListOpencodeReasoningEffortOptionsResponse> {
-        return await this.rpcGateway.listOpencodeReasoningEffortOptionsForSession(sessionId)
-    }
 }

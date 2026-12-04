@@ -1,22 +1,6 @@
 import { AGENT_MESSAGE_PAYLOAD_TYPE } from '@hapi/protocol'
 import { MACHINE_CAPABILITIES } from '@hapi/protocol/runnerCapabilities'
 import type {
-    OpencodeLocalSessionSummary,
-    OpencodeLocalSessionWithMessages,
-    PiLocalSessionSummary,
-    PiLocalSessionWithMessages
-} from '@hapi/protocol/apiTypes'
-import {
-    codexToTranscript,
-    codexToTranscriptSummary,
-    opencodeToTranscript,
-    opencodeToTranscriptSummary,
-    piToTranscript,
-    piToTranscriptSummary
-} from '@hapi/protocol/localTranscript'
-import type {
-    CodexLocalSessionSummary,
-    CodexLocalSessionWithMessages,
     LocalSessionFlavor,
     LocalTranscript,
     LocalTranscriptSummary
@@ -165,57 +149,6 @@ export function claudeCanonicalContent(content: unknown): unknown {
     return { ...record, content: { ...body, data: entry } }
 }
 
-function isWithMessages(raw: unknown): raw is PiLocalSessionWithMessages | OpencodeLocalSessionWithMessages | CodexLocalSessionWithMessages {
-    return raw !== null && typeof raw === 'object' && Array.isArray((raw as { messages?: unknown }).messages)
-}
-
-export const PI_LOCAL_SESSION_SOURCE: HubLocalSessionSource = {
-    flavor: 'pi',
-    displayName: 'Pi',
-    routeBase: 'pi',
-    nativeIdKeys: ['piSessionId'],
-    match: { strategy: 'anchored', cursorKey: 'piHistoryLeafEntryId' },
-    lifecycleOnCreate: 'archived',
-    batch: 'continue',
-    importStateKey: 'piImportState',
-    importLimit: 200,
-    requiredMachineCapability: MACHINE_CAPABILITIES.LocalSessionImport,
-    legacy: {
-        resultIdKey: 'piSessionId',
-        async fetch({ engine, machineId, cwd, sessionIds }) {
-            const result = await engine.listPiSessionsForMachine(machineId, cwd, sessionIds ?? undefined)
-            if (!result.success) return { success: false, error: result.error }
-            return { success: true, sessions: result.sessions }
-        },
-        toTranscript: (raw) => isWithMessages(raw)
-            ? piToTranscript(raw as PiLocalSessionWithMessages)
-            : piToTranscriptSummary(raw as PiLocalSessionSummary)
-    }
-}
-
-export const OPENCODE_LOCAL_SESSION_SOURCE: HubLocalSessionSource = {
-    flavor: 'opencode',
-    displayName: 'OpenCode',
-    routeBase: 'opencode',
-    nativeIdKeys: ['opencodeSessionId'],
-    match: { strategy: 'anchored' },
-    lifecycleOnCreate: 'archived',
-    batch: 'continue',
-    importLimit: 200,
-    requiredMachineCapability: MACHINE_CAPABILITIES.LocalSessionImport,
-    legacy: {
-        resultIdKey: 'opencodeSessionId',
-        async fetch({ engine, machineId, cwd, sessionIds }) {
-            const result = await engine.listOpencodeSessionsForMachine(machineId, cwd, sessionIds ?? undefined)
-            if (!result.success) return { success: false, error: result.error }
-            return { success: true, sessions: result.sessions }
-        },
-        toTranscript: (raw) => isWithMessages(raw)
-            ? opencodeToTranscript(raw as OpencodeLocalSessionWithMessages)
-            : opencodeToTranscriptSummary(raw as OpencodeLocalSessionSummary)
-    }
-}
-
 export const CLAUDE_LOCAL_SESSION_SOURCE: HubLocalSessionSource = {
     flavor: 'claude',
     displayName: 'Claude',
@@ -227,29 +160,4 @@ export const CLAUDE_LOCAL_SESSION_SOURCE: HubLocalSessionSource = {
     importLimit: 200,
     localIdPrefix: 'claude:',
     requiredMachineCapability: MACHINE_CAPABILITIES.LocalSessionImport
-}
-
-export const CODEX_LOCAL_SESSION_SOURCE: HubLocalSessionSource = {
-    importTimestampKey: 'codexImportedAt',
-    flavor: 'codex',
-    displayName: 'Codex',
-    routeBase: 'codex',
-    nativeIdKeys: ['codexSessionId', 'codexSourceSessionId'],
-    match: { strategy: 'contentPrefix', compareKey: codexCompareKey },
-    lifecycleOnCreate: 'imported',
-    batch: 'stopOnFirstError',
-    importLimit: 200,
-    requiredMachineCapability: MACHINE_CAPABILITIES.LocalSessionImport,
-    requestMetadata: (body) => (body.yolo === true ? { preferredPermissionMode: 'yolo' } : {}),
-    legacy: {
-        resultIdKey: 'codexSessionId',
-        async fetch({ engine, machineId, cwd, sessionIds }) {
-            const result = await engine.listCodexSessionsForMachine(machineId, cwd, sessionIds ?? undefined)
-            if (!result.success) return { success: false, error: result.error }
-            return { success: true, sessions: result.sessions }
-        },
-        toTranscript: (raw) => isWithMessages(raw)
-            ? codexToTranscript(raw as CodexLocalSessionWithMessages)
-            : codexToTranscriptSummary(raw as CodexLocalSessionSummary)
-    }
 }

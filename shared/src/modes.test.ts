@@ -10,21 +10,24 @@ import {
     isSteeringSupportedForSession,
     STEERING_SUPPORTED_FLAVORS,
 } from './modes'
+import { isRemovedFlavor, isRunnableFlavor } from './flavors'
 
-describe('Gemini CLI sunset (read-only, not creatable)', () => {
-    test('gemini stays a valid flavor so existing stored sessions still validate/load', () => {
-        expect(AGENT_FLAVORS).toContain('gemini')
-        expect(AgentFlavorSchema.safeParse('gemini').success).toBe(true)
+describe('Claude-only build', () => {
+    test('claude is the only known and creatable flavor', () => {
+        expect([...AGENT_FLAVORS]).toEqual(['claude'])
+        expect([...CREATABLE_AGENT_FLAVORS]).toEqual(['claude'])
+        expect(AgentFlavorSchema.safeParse('claude').success).toBe(true)
+        expect(AgentFlavorSchema.safeParse('codex').success).toBe(false)
     })
 
-    test('gemini is excluded from creatable flavors (not offered for new sessions)', () => {
-        expect(CREATABLE_AGENT_FLAVORS).not.toContain('gemini')
-    })
-
-    test('all other flavors remain creatable', () => {
-        for (const flavor of AGENT_FLAVORS) {
-            if (flavor === 'gemini') continue
-            expect(CREATABLE_AGENT_FLAVORS).toContain(flavor)
+    test('removed agents stay recognisable for read-only legacy sessions', () => {
+        for (const flavor of ['codex', 'cursor', 'opencode', 'gemini', 'pi', 'agy']) {
+            expect(isRemovedFlavor(flavor)).toBe(true)
+            expect(isRunnableFlavor(flavor)).toBe(false)
+        }
+        for (const flavor of ['claude', null, undefined, '']) {
+            expect(isRemovedFlavor(flavor)).toBe(false)
+            expect(isRunnableFlavor(flavor)).toBe(true)
         }
     })
 })
@@ -50,13 +53,11 @@ describe('getPermissionModeTone', () => {
 })
 
 describe('isSteeringSupportedForFlavor', () => {
-    it('supports agy, claude, codex, cursor, opencode and pi', () => {
-        expect(isSteeringSupportedForFlavor('agy')).toBe(true)
-        expect(isSteeringSupportedForFlavor('codex')).toBe(true)
-        expect(isSteeringSupportedForFlavor('cursor')).toBe(true)
-        expect(isSteeringSupportedForFlavor('opencode')).toBe(true)
-        expect(isSteeringSupportedForFlavor('pi')).toBe(true)
+    it('supports only claude', () => {
         expect(isSteeringSupportedForFlavor('claude')).toBe(true)
+        for (const flavor of ['agy', 'codex', 'cursor', 'opencode', 'pi']) {
+            expect(isSteeringSupportedForFlavor(flavor)).toBe(false)
+        }
         expect(isSteeringSupportedForFlavor('gemini')).toBe(false)
         expect(isSteeringSupportedForFlavor(undefined)).toBe(false)
         expect(isSteeringSupportedForFlavor(null)).toBe(false)
@@ -64,27 +65,12 @@ describe('isSteeringSupportedForFlavor', () => {
 })
 
 describe('isSteeringSupportedForSession', () => {
-    it('supports agy, claude, codex, opencode and pi sessions', () => {
-        expect(isSteeringSupportedForSession({ flavor: 'agy', agyProtocol: 'acp' })).toBe(true)
-        expect(isSteeringSupportedForSession({ flavor: 'codex' })).toBe(true)
-        expect(isSteeringSupportedForSession({ flavor: 'opencode' })).toBe(true)
-        expect(isSteeringSupportedForSession({ flavor: 'pi' })).toBe(true)
+    it('supports claude sessions only', () => {
         expect(isSteeringSupportedForSession({ flavor: 'claude' })).toBe(true)
-    })
-
-    it('supports Cursor ACP sessions', () => {
-        expect(isSteeringSupportedForSession({
-            flavor: 'cursor',
-            cursorSessionProtocol: 'acp',
-            cursorSessionId: 'sess-1',
-        })).toBe(true)
-        expect(isSteeringSupportedForSession({ flavor: 'cursor' })).toBe(true)
-    })
-
-    it('steers agy sessions only while they run on agy acp', () => {
-        expect(isSteeringSupportedForSession({ flavor: 'agy', agyProtocol: 'acp' })).toBe(true)
-        expect(isSteeringSupportedForSession({ flavor: 'agy' })).toBe(false)
-        expect(isSteeringSupportedForSession({ flavor: 'agy', agyProtocol: null })).toBe(false)
+        expect(isSteeringSupportedForSession({ flavor: 'agy', agyProtocol: 'acp' })).toBe(false)
+        expect(isSteeringSupportedForSession({ flavor: 'codex' })).toBe(false)
+        expect(isSteeringSupportedForSession({ flavor: 'opencode' })).toBe(false)
+        expect(isSteeringSupportedForSession({ flavor: 'pi' })).toBe(false)
     })
 
     it('rejects legacy Cursor stream-json sessions', () => {
@@ -106,26 +92,12 @@ describe('isSteeringSupportedForSession', () => {
 })
 
 describe('hasActiveSteeringTurn', () => {
-    it.each(['claude', 'codex', 'cursor', 'opencode'])('uses steeringActive rather than thinking for %s', (flavor) => {
+    it.each(['claude'])('uses steeringActive rather than thinking for %s', (flavor) => {
         expect(hasActiveSteeringTurn({ metadata: { flavor }, thinking: false,
             agentState: { steeringActive: true } })).toBe(true)
         expect(hasActiveSteeringTurn({ metadata: { flavor }, thinking: true,
             agentState: { steeringActive: false } })).toBe(false)
         expect(hasActiveSteeringTurn({ metadata: { flavor }, thinking: true })).toBe(false)
-    })
-
-    it('uses steeringActive for agy acp sessions and ignores stream-json ones', () => {
-        const acp = { flavor: 'agy', agyProtocol: 'acp' as const }
-        expect(hasActiveSteeringTurn({ metadata: acp, thinking: false, agentState: { steeringActive: true } })).toBe(true)
-        expect(hasActiveSteeringTurn({ metadata: acp, thinking: true, agentState: { steeringActive: false } })).toBe(false)
-        expect(hasActiveSteeringTurn({ metadata: { flavor: 'agy' }, thinking: true, agentState: { steeringActive: true } })).toBe(false)
-    })
-
-    it('uses the Pi runtime thinking signal', () => {
-        expect(hasActiveSteeringTurn({ metadata: { flavor: 'pi' }, thinking: true,
-            agentState: { steeringActive: false } })).toBe(true)
-        expect(hasActiveSteeringTurn({ metadata: { flavor: 'pi' }, thinking: false,
-            agentState: { steeringActive: true } })).toBe(false)
     })
 
     it.each([
@@ -144,16 +116,10 @@ describe('hasActiveSteeringTurn', () => {
 })
 
 describe('steering support table', () => {
-    // The pre-table branching, kept as the reference the table must match.
+    // Only Claude sessions steer; removed agents never do, whatever their shape.
     type Metadata = { flavor?: string | null; cursorSessionId?: string | null; cursorSessionProtocol?: 'acp' | 'stream-json' | null; agyProtocol?: 'acp' | null }
     function referenceSupportsSession(metadata?: Metadata | null): boolean {
-        if (metadata?.flavor === 'claude' || metadata?.flavor === 'codex'
-            || metadata?.flavor === 'opencode' || metadata?.flavor === 'pi') return true
-        if (metadata?.flavor === 'agy') return metadata.agyProtocol === 'acp'
-        if (metadata?.flavor !== 'cursor') return false
-        if (metadata.cursorSessionProtocol === 'stream-json') return false
-        if (!metadata.cursorSessionProtocol && metadata.cursorSessionId) return false
-        return true
+        return metadata?.flavor === 'claude'
     }
 
     const flavors = [
@@ -169,7 +135,7 @@ describe('steering support table', () => {
         { cursorSessionId: 'id', cursorSessionProtocol: null },
     ]
 
-    it('gives the same session answer as the previous branching for every flavor and Cursor shape', () => {
+    it('gives the reference answer for every flavor and legacy shape', () => {
         for (const flavor of flavors) {
             for (const shape of cursorShapes) {
                 const metadata = { flavor, ...shape }

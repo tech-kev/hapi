@@ -4,7 +4,7 @@ import { AGENT_FLAVORS } from '@hapi/protocol'
 import { AgentFlavorIcon } from './AgentFlavorIcon'
 
 // Flavors backed by a @lobehub/icons brand logo.
-const LOGO_FLAVORS = AGENT_FLAVORS.filter((f) => f !== 'pi')
+const LOGO_FLAVORS = [...AGENT_FLAVORS]
 
 function getWrapper(container: HTMLElement): HTMLElement {
     const wrapper = container.querySelector('span')

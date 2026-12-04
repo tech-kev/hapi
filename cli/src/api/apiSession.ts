@@ -213,7 +213,6 @@ export class ApiSessionClient extends EventEmitter {
     private cancelQueuedMessageCallback: ((localId: string) => QueueCancelResult | Promise<QueueCancelResult>) | null = null
     private retryQueuedMessageCallback: ((localId: string) => boolean | Promise<boolean>) | null = null
     private readonly incomingFilter = new IncomingMessageFilter()
-    private reconciledRewindOperationId: string | undefined
     // truncateFromLocalId of the Claude rewind intent last seen in metadata.
     private observedClaudeRewindId: string | undefined
     private incomingCursorEpoch = 0
@@ -836,18 +835,6 @@ if (isReconnect) {
 
     private reconcileCommittedRewindCursor(metadata: Metadata | null): void {
         this.reconcileClaudeRewindCursor(metadata?.claudeRewind?.truncateFromLocalId)
-        const operation = metadata?.opencodeRewind
-        if (operation?.phase !== 'committed') {
-            this.scheduleRewindBackfill()
-            return
-        }
-        // A same-process reconnect must see prompts queued while disconnected,
-        // even if Hub truncation reused a sequence below the old cursor. Repeated
-        // metadata for the committed tombstone must not rewind later deliveries.
-        if (operation.operationId !== this.reconciledRewindOperationId) {
-            this.reconciledRewindOperationId = operation.operationId
-            this.armRewindBackfill(operation.operationId)
-        }
         this.scheduleRewindBackfill()
     }
 
@@ -893,8 +880,7 @@ if (isReconnect) {
     }
 
     private rewindBackfillPaused(): boolean {
-        const phase = this.metadata?.opencodeRewind?.phase
-        return !this.socket?.connected || phase === 'reserved' || phase === 'prepared' || phase === 'unknown'
+        return !this.socket?.connected
     }
 
     /**
@@ -933,18 +919,6 @@ if (isReconnect) {
             this.socket.io.opts.reconnection = false
         } catch { /* socket may be mid-teardown */ }
         this.emit('hub-archived')
-    }
-
-    /** Refresh Hub-owned metadata before an explicit tool action or after reconnect. */
-    async reportOpenCodeRewind(report: import('@hapi/protocol/apiTypes').OpenCodeRewindReport): Promise<import('@hapi/protocol/schemas').OpenCodeRewindOperation> {
-        const before = await this.readRewindMetadata()
-        if (!before) throw new Error('Cannot reconcile Hub rewind reservation')
-        const response = await axios.post(`${configuration.apiUrl}/cli/sessions/${encodeURIComponent(this.sessionId)}/opencode-rewind`,
-            { report, expectedVersion: before.version }, { headers: buildHubRequestHeaders({ Authorization: `Bearer ${this.token}`, 'Content-Type': 'application/json' }), timeout: 15_000 })
-        const { OpenCodeRewindSchema } = await import('@hapi/protocol/schemas')
-        const operation = OpenCodeRewindSchema.parse(response.data?.operation)
-        if (!await this.readRewindMetadata()) throw new Error('Cannot confirm authoritative rewind state')
-        return operation
     }
 
     async refreshMetadata(): Promise<boolean> {

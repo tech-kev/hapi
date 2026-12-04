@@ -1,12 +1,11 @@
 import chalk from 'chalk'
 import { existsSync } from 'node:fs'
-import type { LocalResumeTarget, ResumableSession } from '@hapi/protocol'
+import { getFlavorLabel, type LocalResumeTarget, type ResumableSession } from '@hapi/protocol'
 import type {
     PermissionModeOf,
     Flavors
 } from '@hapi/protocol/types'
 import { ApiClient } from '@/api/api'
-import type { ReasoningEffort } from '@/codex/appServerTypes'
 import { authAndSetupMachineIfNeeded } from '@/ui/auth'
 import { initializeToken } from '@/ui/tokenInit'
 import { maybeAutoStartServer } from '@/utils/autoStartServer'
@@ -59,164 +58,24 @@ function assertDirectoryExists(target: LocalResumeTarget): void {
     }
 }
 
+function assertRunnableFlavor(target: LocalResumeTarget): void {
+    if ((target.flavor as string) !== 'claude') {
+        throw new Error(`${getFlavorLabel(target.flavor)} is not supported by this HAPI build (Claude Code only). The session history remains viewable read-only in the web UI.`)
+    }
+}
+
 async function dispatchLocalResume(target: LocalResumeTarget): Promise<void> {
-    const base = {
+    assertRunnableFlavor(target)
+    const { runClaude } = await import('@/claude/runClaude')
+    await runClaude({
         existingSessionId: target.sessionId,
         workingDirectory: target.directory,
         resumeSessionId: target.agentSessionId,
-        startedBy: 'terminal' as const,
-        permissionMode: target.permissionMode
-    }
-
-    if (target.flavor === 'claude') {
-        const { runClaude } = await import('@/claude/runClaude')
-        await runClaude({
-            existingSessionId: base.existingSessionId,
-            workingDirectory: base.workingDirectory,
-            resumeSessionId: base.resumeSessionId,
-            startedBy: base.startedBy,
-            permissionMode: base.permissionMode as PermissionModeOf<typeof Flavors.claude> | undefined,
-            startingMode: 'local',
-            model: target.model ?? undefined,
-            effort: target.effort ?? undefined
-        })
-        return
-    }
-
-    if (target.flavor === 'codex') {
-        const { runCodex } = await import('@/codex/runCodex')
-        await runCodex({
-            existingSessionId: base.existingSessionId,
-            workingDirectory: base.workingDirectory,
-            resumeSessionId: base.resumeSessionId,
-            startedBy: base.startedBy,
-            permissionMode: base.permissionMode as PermissionModeOf<typeof Flavors.codex> | undefined,
-            model: target.model ?? undefined,
-            modelReasoningEffort: (target.modelReasoningEffort ?? undefined) as ReasoningEffort | undefined,
-            collaborationMode: target.collaborationMode
-        })
-        return
-    }
-
-    if (target.flavor === 'gemini') {
-        throw new Error('Gemini CLI is no longer supported and cannot be resumed (Google sunset the consumer Gemini CLI on 2026-06-18). The session history remains viewable in the web UI.')
-    }
-
-    if (target.flavor === 'dsh') {
-        const { runDsh } = await import('@/dsh/runDsh')
-        await runDsh({
-            existingSessionId: base.existingSessionId,
-            workingDirectory: base.workingDirectory,
-            resumeSessionId: base.resumeSessionId,
-            startedBy: base.startedBy,
-            startingMode: 'remote',
-            // Spawn-time sandbox preset only (dsh has no runtime mode RPC):
-            // read-only/yolo pin DSH_PERMISSION_MODE on the respawned child.
-            permissionMode: base.permissionMode as string | undefined
-        })
-        return
-    }
-
-    if (target.flavor === 'opencode') {
-        const { runOpencode } = await import('@/opencode/runOpencode')
-        await runOpencode({
-            existingSessionId: base.existingSessionId,
-            workingDirectory: base.workingDirectory,
-            resumeSessionId: base.resumeSessionId,
-            startedBy: base.startedBy,
-            permissionMode: base.permissionMode as PermissionModeOf<typeof Flavors.opencode> | undefined,
-            startingMode: 'local',
-            model: target.model ?? undefined
-        })
-        return
-    }
-
-    if (target.flavor === 'grok') {
-        const { runGrok } = await import('@/grok/runGrok')
-        await runGrok({
-            existingSessionId: base.existingSessionId,
-            workingDirectory: base.workingDirectory,
-            resumeSessionId: base.resumeSessionId,
-            startedBy: base.startedBy,
-            permissionMode: base.permissionMode as PermissionModeOf<typeof Flavors.grok> | undefined,
-            startingMode: 'local',
-            model: target.model ?? undefined,
-            effort: target.effort ?? undefined
-        })
-        return
-    }
-
-    if (target.flavor === 'kimi') {
-        const { runKimi } = await import('@/kimi/runKimi')
-        await runKimi({
-            existingSessionId: base.existingSessionId,
-            workingDirectory: base.workingDirectory,
-            resumeSessionId: base.resumeSessionId,
-            startedBy: base.startedBy,
-            permissionMode: base.permissionMode as PermissionModeOf<typeof Flavors.kimi> | undefined,
-            startingMode: 'local',
-            model: target.model ?? undefined,
-            effort: target.effort ?? undefined
-        })
-        return
-    }
-
-    if (target.flavor === 'agy') {
-        const { runAgy } = await import('@/agy/runAgy')
-        await runAgy({
-            existingSessionId: base.existingSessionId,
-            workingDirectory: base.workingDirectory,
-            resumeSessionId: base.resumeSessionId,
-            startedBy: base.startedBy,
-            permissionMode: base.permissionMode as PermissionModeOf<typeof Flavors.agy> | undefined,
-            startingMode: 'remote',
-            model: target.model ?? undefined,
-            effort: target.effort ?? undefined,
-        })
-        return
-    }
-
-    if (target.flavor === 'copilot') {
-        const { runCopilot } = await import('@/copilot/runCopilot')
-        await runCopilot({
-            existingSessionId: base.existingSessionId,
-            workingDirectory: base.workingDirectory,
-            resumeSessionId: base.resumeSessionId,
-            startedBy: base.startedBy,
-            permissionMode: base.permissionMode as PermissionModeOf<typeof Flavors.copilot> | undefined,
-            startingMode: 'local',
-            model: target.model ?? undefined,
-            effort: target.effort ?? undefined,
-            copilotAgentMode: target.copilotAgentMode
-        })
-        return
-    }
-
-    if (target.flavor === 'pi') {
-        const { runPi } = await import('@/pi/runPi')
-        await runPi({
-            existingSessionId: base.existingSessionId,
-            workingDirectory: base.workingDirectory,
-            resumeSessionId: base.resumeSessionId,
-            startedBy: base.startedBy,
-            // Pi runs as `pi --mode rpc` with piped stdio and no local TUI input
-            // path, so 'local' would advertise local-control that cannot be used
-            // and hide/reject remote-only controls until a web switch.
-            startingMode: 'remote',
-            model: target.model ?? undefined,
-            effort: target.effort ?? undefined,
-        })
-        return
-    }
-
-    const { runCursor } = await import('@/cursor/runCursor')
-    await runCursor({
-        existingSessionId: base.existingSessionId,
-        workingDirectory: base.workingDirectory,
-        resumeSessionId: base.resumeSessionId,
-        startedBy: base.startedBy,
-        permissionMode: base.permissionMode as PermissionModeOf<typeof Flavors.cursor> | undefined,
-        model: target.model ?? undefined
+        startedBy: 'terminal',
+        permissionMode: target.permissionMode as PermissionModeOf<typeof Flavors.claude> | undefined,
+        startingMode: 'local',
+        model: target.model ?? undefined,
+        effort: target.effort ?? undefined
     })
 }
 
@@ -251,31 +110,12 @@ export async function prepareLocalResume(api: ApiClient, target: LocalResumeTarg
     assertTargetMachine(target, machineId)
     assertDirectoryExists(target)
 
-    // Gemini CLI is no longer launchable (Google sunset the consumer
-    // Gemini CLI on 2026-06-18). Reject BEFORE the handoff below so an
-    // active Gemini session is left running/readable rather than being
-    // stopped by handoffSessionToLocal and then failing locally.
-    if (target.flavor === 'gemini') {
-        throw new Error('Gemini CLI is no longer supported and cannot be resumed (Google sunset the consumer Gemini CLI on 2026-06-18). The session history remains viewable in the web UI.')
-    }
-
-    // Shared Codex sessions support concurrent clients; no ownership handoff.
-    if (target.flavor === 'codex') {
-        return
-    }
+    // Reject removed agents BEFORE the handoff below so an active legacy
+    // session is left running/readable rather than being stopped.
+    assertRunnableFlavor(target)
 
     if (target.active && target.controlledByUser) {
         throw new Error(`Session is already controlled by a local terminal (/sessions/${target.sessionId})`)
-    }
-
-    // AGY is remote-only with per-turn spawns: an in-flight turn cannot
-    // be handed off (the whole-session abort would discard the prompt
-    // without the interrupt handler's consume+restore recovery). Reject
-    // while ACTIVE, not just thinking: keepalive-delivered thinking is a
-    // volatile snapshot, and a turn can start (or its update be missed)
-    // between the fetch above and the handoff request below.
-    if (target.flavor === 'agy' && target.active) {
-        throw new Error('Antigravity is active. Stop it before resuming.')
     }
 
     if (target.active) {

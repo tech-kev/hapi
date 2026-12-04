@@ -22,7 +22,7 @@ function api(overrides: Partial<LocalSessionImportApi> = {}): LocalSessionImport
 function harness(apiInstance: LocalSessionImportApi, props: { directory?: string | null; machineId?: string | null } = {}) {
     let result: ReturnType<typeof useLocalSessionImport> | null = null
     function Probe() {
-        result = useLocalSessionImport({ api: apiInstance, flavor: 'pi', ...props })
+        result = useLocalSessionImport({ api: apiInstance, flavor: 'claude', ...props })
         return null
     }
     render(<Probe />)
@@ -41,7 +41,7 @@ describe('useLocalSessionImport', () => {
         const apiInstance = api()
         const { get } = harness(apiInstance, { directory: '/tmp/project' })
         await waitFor(() => expect(get().isLoading).toBe(false))
-        expect(apiInstance.getLocalSessions).toHaveBeenCalledWith('pi', '/tmp/project', null)
+        expect(apiInstance.getLocalSessions).toHaveBeenCalledWith('claude', '/tmp/project', null)
         expect(get().sessions[0]!.id).toBe('pi-1')
         expect(get().machineId).toBe('m-1')
     })
@@ -65,7 +65,7 @@ describe('useLocalSessionImport', () => {
         await act(async () => {
             results = await get().importSessions(['pi-1'])
         })
-        expect(apiInstance.importLocalSessions).toHaveBeenCalledWith('pi', {
+        expect(apiInstance.importLocalSessions).toHaveBeenCalledWith('claude', {
             sessionIds: ['pi-1'],
             cwd: '/tmp/project',
             machineId: 'm-1'

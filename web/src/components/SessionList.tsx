@@ -132,7 +132,7 @@ import {
 } from '@/lib/sessionLastSeen'
 import { useSessionRowTooltipIds } from '@/components/HoverTooltip'
 import { formatReopenError } from '@/lib/reopenError'
-import { resolveCursorReopenGate } from '@/lib/sessionResume'
+import { isLegacyFlavorSession } from '@/lib/sessionResume'
 import { getSessionTitle, hasSessionTitleSignal } from '@/lib/sessionTitle'
 import { getWorktreeSessionLabel } from '@/lib/sessionWorktreeLabel'
 import {
@@ -148,7 +148,6 @@ import { useSessionListMachineFilter } from '@/hooks/useSessionListMachineFilter
 import { useForkFlow } from '@/hooks/useForkFlow'
 import { ForkPreviewDialog } from '@/components/AssistantChat/ForkPreviewDialog'
 import { useTransientScrollbar } from '@/hooks/useTransientScrollbar'
-import { useCursorChatStoreStatus } from '@/hooks/queries/useCursorChatStoreStatus'
 import { useFeatures, type FeaturesResponse } from '@/hooks/queries/useFeatures'
 import { useMinuteTick } from '@/hooks/useMinuteTick'
 import { SessionRowSummary } from '@/components/SessionRowSummary'
@@ -1593,30 +1592,8 @@ const SessionItem = memo(function SessionItem(props: SessionItemProps) {
     const rowButtonRef = useRef<HTMLButtonElement>(null)
     const quickUnpinFocusRef = useContext(QuickUnpinFocusContext)
     const panelOpen = useContext(CollapsiblePanelOpenContext)
-    const {
-        status: cursorChatStoreStatus,
-        isApplicable: cursorChatStoreApplicable,
-        error: cursorChatStoreError,
-        isLoading: cursorChatStoreLoading,
-    } = useCursorChatStoreStatus({
-        api,
-        session: s,
-        enabled: menuOpen
-    })
-    const cursorReopenGate = resolveCursorReopenGate({
-        applicable: cursorChatStoreApplicable,
-        onDisk: cursorChatStoreStatus?.onDisk,
-        error: cursorChatStoreError,
-        isLoading: cursorChatStoreLoading,
-    })
-    const cursorReopenDisabledReason = cursorReopenGate.disabledReason === 'missing'
-        ? t('session.action.reopenCursorMissing')
-        : cursorReopenGate.disabledReason === 'checking'
-            ? t('session.action.reopenCursorChecking')
-            : undefined
-    const cursorReopenUnverifiedHint = cursorReopenGate.probeUnverified
-        ? t('session.action.reopenCursorUnverified')
-        : undefined
+    // Sessions of removed agents are read-only: no reopen, fork or branch.
+    const legacyFlavor = isLegacyFlavorSession(s)
 
     const { archiveSession, reopenSession, renameSession, upsertExternalRef, removePrimaryExternalRef, suggestSessionTitle, updateSessionSummary, setPinMode, isPending } = useSessionActions(
         api,
@@ -1952,15 +1929,13 @@ const SessionItem = memo(function SessionItem(props: SessionItemProps) {
                 linkedPr={linkedPr}
                 onExport={() => setExportOpen(true)}
                 readTarget={s}
-                onForkSession={api && ((supportsCurrentFork && (!s.thinking || supportsCompletedFork)) || supportsArchivedFork)
+                onForkSession={api && !legacyFlavor && ((supportsCurrentFork && (!s.thinking || supportsCompletedFork)) || supportsArchivedFork)
                     ? () => forkFlow.openFork()
                     : undefined}
                 forkDisabledReason={forkDisabledReason}
                 onArchive={() => setArchiveOpen(true)}
                 onDissolveGroup={canDissolveGroup ? () => setDissolveOpen(true) : undefined}
-                onReopen={cursorReopenDisabledReason ? undefined : () => void handleReopen()}
-                reopenDisabledReason={cursorReopenDisabledReason}
-                reopenHint={cursorReopenUnverifiedHint}
+                onReopen={legacyFlavor ? undefined : () => void handleReopen()}
                 onDelete={() => props.onRequestDelete(s)}
                 anchorPoint={menuAnchorPoint}
             />

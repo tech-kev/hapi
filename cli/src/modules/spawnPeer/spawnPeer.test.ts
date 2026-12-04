@@ -192,128 +192,6 @@ describe('spawnPeer', () => {
         })).rejects.toMatchObject({ code: 'bad_args' })
     })
 
-    it('rejects a permissionMode the selected agent does not support before spawn', async () => {
-        const http = createHttpMock({
-            post: (url) => {
-                if (url.endsWith('/api/auth')) {
-                    return { status: 200, data: { token: 'jwt' } }
-                }
-                throw new Error(`spawn must not run; unexpected POST ${url}`)
-            }
-        })
-
-        await expect(spawnPeer({
-            directory: '/tmp/project',
-            message: 'do the work',
-            agent: 'codex',
-            permissionMode: 'bypassPermissions',
-            machineId: MACHINE_ID,
-            accessToken: 'tok',
-            apiUrl: 'http://hub.test',
-            http: http as never,
-            hubPeerSpawnDefaults: null
-        })).rejects.toMatchObject({ code: 'bad_args' })
-
-        expect(http.post).toHaveBeenCalledTimes(1)
-    })
-
-    it('accepts read-only when agent is omitted and hub default is Codex', async () => {
-        let spawnedBody: Record<string, unknown> | undefined
-        const http = createHttpMock({
-            post: (url, body) => {
-                if (url.endsWith('/api/auth')) {
-                    return { status: 200, data: { token: 'jwt' } }
-                }
-                if (url.endsWith(`/api/machines/${MACHINE_ID}/spawn`)) {
-                    spawnedBody = body as Record<string, unknown>
-                    return { status: 200, data: { type: 'success', sessionId: SESSION_ID } }
-                }
-                if (url.endsWith(`/api/sessions/${SESSION_ID}/messages`)) {
-                    return { status: 200, data: { ok: true } }
-                }
-                throw new Error(`unexpected POST ${url}`)
-            },
-            get: (url) => {
-                if (url.endsWith('/api/hub-settings')) {
-                    return {
-                        status: 200,
-                        data: {
-                            peerSpawnDefaults: {
-                                agent: 'codex',
-                                permissionMode: 'yolo',
-                                models: {}
-                            }
-                        }
-                    }
-                }
-                if (url.includes(`/api/sessions/${SESSION_ID}/messages`)) {
-                    return { status: 200, data: { messages: [userMessageRow('do the work')] } }
-                }
-                if (url.includes('/api/sessions')) {
-                    return {
-                        status: 200,
-                        data: {
-                            sessions: [{ id: SESSION_ID, active: true, metadata: { flavor: 'codex' } }],
-                            session: { id: SESSION_ID, active: true, metadata: { flavor: 'codex' } }
-                        }
-                    }
-                }
-                throw new Error(`unexpected GET ${url}`)
-            }
-        })
-
-        await spawnPeer({
-            directory: '/tmp/project',
-            message: 'do the work',
-            permissionMode: 'read-only',
-            machineId: MACHINE_ID,
-            accessToken: 'tok',
-            apiUrl: 'http://hub.test',
-            http: http as never
-        })
-
-        expect(spawnedBody).toMatchObject({
-            agent: 'codex',
-            permissionMode: 'read-only'
-        })
-    })
-
-    it('rejects plan when agent is omitted and hub default is Codex', async () => {
-        const http = createHttpMock({
-            post: (url) => {
-                if (url.endsWith('/api/auth')) {
-                    return { status: 200, data: { token: 'jwt' } }
-                }
-                throw new Error(`spawn must not run; unexpected POST ${url}`)
-            },
-            get: (url) => {
-                if (url.endsWith('/api/hub-settings')) {
-                    return {
-                        status: 200,
-                        data: {
-                            peerSpawnDefaults: {
-                                agent: 'codex',
-                                permissionMode: 'yolo',
-                                models: {}
-                            }
-                        }
-                    }
-                }
-                throw new Error(`unexpected GET ${url}`)
-            }
-        })
-
-        await expect(spawnPeer({
-            directory: '/tmp/project',
-            message: 'do the work',
-            permissionMode: 'plan',
-            machineId: MACHINE_ID,
-            accessToken: 'tok',
-            apiUrl: 'http://hub.test',
-            http: http as never
-        })).rejects.toMatchObject({ code: 'bad_args' })
-    })
-
     it('aborts when hub spawn defaults cannot be loaded', async () => {
         const http = createHttpMock({
             post: (url) => {
@@ -344,72 +222,6 @@ describe('spawnPeer', () => {
         expect(http.post).toHaveBeenCalledTimes(1)
     })
 
-
-    it('omits permissionMode for pi (empty launch catalog)', async () => {
-        let spawnedBody: Record<string, unknown> | undefined
-        const http = createHttpMock({
-            post: (url, body) => {
-                if (url.endsWith('/api/auth')) {
-                    return { status: 200, data: { token: 'jwt' } }
-                }
-                if (url.endsWith(`/api/machines/${MACHINE_ID}/spawn`)) {
-                    spawnedBody = body as Record<string, unknown>
-                    return { status: 200, data: { type: 'success', sessionId: SESSION_ID } }
-                }
-                if (url.endsWith(`/api/sessions/${SESSION_ID}/messages`)) {
-                    return { status: 200, data: { ok: true } }
-                }
-                throw new Error(`unexpected POST ${url}`)
-            },
-            get: (url) => {
-                if (url.endsWith('/api/sessions') && !url.includes(SESSION_ID)) {
-                    return {
-                        status: 200,
-                        data: {
-                            sessions: [{
-                                id: SESSION_ID,
-                                active: true,
-                                metadata: { flavor: 'pi' }
-                            }]
-                        }
-                    }
-                }
-                if (url.endsWith(`/api/sessions/${SESSION_ID}`)) {
-                    return {
-                        status: 200,
-                        data: {
-                            session: {
-                                id: SESSION_ID,
-                                active: true,
-                                metadata: { flavor: 'pi' }
-                            }
-                        }
-                    }
-                }
-                if (url.includes(`/api/sessions/${SESSION_ID}/messages`)) {
-                    return { status: 200, data: { messages: [userMessageRow('do the work')] } }
-                }
-                throw new Error(`unexpected GET ${url}`)
-            }
-        })
-
-        await spawnPeer({
-            directory: '/tmp/project',
-            message: 'do the work',
-            agent: 'pi',
-            machineId: MACHINE_ID,
-            accessToken: 'tok',
-            apiUrl: 'http://hub.test',
-            http: http as never,
-            hubPeerSpawnDefaults: null,
-            waitActiveSecs: 1,
-            now: () => nowMs,
-            sleep: async () => { nowMs += 500 }
-        })
-
-        expect(spawnedBody?.agent).toBe('pi')
-        expect(spawnedBody).not.toHaveProperty('permissionMode')
-    })
 
 it('resolves relative directory against cwd (MCP session working directory)', async () => {
         let spawnedBody: Record<string, unknown> | undefined
@@ -587,7 +399,7 @@ it('resolves relative directory against cwd (MCP session working directory)', as
                             sessions: [{
                                 id: SESSION_ID,
                                 active: true,
-                                metadata: { name: 'Peer #1509: spawn-peer remit', flavor: 'cursor' }
+                                metadata: { name: 'Peer #1509: spawn-peer remit', flavor: 'claude' }
                             }]
                         }
                     }
@@ -599,7 +411,7 @@ it('resolves relative directory against cwd (MCP session working directory)', as
                             session: {
                                 id: SESSION_ID,
                                 active: true,
-                                metadata: { name: 'Peer #1509: spawn-peer remit', flavor: 'cursor' }
+                                metadata: { name: 'Peer #1509: spawn-peer remit', flavor: 'claude' }
                             }
                         }
                     }
@@ -618,7 +430,7 @@ it('resolves relative directory against cwd (MCP session working directory)', as
             directory: '/home/u/coding/hapi/worktrees/spawn-peer-remit',
             message: 'do the work',
             name: 'Peer #1509: spawn-peer remit',
-            agent: 'cursor',
+            agent: 'claude',
             machineId: MACHINE_ID,
             accessToken: 'tok',
             apiUrl: 'http://hub.test',
@@ -629,19 +441,19 @@ it('resolves relative directory against cwd (MCP session working directory)', as
             sessionId: SESSION_ID,
             name: 'Peer #1509: spawn-peer remit',
             localId: (delivered as { localId?: string } | undefined)?.localId,
-            flavor: 'cursor'
+            flavor: 'claude'
         })
         expect(spawnedBody).toMatchObject({
             directory: '/home/u/coding/hapi/worktrees/spawn-peer-remit',
-            agent: 'cursor',
-            permissionMode: 'yolo',
+            agent: 'claude',
+            permissionMode: 'bypassPermissions',
             sessionType: 'simple'
         })
         expect(spawnedBody).not.toHaveProperty('message')
         expect(spawnedBody).not.toHaveProperty('prompt')
         expect(spawnedBody).not.toHaveProperty('text')
         expect(spawnedBody).not.toHaveProperty('yolo')
-        expect(spawnedBody).toHaveProperty('permissionMode', 'yolo')
+        expect(spawnedBody).toHaveProperty('permissionMode', 'bypassPermissions')
         expect(delivered).toEqual({ text: 'do the work', localId: expect.stringMatching(/^ping-peer-/) })
         expect(http.patch).toHaveBeenCalledTimes(1)
     })
@@ -1454,74 +1266,6 @@ it('resolves relative directory against cwd (MCP session working directory)', as
         )
     })
 
-    it('applies hub peerSpawnDefaults when explicit args are omitted', async () => {
-        let spawnedBody: Record<string, unknown> | undefined
-        const http = createHttpMock({
-            post: (url, body) => {
-                if (url.endsWith('/api/auth')) {
-                    return { status: 200, data: { token: 'jwt' } }
-                }
-                if (url.endsWith(`/api/machines/${MACHINE_ID}/spawn`)) {
-                    spawnedBody = body as Record<string, unknown>
-                    return { status: 200, data: { type: 'success', sessionId: SESSION_ID } }
-                }
-                if (url.endsWith(`/api/sessions/${SESSION_ID}/messages`)) {
-                    return { status: 200, data: { ok: true } }
-                }
-                throw new Error(`unexpected POST ${url}`)
-            },
-            get: (url) => {
-                if (url.endsWith('/api/hub-settings')) {
-                    return {
-                        status: 200,
-                        data: {
-                            sessionSummaryContract: false,
-                            peerSpawnDefaults: {
-                                agent: 'codex',
-                                permissionMode: 'read-only',
-                                models: { codex: 'gpt-5' }
-                            }
-                        }
-                    }
-                }
-                if (url.endsWith(`/api/sessions/${SESSION_ID}`)) {
-                    return {
-                        status: 200,
-                        data: {
-                            session: {
-                                id: SESSION_ID,
-                                active: true,
-                                metadata: { name: 'Hub defaults', flavor: 'codex' }
-                            }
-                        }
-                    }
-                }
-                if (url.includes(`/api/sessions/${SESSION_ID}/messages`)) {
-                    return {
-                        status: 200,
-                        data: { messages: [userMessageRow('brief')] }
-                    }
-                }
-                throw new Error(`unexpected GET ${url}`)
-            }
-        })
-
-        await spawnPeer({
-            directory: '/tmp/project',
-            message: 'brief',
-            machineId: MACHINE_ID,
-            accessToken: 'tok',
-            apiUrl: 'http://hub.test',
-            http: http as never
-        })
-
-        expect(spawnedBody).toMatchObject({
-            agent: 'codex',
-            permissionMode: 'read-only',
-            model: 'gpt-5'
-        })
-    })
-
     it('forwards explicit model and effort overrides', async () => {
         let spawnedBody: Record<string, unknown> | undefined
         const http = createHttpMock({
@@ -1578,63 +1322,6 @@ it('resolves relative directory against cwd (MCP session working directory)', as
             model: 'opus',
             effort: 'high'
         })
-    })
-
-    it('maps Codex and OpenCode effort overrides to modelReasoningEffort', async () => {
-        let spawnedBody: Record<string, unknown> | undefined
-        const http = createHttpMock({
-            post: (url, body) => {
-                if (url.endsWith('/api/auth')) {
-                    return { status: 200, data: { token: 'jwt' } }
-                }
-                if (url.endsWith(`/api/machines/${MACHINE_ID}/spawn`)) {
-                    spawnedBody = body as Record<string, unknown>
-                    return { status: 200, data: { type: 'success', sessionId: SESSION_ID } }
-                }
-                if (url.endsWith(`/api/sessions/${SESSION_ID}/messages`)) {
-                    return { status: 200, data: { ok: true } }
-                }
-                throw new Error(`unexpected POST ${url}`)
-            },
-            get: (url) => {
-                if (url.endsWith(`/api/sessions/${SESSION_ID}`)) {
-                    return {
-                        status: 200,
-                        data: {
-                            session: {
-                                id: SESSION_ID,
-                                active: true,
-                                metadata: { name: 'Named', flavor: 'codex' }
-                            }
-                        }
-                    }
-                }
-                if (url.includes(`/api/sessions/${SESSION_ID}/messages`)) {
-                    return {
-                        status: 200,
-                        data: { messages: [userMessageRow('brief')] }
-                    }
-                }
-                throw new Error(`unexpected GET ${url}`)
-            }
-        })
-
-        await spawnPeer({
-            directory: '/tmp/project',
-            message: 'brief',
-            agent: 'codex',
-            effort: 'high',
-            machineId: MACHINE_ID,
-            accessToken: 'tok',
-            apiUrl: 'http://hub.test',
-            http: http as never
-        })
-
-        expect(spawnedBody).toMatchObject({
-            agent: 'codex',
-            modelReasoningEffort: 'high'
-        })
-        expect(spawnedBody).not.toHaveProperty('effort')
     })
 
     it('passes an explicit permissionMode and does not clone yolo', async () => {

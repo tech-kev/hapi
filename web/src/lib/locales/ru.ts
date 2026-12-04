@@ -304,6 +304,7 @@ export default {
   'session.inactive.disconnected': 'Агент не подключён.',
   'session.inactive.autoResume': 'Сессия в архиве. Отправьте сообщение, чтобы открыть её снова.',
   'session.inactive.cannotResume': 'Сессия в архиве и не может быть возобновлена.',
+  'session.inactive.flavorRemoved': 'Эта сессия создана с {agent}, который эта сборка HAPI больше не поддерживает. Только для чтения.',
 
   // Шапка сессии
   'session.title': 'Файлы',

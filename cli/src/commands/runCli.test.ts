@@ -1,11 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { AgentSelection } from '@/ui/selectAgent'
 import type { CommandContext } from './types'
 
-const { getCliArgsMock, resolveCommandMock, selectAgentMock, ensureLoopbackProxyBypassMock, isBunCompiledMock, ensureRuntimeAssetsMock, runMock } = vi.hoisted(() => ({
+const { getCliArgsMock, resolveCommandMock, ensureLoopbackProxyBypassMock, isBunCompiledMock, ensureRuntimeAssetsMock, runMock } = vi.hoisted(() => ({
     getCliArgsMock: vi.fn<() => string[]>(),
     resolveCommandMock: vi.fn(),
-    selectAgentMock: vi.fn<() => Promise<AgentSelection>>(),
     ensureLoopbackProxyBypassMock: vi.fn(),
     isBunCompiledMock: vi.fn(() => false),
     ensureRuntimeAssetsMock: vi.fn(async () => {}),
@@ -14,7 +12,6 @@ const { getCliArgsMock, resolveCommandMock, selectAgentMock, ensureLoopbackProxy
 
 vi.mock('@/utils/cliArgs', () => ({ getCliArgs: getCliArgsMock }))
 vi.mock('./registry', () => ({ resolveCommand: resolveCommandMock }))
-vi.mock('@/ui/selectAgent', () => ({ selectAgent: selectAgentMock }))
 vi.mock('@/runtime/assets', () => ({ ensureRuntimeAssets: ensureRuntimeAssetsMock }))
 vi.mock('@/projectPath', () => ({ isBunCompiled: isBunCompiledMock }))
 vi.mock('@/ui/logger', () => ({ logger: { debug: vi.fn() } }))
@@ -59,29 +56,28 @@ describe('CLI entrypoint', () => {
         expect(output).toContain(arg === '-v' || arg === '--version' ? 'hapi version:' : 'HAPI - Coding agents')
         expect(output).not.toContain('Claude Code Options')
         expect(resolveCommandMock).not.toHaveBeenCalled()
-        expect(selectAgentMock).not.toHaveBeenCalled()
         expect(ensureRuntimeAssetsMock).not.toHaveBeenCalled()
         expect(runMock).not.toHaveBeenCalled()
     })
 
-    it.each(['claude', 'codex', 'pi'] as const)('dispatches a selected %s exactly like an explicit command', async (agent) => {
+    it('starts Claude when no arguments are given', async () => {
         getCliArgsMock.mockReturnValue([])
-        selectAgentMock.mockResolvedValue({ type: 'selected', agent })
+        resolveCommandMock.mockImplementation(async (args: string[]) => ({
+            command: { name: args[0], requiresRuntimeAssets: true, run: runMock },
+            context: { args, subcommand: args[0], commandArgs: args.slice(1) }
+        }))
         await runCli()
 
-        expect(runMock).toHaveBeenCalledWith({ args: [agent], subcommand: agent, commandArgs: [] })
-        expect(selectAgentMock).toHaveBeenCalledOnce()
-        if (agent === 'pi') expect(ensureRuntimeAssetsMock).not.toHaveBeenCalled()
-        else expect(ensureRuntimeAssetsMock).toHaveBeenCalledOnce()
+        expect(runMock).toHaveBeenCalledWith({ args: ['claude'], subcommand: 'claude', commandArgs: [] })
+        expect(ensureRuntimeAssetsMock).toHaveBeenCalledOnce()
     })
 
     it.each(['--help', '-h', '--version', '-v'])('leaves agent %s arguments to the adapter', async (flag) => {
-        const args = ['codex', flag, '--', '--help', 'a prompt']
+        const args = ['claude', flag, '--', '--help', 'a prompt']
         getCliArgsMock.mockReturnValue(args)
         await runCli()
 
-        expect(runMock).toHaveBeenCalledWith({ args, subcommand: 'codex', commandArgs: args.slice(1) })
-        expect(selectAgentMock).not.toHaveBeenCalled()
+        expect(runMock).toHaveBeenCalledWith({ args, subcommand: 'claude', commandArgs: args.slice(1) })
         expect(console.log).not.toHaveBeenCalled()
     })
 
@@ -131,32 +127,8 @@ describe('CLI entrypoint', () => {
         await runCli()
 
         expect(process.exitCode).toBe(1)
-        expect(console.error).toHaveBeenCalledWith(expect.stringContaining('hapi <agent>'))
-        expect(selectAgentMock).not.toHaveBeenCalled()
+        expect(console.error).toHaveBeenCalledWith(expect.stringContaining('hapi --help'))
         expect(runMock).not.toHaveBeenCalled()
         expect(ensureRuntimeAssetsMock).not.toHaveBeenCalled()
-    })
-
-    it.each([[false, false], [true, false], [false, true]])('requires TTY input and output (%s, %s)', async (stdinTTY, stdoutTTY) => {
-        Object.defineProperty(process.stdin, 'isTTY', { configurable: true, value: stdinTTY })
-        Object.defineProperty(process.stdout, 'isTTY', { configurable: true, value: stdoutTTY })
-        getCliArgsMock.mockReturnValue([])
-        await runCli()
-
-        expect(process.exitCode).toBe(1)
-        expect(console.error).toHaveBeenCalledWith(expect.stringContaining('interactive terminal'))
-        expect(selectAgentMock).not.toHaveBeenCalled()
-        expect(resolveCommandMock).not.toHaveBeenCalled()
-    })
-
-    it.each([0, 1, 130] as const)('propagates picker exit code %s without starting a session', async (exitCode) => {
-        getCliArgsMock.mockReturnValue([])
-        selectAgentMock.mockResolvedValue({ type: 'exit', exitCode })
-        await runCli()
-
-        expect(process.exitCode).toBe(exitCode)
-        expect(resolveCommandMock).not.toHaveBeenCalled()
-        expect(ensureRuntimeAssetsMock).not.toHaveBeenCalled()
-        expect(runMock).not.toHaveBeenCalled()
     })
 })

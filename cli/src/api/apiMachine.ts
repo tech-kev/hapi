@@ -6,26 +6,15 @@ import { io, type Socket } from 'socket.io-client'
 import { readdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { logger } from '@/ui/logger'
-import { ForkArchivedCodexRequestSchema } from '@hapi/protocol/apiTypes'
 import { configuration } from '@/configuration'
 import type { ClientToServerEvents, ServerToClientEvents, Update, UpdateMachineBody } from '@hapi/protocol'
 import {
-    ArchiveCodexSessionRpcRequestSchema,
-    ListCodexSessionsRpcRequestSchema,
-    ListOpencodeSessionsRpcRequestSchema,
-    ListPiSessionsRpcRequestSchema,
-    PrepareCursorImportRpcRequestSchema,
-    type ArchiveCodexSessionRpcResponse,
     type AgentAvailabilityResponse,
     type AgentQuotasRequest,
     type AgentQuotasResponse,
-    type ListCodexSessionsRpcResponse,
-    type ListOpencodeSessionsRpcResponse,
-    type ListPiSessionsRpcResponse,
     type MachineDirectoryEntry,
     type MachineListDirectoryResponse,
-    type PathExistsResponse,
-    type PrepareCursorImportRpcResponse
+    type PathExistsResponse
 } from '@hapi/protocol/apiTypes'
 import { RPC_METHODS } from '@hapi/protocol/rpcMethods'
 import { RUNNER_CAPABILITIES } from '@hapi/protocol'
@@ -37,56 +26,13 @@ import { getInvokedCwd } from '@/utils/invokedCwd'
 import { RpcHandlerManager } from './rpc/RpcHandlerManager'
 import { registerCommonHandlers } from '../modules/common/registerCommonHandlers'
 import { registerWorkspaceFileHandlers } from '../modules/common/workspaceFileHandlers'
-import { setAgyCatalogChangeListener } from '../modules/common/agyModels'
-import {
-    listOpencodeModelsForCwd,
-    type ListOpencodeModelsForCwdRequest,
-    type ListOpencodeModelsForCwdResponse
-} from '../modules/common/opencodeModels'
-import {
-    listOpencodeModelVariants,
-    type ListOpencodeModelVariantsResponse
-} from '../modules/common/opencodeModelVariants'
-import {
-    listGrokModelsForCwd,
-    type ListGrokModelsForCwdRequest,
-    type ListGrokModelsForCwdResponse
-} from '../modules/common/grokModels'
-import {
-    listDshModelsForMachine,
-    type ListDshModelsForMachineResponse
-} from '../modules/common/dshModels'
-import {
-    listCopilotModelsForCwd,
-    type ListCopilotModelsForCwdRequest,
-    type ListCopilotModelsForCwdResponse
-} from '../modules/common/copilotModels'
-import {
-    listKimiModelsForCwd,
-    type ListKimiModelsForCwdRequest,
-    type ListKimiModelsForCwdResponse
-} from '../modules/common/kimiModels'
 import type { SpawnSessionOptions, SpawnSessionResult } from '../modules/common/rpcTypes'
 import { applyVersionedAck } from './versionedUpdate'
-import {
-    archiveLocalCodexSession,
-    listLocalCodexSessionSummaries,
-    listLocalCodexSessionsWithMessagesByIds
-} from '../modules/common/codexSessions'
-import { listLocalPiSessionSummaries, listLocalPiSessionsWithMessagesByIds } from '../modules/common/piSessions'
-import { listLocalOpencodeSessionSummaries, listLocalOpencodeSessionsWithMessagesByIds } from '../modules/common/opencodeSessions'
 import { registerLocalSessionHandlers } from '../modules/common/localSessions/rpcHandlers'
 import { registerLocalSessionSource } from '../modules/common/localSessions/registry'
-import { codexLocalSessionSource } from '../modules/common/localSessions/sources/codex'
-import { piLocalSessionSource } from '../modules/common/localSessions/sources/pi'
-import { opencodeLocalSessionSource } from '../modules/common/localSessions/sources/opencode'
 import { claudeLocalSessionSource } from '../modules/common/localSessions/sources/claude'
-import { cursorLocalSessionSource } from '../modules/common/localSessions/sources/cursor'
 import { buildSocketIoExtraHeaderOptions } from './hubExtraHeaders'
 import { collectMachineHealth } from '@/utils/machineHealth'
-import { inspectCursorChatStore } from '@/cursor/cursorChatStoreStatus'
-import { homedir } from 'node:os'
-import type { CursorChatStoreStatus } from '@hapi/protocol/apiTypes'
 import { MachinePathPolicy } from './machinePathPolicy'
 import { getAgentAvailabilityResponse } from '@/agent/agentAvailability'
 import {
@@ -116,12 +62,6 @@ interface PathExistsRequest {
 interface ListMachineDirectoryRequest {
     path: string
     includeHidden?: boolean
-}
-
-interface CursorChatStoreStatusRequest {
-    workspacePath: string
-    cursorSessionId: string
-    homeDir?: string
 }
 
 function workspaceRootsEqual(left?: string[], right?: string[]): boolean {
@@ -216,12 +156,6 @@ export class ApiMachineClient {
             isWithinSpawnRoots: (path) => this.pathPolicy.isWithinSpawnRoots(path),
         })
 
-        // Only the machine daemon answers `<machineId>:listAgyModels`, so it is
-        // the one process that can tell the hub its catalog moved.
-        setAgyCatalogChangeListener(() => {
-            this.socket.emit('machine-agy-models-changed', { machineId: this.machine.id })
-        })
-
         this.rpcHandlerManager.registerHandler<unknown, AgentAvailabilityResponse>(
             RPC_METHODS.AgentAvailability,
             async () => getAgentAvailabilityResponse()
@@ -293,18 +227,6 @@ export class ApiMachineClient {
             }
         })
 
-        this.rpcHandlerManager.registerHandler<CursorChatStoreStatusRequest, CursorChatStoreStatus>(
-            RPC_METHODS.CursorChatStoreStatus,
-            async (params) => {
-                const recordedHome = typeof params?.homeDir === 'string' ? params.homeDir.trim() : ''
-                return await inspectCursorChatStore({
-                    home: recordedHome || homedir(),
-                    workspacePath: typeof params?.workspacePath === 'string' ? params.workspacePath : '',
-                    cursorSessionId: typeof params?.cursorSessionId === 'string' ? params.cursorSessionId : ''
-                })
-            }
-        )
-
         this.rpcHandlerManager.registerHandler<ListMachineDirectoryRequest, MachineListDirectoryResponse>(RPC_METHODS.ListMachineDirectory, async (params) => {
             const rawPath = typeof params?.path === 'string' ? params.path.trim() : ''
             if (!rawPath) {
@@ -366,263 +288,13 @@ export class ApiMachineClient {
             }
         })
 
-        // OpenCode model discovery spawns an `opencode acp` subprocess scoped to the
-        // requested cwd, so it must obey the same workspace-root containment as
-        // `list-directory` and `spawn-happy-session`. Re-register the handler that
-        // `registerCommonHandlers` installed unguarded with a guarded version that
-        // resolves symlinks and rejects paths outside the configured root before
-        // delegating to the lower-level probe. This intentionally overwrites the
-        // earlier registration on the same scoped method name.
-        this.rpcHandlerManager.registerHandler<ListOpencodeModelsForCwdRequest, ListOpencodeModelsForCwdResponse>(
-            RPC_METHODS.ListOpencodeModelsForCwd,
-            async (params) => {
-                const rawCwd = typeof params?.cwd === 'string' ? params.cwd.trim() : ''
-                if (!rawCwd) {
-                    return { success: false, error: 'cwd is required' }
-                }
-
-                const resolvedCwd = await this.pathPolicy.resolveForCheck(rawCwd)
-                if (!this.pathPolicy.isWithinSpawnRoots(resolvedCwd)) {
-                    return { success: false, error: 'Path is outside workspace roots' }
-                }
-
-                return await listOpencodeModelsForCwd(resolvedCwd)
-            }
-        )
-
-        this.rpcHandlerManager.registerHandler<{ cwd?: string | null }, ListOpencodeModelVariantsResponse>(
-            RPC_METHODS.ListOpencodeModelVariants,
-            async (params) => {
-                const rawCwd = typeof params?.cwd === 'string' ? params.cwd.trim() : ''
-                if (!rawCwd) {
-                    return { success: false, error: 'cwd is required' }
-                }
-
-                const resolvedCwd = await this.pathPolicy.resolveForCheck(rawCwd)
-                if (!this.pathPolicy.isWithinSpawnRoots(resolvedCwd)) {
-                    return { success: false, error: 'Path is outside workspace roots' }
-                }
-
-                return await listOpencodeModelVariants({ cwd: resolvedCwd })
-            }
-        )
-
-        this.rpcHandlerManager.registerHandler<ListGrokModelsForCwdRequest, ListGrokModelsForCwdResponse>(
-            RPC_METHODS.ListGrokModelsForCwd,
-            async (params) => {
-                const rawCwd = typeof params?.cwd === 'string' ? params.cwd.trim() : ''
-                if (!rawCwd) return { success: false, error: 'cwd is required' }
-
-                const resolvedCwd = await this.pathPolicy.resolveForCheck(rawCwd)
-                if (!this.pathPolicy.isWithinSpawnRoots(resolvedCwd)) {
-                    return { success: false, error: 'Path is outside workspace roots' }
-                }
-
-                return await listGrokModelsForCwd(resolvedCwd)
-            }
-        )
-
-        // DSH models are machine-global, so unlike the cwd-scoped probes above
-        // this handler takes no parameters.
-        this.rpcHandlerManager.registerHandler<undefined, ListDshModelsForMachineResponse>(
-            RPC_METHODS.ListDshModelsForMachine,
-            async () => {
-                return await listDshModelsForMachine()
-            }
-        )
-
-        this.rpcHandlerManager.registerHandler<ListCopilotModelsForCwdRequest, ListCopilotModelsForCwdResponse>(
-            RPC_METHODS.ListCopilotModelsForCwd,
-            async (params) => {
-                const rawCwd = typeof params?.cwd === 'string' ? params.cwd.trim() : ''
-                if (!rawCwd) return { success: false, error: 'cwd is required' }
-
-                const resolvedCwd = await this.pathPolicy.resolveForCheck(rawCwd)
-                if (!this.pathPolicy.isWithinSpawnRoots(resolvedCwd)) {
-                    return { success: false, error: 'Path is outside workspace roots' }
-                }
-
-                return await listCopilotModelsForCwd(resolvedCwd)
-            }
-        )
-
-        this.rpcHandlerManager.registerHandler<ListKimiModelsForCwdRequest, ListKimiModelsForCwdResponse>(
-            RPC_METHODS.ListKimiModelsForCwd,
-            async (params) => {
-                const rawCwd = typeof params?.cwd === 'string' ? params.cwd.trim() : ''
-                if (!rawCwd) return { success: false, error: 'cwd is required' }
-
-                const resolvedCwd = await this.pathPolicy.resolveForCheck(rawCwd)
-                if (!this.pathPolicy.isWithinSpawnRoots(resolvedCwd)) {
-                    return { success: false, error: 'Path is outside workspace roots' }
-                }
-
-                return await listKimiModelsForCwd(resolvedCwd)
-            }
-        )
-
-        this.rpcHandlerManager.registerHandler<unknown, ListCodexSessionsRpcResponse>(
-            RPC_METHODS.ListCodexSessions,
-            async (params) => {
-                const parsed = ListCodexSessionsRpcRequestSchema.safeParse(params)
-                if (!parsed.success) return { success: false, error: 'Invalid Codex sessions request' }
-                const rawCwd = typeof parsed.data.cwd === 'string' ? parsed.data.cwd.trim() : ''
-                if (rawCwd) {
-                    const resolvedCwd = await this.pathPolicy.resolveForCheck(rawCwd)
-                    if (!this.pathPolicy.isWithinSpawnRoots(resolvedCwd)) {
-                        return { success: false, error: 'Path is outside workspace roots' }
-                    }
-                }
-                const requestedIds = parsed.data.sessionIds
-                    ? new Set(parsed.data.sessionIds)
-                    : null
-                const allSessions = requestedIds
-                    ? listLocalCodexSessionsWithMessagesByIds(requestedIds)
-                    : listLocalCodexSessionSummaries()
-                const sessions = []
-                for (const session of allSessions) {
-                    if (await this.isLocalSessionWithinWorkspaceRoots(session)) {
-                        sessions.push(session)
-                    }
-                }
-                return { success: true, sessions }
-            }
-        )
-
-        this.rpcHandlerManager.registerHandler<unknown, ArchiveCodexSessionRpcResponse>(
-            RPC_METHODS.ArchiveCodexSession,
-            async (params) => {
-                const parsed = ArchiveCodexSessionRpcRequestSchema.safeParse(params)
-                if (!parsed.success) return { success: false, error: 'Invalid Codex archive request' }
-                const sessionId = parsed.data.sessionId.trim()
-                return await archiveLocalCodexSession(sessionId, {
-                    canArchive: (session) => this.isLocalSessionWithinWorkspaceRoots(session)
-                })
-            }
-        )
-
-        this.rpcHandlerManager.registerHandler<unknown, ListPiSessionsRpcResponse>(
-            RPC_METHODS.ListPiSessions,
-            async (params) => {
-                const parsed = ListPiSessionsRpcRequestSchema.safeParse(params)
-                if (!parsed.success) return { success: false, error: 'Invalid Pi sessions request' }
-                const rawCwd = typeof parsed.data.cwd === 'string' ? parsed.data.cwd.trim() : ''
-                if (rawCwd) {
-                    const resolvedCwd = await this.pathPolicy.resolveForCheck(rawCwd)
-                    if (!this.pathPolicy.isWithinSpawnRoots(resolvedCwd)) {
-                        return { success: false, error: 'Path is outside workspace roots' }
-                    }
-                }
-                const requestedIds = parsed.data.sessionIds ? new Set(parsed.data.sessionIds) : null
-                const allSessions = requestedIds
-                    ? listLocalPiSessionsWithMessagesByIds(requestedIds)
-                    : listLocalPiSessionSummaries()
-                const sessions = []
-                for (const session of allSessions) {
-                    if (await this.isLocalSessionWithinWorkspaceRoots(session)) sessions.push(session)
-                }
-                return { success: true, sessions }
-            }
-        )
-
-        this.rpcHandlerManager.registerHandler<unknown, ListOpencodeSessionsRpcResponse>(
-            RPC_METHODS.ListOpencodeSessions,
-            async (params) => {
-                const parsed = ListOpencodeSessionsRpcRequestSchema.safeParse(params)
-                if (!parsed.success) return { success: false, error: 'Invalid Opencode sessions request' }
-                const rawCwd = typeof parsed.data.cwd === 'string' ? parsed.data.cwd.trim() : ''
-                if (rawCwd) {
-                    const resolvedCwd = await this.pathPolicy.resolveForCheck(rawCwd)
-                    if (!this.pathPolicy.isWithinSpawnRoots(resolvedCwd)) {
-                        return { success: false, error: 'Path is outside workspace roots' }
-                    }
-                }
-                const requestedIds = parsed.data.sessionIds ? new Set(parsed.data.sessionIds) : null
-                let allSessions
-                try {
-                    allSessions = requestedIds
-                        ? await listLocalOpencodeSessionsWithMessagesByIds(requestedIds)
-                        : await listLocalOpencodeSessionSummaries()
-                } catch (error) {
-                    return { success: false, error: error instanceof Error ? error.message : 'Failed to read local OpenCode sessions' }
-                }
-                const sessions = []
-                for (const session of allSessions) {
-                    if (await this.isLocalSessionWithinWorkspaceRoots(session)) sessions.push(session)
-                }
-                return { success: true, sessions }
-            }
-        )
-
-        for (const source of [
-            codexLocalSessionSource,
-            piLocalSessionSource,
-            opencodeLocalSessionSource,
-            claudeLocalSessionSource,
-            cursorLocalSessionSource
-        ]) {
-            registerLocalSessionSource(source)
-        }
+        registerLocalSessionSource(claudeLocalSessionSource)
         registerLocalSessionHandlers({
             registerHandler: (method, handler) => this.rpcHandlerManager.registerHandler(method, handler),
             resolveForCheck: (path) => this.pathPolicy.resolveForCheck(path),
             isWithinSpawnRoots: (path) => this.pathPolicy.isWithinSpawnRoots(path),
             isSessionWithinWorkspaceRoots: (session) => this.isLocalSessionWithinWorkspaceRoots(session)
         })
-
-        this.rpcHandlerManager.registerHandler<unknown, PrepareCursorImportRpcResponse>(
-            RPC_METHODS.PrepareCursorImport,
-            async (params) => {
-                const parsed = PrepareCursorImportRpcRequestSchema.safeParse(params)
-                if (!parsed.success) {
-                    const rawUuid = typeof (params as Record<string, unknown> | null)?.uuid === 'string'
-                        ? String((params as Record<string, unknown>).uuid).trim() || 'invalid'
-                        : 'invalid'
-                    return {
-                        success: false,
-                        uuid: rawUuid,
-                        reason: 'internal_error',
-                        message: 'Invalid Cursor import prepare request',
-                        durationMs: 0
-                    }
-                }
-                const workspacePath = typeof parsed.data.workspacePath === 'string' ? parsed.data.workspacePath.trim() : ''
-                if (workspacePath) {
-                    const resolvedCwd = await this.pathPolicy.resolveForCheck(workspacePath)
-                    if (!this.pathPolicy.isWithinSpawnRoots(resolvedCwd)) {
-                        return {
-                            success: false,
-                            uuid: parsed.data.uuid,
-                            reason: 'internal_error',
-                            message: 'Path is outside workspace roots',
-                            durationMs: 0
-                        }
-                    }
-                }
-                // Dynamic import: cursorImportSessions pulls bun:sqlite off the apiMachine hot path.
-                const { prepareCursorImportOnDisk } = await import('../modules/common/cursorImportSessions')
-                const prepared = await prepareCursorImportOnDisk({
-                    uuid: parsed.data.uuid.trim(),
-                    workspacePath: parsed.data.workspacePath ?? null,
-                    home: homedir()
-                })
-                // Prepare may resolve cwd from ACP meta when the request omitted
-                // workspacePath — re-gate the final path against spawn roots.
-                if (prepared.success === true) {
-                    const resolvedCwd = await this.pathPolicy.resolveForCheck(prepared.workspacePath)
-                    if (!this.pathPolicy.isWithinSpawnRoots(resolvedCwd)) {
-                        return {
-                            success: false,
-                            uuid: prepared.uuid,
-                            reason: 'internal_error',
-                            message: 'Path is outside workspace roots',
-                            durationMs: prepared.durationMs
-                        }
-                    }
-                }
-                return prepared
-            }
-        )
     }
 
     private async isLocalSessionWithinWorkspaceRoots(session: { cwd?: string | null }): Promise<boolean> {
@@ -634,11 +306,6 @@ export class ApiMachineClient {
     }
 
     setRPCHandlers({ spawnSession, stopSession, requestShutdown }: MachineRpcHandlers): void {
-        this.rpcHandlerManager.registerHandler(RPC_METHODS.ForkArchivedCodex, async (raw: unknown) => {
-            const request = ForkArchivedCodexRequestSchema.parse(raw)
-            const { forkArchivedCodex } = await import('@/codex/shared/archivedFork')
-            return forkArchivedCodex(request, () => this.pathPolicy.allowsSpawn(request.directory))
-        })
         this.rpcHandlerManager.registerHandler(RPC_METHODS.SpawnHappySession, async (params: any) => {
             const { directory, sessionId, existingSessionId, reservedSessionId, resumeSessionId, machineId, approvedNewDirectoryCreation, agent, model, effort, modelReasoningEffort, yolo, permissionMode, serviceTier, collaborationMode, copilotAgentMode, token, sessionType, worktreeName, startingMode, forkSession, resumeSessionAt } = params || {}
 
@@ -1050,8 +717,6 @@ export class ApiMachineClient {
     shutdown(): void {
         this.stopKeepAlive()
         this.clearPrimaryEntryRetryTimer()
-        // The listener holds this client, and the socket is about to close.
-        setAgyCatalogChangeListener(null)
         if (this.socket) {
             this.socket.close()
         }

@@ -6,17 +6,7 @@ import type { AgentFlavor } from '@hapi/protocol'
 type LaunchEnvironment = Record<string, string | undefined>
 
 const DEFAULT_COMMANDS: Record<AgentFlavor, string> = {
-    agy: 'agy',
     claude: 'claude',
-    codex: 'codex',
-    copilot: 'copilot',
-    cursor: 'agent',
-    dsh: 'dsh',
-    gemini: 'gemini',
-    grok: 'grok',
-    kimi: 'kimi',
-    opencode: 'opencode',
-    pi: 'pi',
 }
 
 /** Command source shared by availability preflight and agent launchers. */
@@ -24,10 +14,7 @@ export function getAgentLaunchCommand(
     flavor: AgentFlavor,
     env: LaunchEnvironment = process.env,
 ): string {
-    if (flavor === 'claude') return env.HAPI_CLAUDE_PATH?.trim() || DEFAULT_COMMANDS.claude
-    if (flavor === 'copilot') return env.COPILOT_CLI_PATH?.trim() || DEFAULT_COMMANDS.copilot
-    if (flavor === 'dsh') return env.HAPI_DSH_ACP_COMMAND?.trim() || DEFAULT_COMMANDS.dsh
-    return DEFAULT_COMMANDS[flavor]
+    return env.HAPI_CLAUDE_PATH?.trim() || DEFAULT_COMMANDS[flavor]
 }
 
 export function executableCandidates(

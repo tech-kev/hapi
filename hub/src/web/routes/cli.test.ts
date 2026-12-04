@@ -6,7 +6,6 @@ import { gunzipSync } from 'node:zlib'
 import { Hono } from 'hono'
 import type { SyncEngine } from '../../sync/syncEngine'
 import { createConfiguration, getConfiguration, resetConfigurationForTests } from '../../configuration'
-import { writeAutoBridgeTransientModelErrorsEnabled } from '../../config/autoBridgeTransientModelErrors'
 import { createCliRoutes } from './cli'
 import { SessionIdentityConflictError } from '../../store/sessions'
 
@@ -45,42 +44,6 @@ afterAll(() => {
         resetConfigurationForTests(homeDir)
         rmSync(homeDir, { recursive: true, force: true })
     }
-})
-
-describe('cli shutdown preparation', () => {
-    function fixture(machineId = 'machine-1') {
-        let calls = 0
-        let fail = false
-        const app = createApp({
-            resolveSessionAccess: (_id: string, namespace: string) => namespace === 'default'
-                ? { ok: true, sessionId: 'session-1', session: { metadata: { machineId } } }
-                : { ok: false, reason: 'access-denied' },
-            prepareOpenCodeSessionStop: async () => { calls++; if (fail) throw new Error('offline'); return 'ready' }
-        } as never)
-        const request = (runner: string, token = 'test-token') => app.request('/cli/sessions/session-1/prepare-stop', {
-            method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-            body: JSON.stringify({ machineId: runner, pid: 123, processStartMarker: 'gen-a',
-                preparationLease: { id: 'fixture', expiresAt: 123456 } })
-        })
-        return { request, calls: () => calls, offline: () => { fail = true } }
-    }
-
-    it('requires the same namespace and runner machine before requesting shutdown', async () => {
-        const f = fixture()
-        expect((await f.request('machine-1', 'test-token:other')).status).toBe(403)
-        expect((await f.request('machine-2')).status).toBe(403)
-        expect(f.calls()).toBe(0)
-        const response = await f.request('machine-1')
-        expect(response.status).toBe(200)
-        expect(await response.json()).toEqual({ status: 'ready', preparationLease: { id: 'fixture', expiresAt: 123456 } })
-        expect(f.calls()).toBe(1)
-    })
-
-    it('returns an unconfirmed failure when the OpenCode drain cannot be acknowledged', async () => {
-        const f = fixture()
-        f.offline()
-        expect((await f.request('machine-1')).status).toBe(503)
-    })
 })
 
 describe('cli resume routes', () => {
@@ -253,79 +216,6 @@ describe('cli resume routes', () => {
         expect(await response.json()).toEqual({
             error: 'Session is already controlled by a local terminal',
             code: 'already_local'
-        })
-    })
-})
-
-describe('cli OpenCode clear route', () => {
-    it.each(['confirm-cleanup', 'abort'] as const)('maps transient %s persistence failure to retryable 500', async (action) => {
-        const failure = mock(() => ({
-            type: 'error' as const,
-            code: 'replacement_link_failed' as const,
-            message: 'metadata write failed'
-        }))
-        const app = createApp(action === 'confirm-cleanup'
-            ? { confirmOpenCodeClearCleanup: failure } as never
-            : { abortOpenCodeClearSession: failure } as never)
-        const response = await app.request(`/cli/sessions/source-session/clear-opencode/${action}`, {
-            method: 'POST', headers: authHeaders(), body: JSON.stringify({ replacementSessionId: 'reserved-session' })
-        })
-        expect(response.status).toBe(500)
-        expect(await response.json()).toMatchObject({ code: 'replacement_link_failed' })
-        expect(failure).toHaveBeenCalledWith('source-session', 'default', 'reserved-session')
-    })
-
-    it.each(['confirm-cleanup', 'abort'] as const)('requires reservation identity for %s', async (action) => {
-        const app = createApp({} as never)
-        const response = await app.request(`/cli/sessions/source-session/clear-opencode/${action}`, {
-            method: 'POST', headers: authHeaders(), body: '{}'
-        })
-        expect(response.status).toBe(400)
-    })
-
-    it('durably reserves through the namespace-scoped engine route', async () => {
-        const reserveOpenCodeClearSession = mock(() => ({ type: 'success' as const, sessionId: 'reserved-session' }))
-        const app = createApp({ reserveOpenCodeClearSession } as never)
-        const response = await app.request('/cli/sessions/source-session/clear-opencode/reserve', {
-            method: 'POST', headers: authHeaders()
-        })
-        expect(response.status).toBe(200)
-        expect(await response.json()).toEqual({ ok: true, sessionId: 'reserved-session' })
-        expect(reserveOpenCodeClearSession).toHaveBeenCalledWith('source-session', 'default')
-    })
-
-    it('orchestrates a fresh session only through the namespace-scoped engine route', async () => {
-        const clearOpenCodeSession = mock(async () => ({ type: 'success' as const, sessionId: 'fresh-opencode-session' }))
-        const app = createApp({ clearOpenCodeSession } as never)
-
-        const response = await app.request('/cli/sessions/source-session/clear-opencode', {
-            method: 'POST',
-            headers: authHeaders()
-        })
-
-        expect(response.status).toBe(200)
-        expect(await response.json()).toEqual({ ok: true, sessionId: 'fresh-opencode-session' })
-        expect(clearOpenCodeSession).toHaveBeenCalledWith('source-session', 'default')
-    })
-
-    it('does not turn an active or wrong-flavor source into a new session', async () => {
-        const app = createApp({
-            clearOpenCodeSession: async () => ({
-                type: 'error' as const,
-                code: 'clear_unavailable' as const,
-                message: 'Session must be an archived OpenCode clear source'
-            })
-        } as never)
-
-        const response = await app.request('/cli/sessions/source-session/clear-opencode', {
-            method: 'POST',
-            headers: authHeaders()
-        })
-
-        expect(response.status).toBe(409)
-        expect(await response.json()).toEqual({
-            error: 'Session must be an archived OpenCode clear source',
-            code: 'clear_unavailable'
         })
     })
 })
@@ -567,64 +457,6 @@ describe('cli features and external-refs read', () => {
             enabled: expect.any(Boolean),
             source: expect.any(String)
         })
-    })
-})
-
-describe('cli autoBridgeTransientModelErrors namespace gate', () => {
-    afterEach(async () => {
-        await writeAutoBridgeTransientModelErrorsEnabled(getConfiguration().dataDir, false)
-    }, 30_000)
-
-    it('returns hub auto-bridge only for the default namespace', async () => {
-        await writeAutoBridgeTransientModelErrorsEnabled(getConfiguration().dataDir, true)
-        const sessionId = '22222222-2222-4222-8222-222222222222'
-        const app = createApp({
-            getOrCreateSession: () => ({ id: sessionId }),
-            resolveSessionAccess: () => ({
-                ok: true,
-                session: { id: sessionId },
-                sessionId
-            })
-        } as never)
-
-        const defaultCreate = await app.request('/cli/sessions', {
-            method: 'POST',
-            headers: {
-                ...authHeaders(),
-                'content-type': 'application/json'
-            },
-            body: JSON.stringify({
-                id: sessionId,
-                tag: 'auto-bridge-default',
-                metadata: {}
-            })
-        })
-        expect(defaultCreate.status).toBe(200)
-        const defaultBody = await defaultCreate.json() as { autoBridgeTransientModelErrors?: boolean }
-        expect(defaultBody.autoBridgeTransientModelErrors).toBe(true)
-
-        const tenantCreate = await app.request('/cli/sessions', {
-            method: 'POST',
-            headers: {
-                authorization: 'Bearer test-token:tenant-a',
-                'content-type': 'application/json'
-            },
-            body: JSON.stringify({
-                id: sessionId,
-                tag: 'auto-bridge-tenant',
-                metadata: {}
-            })
-        })
-        expect(tenantCreate.status).toBe(200)
-        const tenantCreateBody = await tenantCreate.json() as { autoBridgeTransientModelErrors?: boolean }
-        expect(tenantCreateBody.autoBridgeTransientModelErrors).toBe(false)
-
-        const tenantGet = await app.request(`/cli/sessions/${sessionId}`, {
-            headers: { authorization: 'Bearer test-token:tenant-a' }
-        })
-        expect(tenantGet.status).toBe(200)
-        const tenantGetBody = await tenantGet.json() as { autoBridgeTransientModelErrors?: boolean }
-        expect(tenantGetBody.autoBridgeTransientModelErrors).toBe(false)
     })
 })
 

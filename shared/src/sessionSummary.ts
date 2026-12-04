@@ -2,7 +2,6 @@ import type { AgentState, AttachedJob, ExternalRef, Metadata, Session, TodoItem,
 import type { SessionReadState } from './sessionReadState'
 import type { ConversationHistoryCapabilities } from './conversationHistory'
 import { isKnownFlavor } from './flavors'
-import type { AgentFlavor } from './modes'
 
 export type ForkSessionSummary = {
     text: string
@@ -217,7 +216,8 @@ export function computeTodoProgress(todos: TodoItem[] | undefined): SessionSumma
     }
 }
 
-const AGENT_SESSION_ID_FIELD_BY_FLAVOR: Partial<Record<AgentFlavor, keyof Metadata>> = {
+// Legacy flavors stay mapped so read-only sessions of removed agents still show their id.
+const AGENT_SESSION_ID_FIELD_BY_FLAVOR: Partial<Record<string, keyof Metadata>> = {
     claude: 'claudeSessionId',
     codex: 'codexSessionId',
     gemini: 'geminiSessionId',

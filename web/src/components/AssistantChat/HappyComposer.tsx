@@ -42,8 +42,7 @@ import { useActiveSuggestions } from '@/hooks/useActiveSuggestions'
 import { applySuggestion } from '@/utils/applySuggestion'
 import { usePlatform } from '@/hooks/usePlatform'
 import { usePWAInstall } from '@/hooks/usePWAInstall'
-import { supportsEffort, supportsModelChange, usesModelReasoningEffort, PI_THINKING_LEVEL_LABELS } from '@hapi/protocol'
-import type { PiThinkingLevel } from '@hapi/protocol'
+import { supportsEffort, supportsModelChange } from '@hapi/protocol'
 import { markSkillUsed } from '@/lib/recent-skills'
 import { useComposerDraft } from '@/hooks/useComposerDraft'
 import type { AttachmentDraftInput } from '@/lib/composer-attachment-drafts'
@@ -61,14 +60,10 @@ import type { PendingSchedule } from '@/components/AssistantChat/ScheduleTimePic
 import { SortableComposerAttachments } from '@/components/AssistantChat/SortableComposerAttachments'
 import { ComposerParkingContext } from '@/components/AssistantChat/composerParkingContext'
 import type { ScratchlistParkResult } from '@/lib/scratchlistAttachmentFlow'
-import { getCursorReasoningOptions } from '@/lib/cursorModelOptions'
 import { useTranslation } from '@/lib/use-translation'
 import { getModelOptionsForFlavor, getNextModelForFlavor } from './modelOptions'
 import { getClaudeComposerEffortOptions } from './claudeEffortOptions'
-import { getCodexComposerReasoningEffortOptions } from './codexReasoningEffortOptions'
-import { getDisplayedCodexServiceTier } from './codexFastMode'
-import { getPiThinkingLevelOptions, getHighestThinkingLevel, isThinkingLevelSupported } from './piThinkingLevelOptions'
-import { groupModelsByProvider } from './piModelGroups'
+import { isFastServiceTier } from '@/lib/serviceTier'
 import type { ApiClient } from '@/api/client'
 import { useVoiceInputPreferences } from '@/hooks/useVoiceInputPreferences'
 import { useDictation } from '@/hooks/useDictation'
@@ -511,7 +506,7 @@ export function HappyComposer(props: {
     const modelReasoningEffort = rawModelReasoningEffort ?? null
     const effort = rawEffort ?? null
     const serviceTier = rawServiceTier ?? null
-    const displayedServiceTier = getDisplayedCodexServiceTier(serviceTier)
+    const displayedServiceTier = isFastServiceTier(serviceTier) ? 'fast' : 'standard'
 
     const api = useAui()
     const { composerEnterBehavior } = useComposerEnterBehavior()
@@ -1117,58 +1112,9 @@ export function HappyComposer(props: {
     const cursorVariantDrillDownActive = agentFlavor === 'cursor' && cursorDrillDownVariantOptions !== null
 
     const visibleModelEffortOptions = cursorDrillDownVariantOptions ?? modelEffortOptions
-    const codexReasoningEffortOptions = useMemo(
-        () => usesModelReasoningEffort(agentFlavor)
-            ? getCodexComposerReasoningEffortOptions(
-                modelReasoningEffort,
-                agentFlavor,
-                availableModelReasoningEffortOptions
-            )
-            : [],
-        [agentFlavor, modelReasoningEffort, availableModelReasoningEffortOptions]
-    )
-    // Pi: group models by provider for hierarchical display
-    const piModelGroups = useMemo(
-        () => piModels && piModels.length > 0 ? groupModelsByProvider(piModels) : null,
-        [piModels]
-    )
-    // Pi: find the currently selected model's thinkingLevelMap for effort filtering.
-    // Prefer provider-qualified match (metadata.piSelectedModel) when available —
-    // two providers may share a modelId, and a modelId-only match would pick the
-    // wrong one, sending the wrong provider on the next model/effort change.
-    const selectedPiModel = useMemo(
-        () => piSelectedModel
-            ? piModels?.find((m) => m.provider === piSelectedModel.provider && m.modelId === piSelectedModel.modelId)
-            : piModels?.find((m) => m.modelId === model),
-        [piModels, piSelectedModel, model]
-    )
-
-    // Pi: reset effort to highest supported level when model changes and current level is unsupported
-    useEffect(() => {
-        if (!effort || !selectedPiModel || !onEffortChange) return
-        // Non-reasoning model: clear stale effort so the hub does not forward
-        // a set_thinking_level the user can no longer see or change.
-        if (selectedPiModel.reasoning === false) {
-            onEffortChange(null)
-            return
-        }
-        if (!isThinkingLevelSupported(effort, selectedPiModel.thinkingLevelMap)) {
-            onEffortChange(getHighestThinkingLevel(selectedPiModel.thinkingLevelMap))
-        }
-    }, [selectedPiModel, effort, onEffortChange])
     const claudeEffortOptions = useMemo(
-        () => agentFlavor === 'pi'
-            ? getPiThinkingLevelOptions(effort, selectedPiModel?.thinkingLevelMap)
-            : (agentFlavor === 'grok' || agentFlavor === 'agy' || agentFlavor === 'kimi' || agentFlavor === 'copilot') && availableEffortOptions && availableEffortOptions.length > 0
-                ? [
-                    { value: null, label: 'Default' },
-                    ...availableEffortOptions.map((option) => ({
-                        value: option.value,
-                        label: option.name ?? option.value
-                    }))
-                ]
-            : getClaudeComposerEffortOptions(effort, availableEffortOptions?.map((option) => option.value)),
-        [agentFlavor, effort, selectedPiModel, availableEffortOptions]
+        () => getClaudeComposerEffortOptions(effort, availableEffortOptions?.map((option) => option.value)),
+        [effort, availableEffortOptions]
     )
     const permissionModes = useMemo(
         () => permissionModeOptions.map((option) => option.mode),
@@ -1722,12 +1668,7 @@ export function HappyComposer(props: {
     const showCollaborationSettings = Boolean(onCollaborationModeChange && collaborationModeOptions.length > 0)
     const showCopilotAgentModeSettings = Boolean(onCopilotAgentModeChange && copilotAgentModeOptions.length > 0)
     const showPermissionSettings = Boolean(onPermissionModeChange && permissionModeOptions.length > 0)
-    const showModelSettings = agentFlavor === 'pi'
-        // Pi models only come from the dynamic piModels catalog; never fall
-        // back to the generic synthesized modelOptions rows (they would post a
-        // bare model id the Pi runner cannot resolve to a provider).
-        ? Boolean(onModelChange && piModelGroups)
-        : Boolean(onModelChange && supportsModelChange(agentFlavor) && modelOptions.length > 0)
+    const showModelSettings = Boolean(onModelChange && supportsModelChange(agentFlavor) && modelOptions.length > 0)
         && !cursorVariantDrillDownActive
     const showModelEffortSettings = cursorVariantDrillDownActive
         ? Boolean((onModelEffortChange ?? onModelChange) && visibleModelEffortOptions && visibleModelEffortOptions.length > 0)
@@ -1736,14 +1677,8 @@ export function HappyComposer(props: {
             && modelEffortOptions
             && modelEffortOptions.length > 1
         )
-    const showModelReasoningEffortSettings = Boolean(onModelReasoningEffortChange && codexReasoningEffortOptions.length > 0)
-    // For Pi: hide effort while the selected model is unresolved (catalog
-    // still loading/failed) or explicitly has reasoning: false — the generic
-    // fallback levels would mutate a set_thinking_level the model may reject.
-    const piEffortUnavailable = agentFlavor === 'pi'
-        && (!selectedPiModel || selectedPiModel.reasoning === false)
-    const showEffortSettings = Boolean(onEffortChange && supportsEffort(agentFlavor) && !piEffortUnavailable
-        && (agentFlavor !== 'agy' || availableEffortOptions?.length))
+    const showModelReasoningEffortSettings = false
+    const showEffortSettings = Boolean(onEffortChange && supportsEffort(agentFlavor))
     const showFastModeSettings = Boolean(onServiceTierChange)
     const showModelAreaSettings = showModelSettings || showModelEffortSettings || showModelReasoningEffortSettings || showEffortSettings
     const showOtherSettings = showFastModeSettings || showCollaborationSettings || showCopilotAgentModeSettings
@@ -1853,26 +1788,11 @@ export function HappyComposer(props: {
                 if (next.value !== current) apply(next.value)
             }
 
-            if (showModelReasoningEffortSettings) {
-                // Codex cycles through concrete levels, starting at the reported default when unset.
-                const options = agentFlavor === 'codex'
-                    ? codexReasoningEffortOptions.filter((option) => option.value !== null)
-                    : codexReasoningEffortOptions
-                const current = effortAction === 'cycle' && agentFlavor !== 'codex'
-                    ? modelReasoningEffort
-                    : modelReasoningEffort ?? defaultModelReasoningEffort
-                changeEffort(options, current, handleModelReasoningEffortChange)
-            } else if (showEffortSettings) {
-                const current = agentFlavor === 'pi' && !effort
-                    ? getHighestThinkingLevel(selectedPiModel?.thinkingLevelMap)
-                    : effort
-                changeEffort(claudeEffortOptions, current, handleEffortChange)
+            if (showEffortSettings) {
+                changeEffort(claudeEffortOptions, effort, handleEffortChange)
             } else if (showModelEffortSettings && modelEffortOptions) {
                 const current = resolveVisibleModelEffortSelectedValue({ options: modelEffortOptions, selectedModelVariant, model })
-                const options = agentFlavor === 'cursor'
-                    ? getCursorReasoningOptions(modelEffortOptions, current)
-                    : modelEffortOptions
-                changeEffort(options, current, handleModelEffortChange)
+                changeEffort(modelEffortOptions, current, handleModelEffortChange)
             }
         }
 
@@ -1882,20 +1802,11 @@ export function HappyComposer(props: {
         controlsDisabled, showCollaborationSettings, collaborationMode, handleCollaborationChange,
         showCopilotAgentModeSettings, copilotAgentMode, handleCopilotAgentModeChange,
         showPermissionSettings, permissionModes, permissionMode, handlePermissionChange,
-        showModelReasoningEffortSettings, codexReasoningEffortOptions, modelReasoningEffort, defaultModelReasoningEffort, handleModelReasoningEffortChange,
-        showEffortSettings, effort, selectedPiModel, claudeEffortOptions, handleEffortChange,
+        showEffortSettings, effort, claudeEffortOptions, handleEffortChange,
         showModelEffortSettings, modelEffortOptions, selectedModelVariant, handleModelEffortChange])
     const modelValueLabel = useMemo(() => {
         if (isNarrowViewport) return undefined
         if (!onModelChange || !supportsModelChange(agentFlavor)) return undefined
-        // Pi models come from the dynamic piModels catalog; show the
-        // provider-qualified selection name. No button until the catalog
-        // resolves: a bare session model id has no provider and the sheet
-        // would have no Model section to open anyway.
-        if (agentFlavor === 'pi') {
-            if (!selectedPiModel) return undefined
-            return selectedPiModel.name ?? selectedPiModel.modelId
-        }
         if (modelOptions.length === 0) return undefined
         const rawKey = selectedModelBase !== undefined ? selectedModelBase : model
         const normalizedKey = agentFlavor === 'cursor'
@@ -1903,31 +1814,14 @@ export function HappyComposer(props: {
             : (!rawKey || rawKey === 'auto' || rawKey === 'default' ? null : rawKey)
         const option = modelOptions.find((candidate) => candidate.value === normalizedKey)
         return option?.label ?? rawKey ?? undefined
-    }, [isNarrowViewport, onModelChange, agentFlavor, selectedPiModel, model, modelOptions, selectedModelBase])
+    }, [isNarrowViewport, onModelChange, agentFlavor, model, modelOptions, selectedModelBase])
     const effortValueLabel = useMemo(() => {
         if (isNarrowViewport) return undefined
-        if (showModelReasoningEffortSettings) {
-            if (!modelReasoningEffort) return t('composer.effortDefault')
-            const option = codexReasoningEffortOptions.find((candidate) => candidate.value === modelReasoningEffort)
-            return option?.label ?? modelReasoningEffort
-        }
         if (!onEffortChange || !supportsEffort(agentFlavor)) return undefined
-        if (agentFlavor === 'agy' && !availableEffortOptions?.length) return undefined
-        // Pi: without a resolved catalog entry there is no capability map to
-        // derive levels from; hide the button until the selected model is known.
-        if (agentFlavor === 'pi') {
-            if (!selectedPiModel || selectedPiModel.reasoning === false) return undefined
-            const effectiveLevel = effort && isThinkingLevelSupported(effort, selectedPiModel?.thinkingLevelMap)
-                ? effort
-                : getHighestThinkingLevel(selectedPiModel?.thinkingLevelMap)
-            return effectiveLevel
-                ? (PI_THINKING_LEVEL_LABELS[effectiveLevel as PiThinkingLevel] ?? effectiveLevel)
-                : undefined
-        }
         if (!effort) return t('composer.effortDefault')
         const option = claudeEffortOptions.find((candidate) => candidate.value === effort)
         return option?.label ?? effort
-    }, [isNarrowViewport, showModelReasoningEffortSettings, modelReasoningEffort, codexReasoningEffortOptions, t, onEffortChange, agentFlavor, selectedPiModel, effort, claudeEffortOptions, availableEffortOptions])
+    }, [isNarrowViewport, t, onEffortChange, agentFlavor, effort, claudeEffortOptions])
 
     // Wrapper for DOM onClick consumers: never leak the MouseEvent into the
     // `section` parameter (the gear must always open the full sheet).
@@ -1975,50 +1869,7 @@ export function HappyComposer(props: {
                                 <div className="px-3 pb-1 text-xs font-semibold text-[var(--app-hint)]">
                                     {t('misc.model')}
                                 </div>
-                                {agentFlavor === 'pi'
-                                    ? piModelGroups?.map((group) => (
-                                        <div key={group.provider}>
-                                            <div className="px-3 pt-2 pb-0.5 text-xs font-medium text-[var(--app-hint)]">
-                                                {group.label}
-                                            </div>
-                                            {group.models.map((piModel) => {
-                                                const piRowSelected = piSelectedModel
-                                                    ? piSelectedModel.provider === piModel.provider
-                                                        && piSelectedModel.modelId === piModel.modelId
-                                                    : model === piModel.modelId
-                                                return (
-                                                <button
-                                                    key={`${piModel.provider}:${piModel.modelId}`}
-                                                    type="button"
-                                                    disabled={modelEffortControlsDisabled}
-                                                    className={`flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors ${
-                                                        modelEffortControlsDisabled
-                                                            ? 'cursor-not-allowed opacity-50'
-                                                            : 'cursor-pointer hover:bg-[var(--app-secondary-bg)]'
-                                                    }`}
-                                                    onClick={() => handleModelChange({ provider: piModel.provider, modelId: piModel.modelId })}
-                                                    onMouseDown={(e) => e.preventDefault()}
-                                                >
-                                                    <div
-                                                        className={`flex h-4 w-4 items-center justify-center rounded-full border-2 ${
-                                                            piRowSelected
-                                                                ? 'border-[var(--app-link)]'
-                                                                : 'border-[var(--app-hint)]'
-                                                    }`}
-                                                    >
-                                                        {piRowSelected && (
-                                                            <div className="h-2 w-2 rounded-full bg-[var(--app-link)]" />
-                                                        )}
-                                                    </div>
-                                                    <span className={piRowSelected ? 'text-[var(--app-link)]' : ''}>
-                                                        {piModel.name ?? piModel.modelId}
-                                                    </span>
-                                                </button>
-                                                )
-                                            })}
-                                        </div>
-                                    ))
-                                    : modelOptions.map((option, index) => {
+                                {modelOptions.map((option, index) => {
                                         const isSelected = selectedModelBase !== undefined
                                             ? selectedModelBase === option.value
                                             : model === option.value
@@ -2092,46 +1943,7 @@ export function HappyComposer(props: {
                             />
                         ) : null}
 
-                        {(sheetModelSettings || sheetModelEffortSettings) && sheetModelReasoningEffortSettings ? (
-                            <div className="mx-3 h-px bg-[var(--app-divider)]" />
-                        ) : null}
 
-                        {sheetModelReasoningEffortSettings ? (
-                            <div className="py-2">
-                                <div className="px-3 pb-1 text-xs font-semibold text-[var(--app-hint)]">
-                                    {t('misc.effort')}
-                                </div>
-                                {codexReasoningEffortOptions.map((option) => (
-                                    <button
-                                        key={option.value ?? 'default'}
-                                        type="button"
-                                        disabled={controlsDisabled}
-                                        className={`flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors ${
-                                            controlsDisabled
-                                                ? 'cursor-not-allowed opacity-50'
-                                                : 'cursor-pointer hover:bg-[var(--app-secondary-bg)]'
-                                        }`}
-                                        onClick={() => handleModelReasoningEffortChange(option.value)}
-                                        onMouseDown={(e) => e.preventDefault()}
-                                    >
-                                        <div
-                                            className={`flex h-4 w-4 items-center justify-center rounded-full border-2 ${
-                                                modelReasoningEffort === option.value
-                                                    ? 'border-[var(--app-link)]'
-                                                    : 'border-[var(--app-hint)]'
-                                            }`}
-                                        >
-                                            {modelReasoningEffort === option.value && (
-                                                <div className="h-2 w-2 rounded-full bg-[var(--app-link)]" />
-                                            )}
-                                        </div>
-                                        <span className={modelReasoningEffort === option.value ? 'text-[var(--app-link)]' : ''}>
-                                            {option.label}
-                                        </span>
-                                    </button>
-                                ))}
-                            </div>
-                        ) : null}
 
                         {sheetModelReasoningEffortSettings && sheetEffortSettings ? (
                             <div className="mx-3 h-px bg-[var(--app-divider)]" />
@@ -2362,7 +2174,6 @@ export function HappyComposer(props: {
         agentFlavor,
         piModels,
         piSelectedModel,
-        selectedPiModel,
         showCollaborationSettings,
         showCopilotAgentModeSettings,
         showPermissionSettings,
@@ -2373,7 +2184,6 @@ export function HappyComposer(props: {
         cursorDrillDownBase,
         cursorDrillDownDefaultVariant,
         modelEffortOptions,
-        piModelGroups,
         selectedModelBase,
         selectedModelVariant,
         showModelReasoningEffortSettings,
@@ -2382,7 +2192,6 @@ export function HappyComposer(props: {
         showFastModeSettings,
         agentFlavor,
         modelOptions,
-        codexReasoningEffortOptions,
         claudeEffortOptions,
         fastModeOptions,
         suggestions,

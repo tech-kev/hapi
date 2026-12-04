@@ -61,7 +61,7 @@ describe('startHappyServer skill_lookup', () => {
         sendAgentMessage = vi.fn()
         const sessionClient = {
             sessionId: 'parent-id',
-            getMetadata: () => ({ name: 'Parent', path: workingDirectory, flavor: 'codex' }),
+            getMetadata: () => ({ name: 'Parent', path: workingDirectory, flavor: 'claude' }),
             updateMetadata: vi.fn(),
             sendAgentMessage,
             sendClaudeSessionMessage: vi.fn()
@@ -377,7 +377,7 @@ describe('startHappyServer skill_lookup', () => {
 
     it('forwards the spawned peer\'s reply when waitForReply is set', async () => {
         const spawn = vi.spyOn(peerSpawn, 'spawnPeer').mockResolvedValue({
-            sessionId: 'child-id', name: 'Worker', localId: 'ping-peer-1', flavor: 'codex'
+            sessionId: 'child-id', name: 'Worker', localId: 'ping-peer-1', flavor: 'claude'
         })
         const forward = vi.spyOn(peerMessages, 'forwardPeerReply').mockResolvedValue()
         try {
@@ -396,7 +396,7 @@ describe('startHappyServer skill_lookup', () => {
 
     it('forwards cross-machine spawn settings with the calling session identity and cwd', async () => {
         const spawn = vi.spyOn(peerSpawn, 'spawnPeer').mockResolvedValue({
-            sessionId: 'child-id', name: 'Worker', flavor: 'codex'
+            sessionId: 'child-id', name: 'Worker', flavor: 'claude'
         })
         try {
             const mcp = await connect(false)
@@ -406,8 +406,8 @@ describe('startHappyServer skill_lookup', () => {
                     directory: '/srv/project',
                     message: 'Run the tests',
                     machine: 'remote-host',
-                    agent: 'codex',
-                    model: 'gpt-5.6-sol',
+                    agent: 'claude',
+                    model: 'opus',
                     effort: 'high',
                     permissionMode: 'default',
                 },
@@ -418,8 +418,8 @@ describe('startHappyServer skill_lookup', () => {
                 cwd: workingDirectory,
                 message: 'Run the tests',
                 machine: 'remote-host',
-                agent: 'codex',
-                model: 'gpt-5.6-sol',
+                agent: 'claude',
+                model: 'opus',
                 effort: 'high',
                 permissionMode: 'default',
                 parent: { sessionId: 'parent-id', name: 'Parent', agentSessionId: null },

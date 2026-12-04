@@ -347,39 +347,6 @@ describe('prepareSidebarSessions', () => {
         expect(result.map(session => session.id)).toEqual(['real'])
     })
 
-    it('keeps an archived Pi session with a native session id and no title', () => {
-        const piSession: Session = {
-            id: 'archived-pi',
-            namespace: 'default',
-            seq: 1,
-            createdAt: 50,
-            active: false,
-            activeAt: 0,
-            updatedAt: 100,
-            metadata: {
-                path: '/work/hapi',
-                host: 'local',
-                flavor: 'pi',
-                piSessionId: 'pi-session-1',
-                lifecycleState: 'archived'
-            },
-            metadataVersion: 1,
-            agentState: null,
-            agentStateVersion: 0,
-            thinking: false,
-            thinkingAt: 0,
-            model: null,
-            modelReasoningEffort: null,
-            effort: null,
-            serviceTier: null
-        }
-
-        const summary = toSessionSummary(piSession)
-
-        expect(summary.metadata?.agentSessionId).toBe('pi-session-1')
-        expect(prepareSidebarSessions([summary]).map(session => session.id)).toEqual(['archived-pi'])
-    })
-
     it('keeps the selected inactive stub visible', () => {
         const sessions = [
             makeSession({ id: 'stub', metadata: { path: '/work/hapi' } }),

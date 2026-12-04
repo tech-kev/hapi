@@ -20,7 +20,6 @@ import { getNamespaceFromToken } from '@/components/settings/SettingsNav'
 import { ComposerToolbarLayoutControl } from '@/components/settings/ComposerToolbarLayoutControl'
 import { ToolCardDisplayModePreview } from '@/components/settings/ToolCardDisplayModePreview'
 import { queryKeys } from '@/lib/query-keys'
-import { writeAutoBridgeTransientModelErrors } from '@/lib/modelErrorBridgePrefs'
 
 function ChatSurfaceColorControl(props: {
     label: string
@@ -74,23 +73,6 @@ export default function SettingsChatPage() {
         enabled: Boolean(api) && isOwner,
         staleTime: 30_000,
         retry: false,
-    })
-
-    const autoBridgeMutation = useMutation({
-        mutationFn: async (enabled: boolean) => {
-            if (!api) throw new Error('API unavailable')
-            // Hub persists + fans out to active Cursor CLIs under one lock
-            // (and rolls back on fanout failure). Web only mirrors the result.
-            const next = await api.updateHubSettings({ autoBridgeTransientModelErrors: enabled })
-            writeAutoBridgeTransientModelErrors(enabled)
-            return next
-        },
-        onSuccess: (data) => {
-            queryClient.setQueryData(queryKeys.hubSettings, data)
-        },
-        onError: async () => {
-            await queryClient.invalidateQueries({ queryKey: queryKeys.hubSettings })
-        },
     })
 
     const followUpMutation = useMutation({
@@ -167,28 +149,6 @@ export default function SettingsChatPage() {
                 <ChatSurfaceColorControl label={t('settings.chat.groupedToolBackground')} preference={toolGroupBackground} onPresetChange={(preset) => setToolGroupBackground(toPresetChatSurfaceColorPreference(preset))} onCustomChange={(value) => setToolGroupBackground(toCustomChatSurfaceColorPreference(value))} />
                 <ChatSurfaceColorControl label={t('settings.chat.userMessageBackground')} preference={userMessageBackground} onPresetChange={(preset) => setUserMessageBackground(toPresetChatSurfaceColorPreference(preset))} onCustomChange={(value) => setUserMessageBackground(toCustomChatSurfaceColorPreference(value))} />
             </SettingsSection>
-            {isOwner ? (
-                <SettingsSection title={t('settings.chat.modelErrors')}>
-                    {hubSettingsQuery.data ? (
-                        <>
-                            <SettingsSwitch
-                                label={t('settings.chat.autoBridgeTransientModelErrors')}
-                                description={t('settings.chat.autoBridgeTransientModelErrors.description')}
-                                checked={hubSettingsQuery.data.autoBridgeTransientModelErrors}
-                                onChange={(next) => {
-                                    if (autoBridgeMutation.isPending) return
-                                    autoBridgeMutation.mutate(next)
-                                }}
-                            />
-                            {autoBridgeMutation.isError ? (
-                                <p className="px-3 pb-2 text-sm text-[var(--app-danger)]" role="alert">
-                                    {t('settings.chat.autoBridgeTransientModelErrors.syncFailed')}
-                                </p>
-                            ) : null}
-                        </>
-                    ) : null}
-                </SettingsSection>
-            ) : null}
         </SettingsPageContent>
     )
 }

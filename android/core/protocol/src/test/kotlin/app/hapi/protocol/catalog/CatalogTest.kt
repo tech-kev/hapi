@@ -91,13 +91,12 @@ class CatalogTest {
     }
 
     @Test
-    fun `agent flavors match AGENT_FLAVORS and CREATABLE excludes gemini`() {
+    fun `agent flavors match AGENT_FLAVORS and only claude is creatable`() {
         assertEquals(
             listOf("agy", "claude", "codex", "dsh", "copilot", "cursor", "gemini", "grok", "kimi", "opencode", "pi"),
             AgentFlavor.KNOWN.map { it.id }
         )
-        assertFalse(AgentFlavor.CREATABLE.contains(AgentFlavor.Gemini))
-        assertEquals(AgentFlavor.KNOWN.size - 1, AgentFlavor.CREATABLE.size)
+        assertEquals(listOf(AgentFlavor.Claude), AgentFlavor.CREATABLE)
         assertEquals(AgentFlavor.Claude, AgentFlavor.from("claude"))
         assertEquals(AgentFlavor.Other("newagent"), AgentFlavor.from("newagent"))
         assertNull(AgentFlavor.from(null))

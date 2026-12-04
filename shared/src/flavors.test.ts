@@ -30,9 +30,7 @@ const UNREGISTERED = [null, undefined, '', 'unknown-flavor', 'Claude', 'Pi', '__
 describe('flavor registry', () => {
     // The agent selectors list flavors in this order.
     test('AGENT_FLAVORS keeps its order', () => {
-        expect([...AGENT_FLAVORS]).toEqual([
-            'agy', 'claude', 'codex', 'dsh', 'copilot', 'cursor', 'gemini', 'grok', 'kimi', 'opencode', 'pi'
-        ])
+        expect([...AGENT_FLAVORS]).toEqual(['claude'])
     })
 
     test.each(AGENT_FLAVORS)('%s is a known flavor', (flavor) => {
@@ -53,9 +51,7 @@ describe('capability queries', () => {
 
 describe('auto-approve mode', () => {
     test.each([
-        ['agy', 'always-proceed'],
         ['claude', 'bypassPermissions'],
-        ['codex', 'yolo'],
     ] as const)('%s uses %s, the only auto-approve mode in its list', (flavor, mode) => {
         expect(resolveHapiYoloPermissionMode(flavor)).toBe(mode)
     })
@@ -80,15 +76,6 @@ describe('new-session form mode source', () => {
         }
     })
 
-    test('a flavor with its own form state has a native select outside the shared state', () => {
-        expect(usesNativePermissionSelect('grok')).toBe(true)
-        expect(usesSharedPermissionModeState('grok')).toBe(false)
-    })
-
-    test('other flavors with modes use the native select and the shared state', () => {
-        expect(usesNativePermissionSelect('codex')).toBe(true)
-        expect(usesSharedPermissionModeState('codex')).toBe(true)
-    })
 })
 
 describe('YOLO toggle migration', () => {
@@ -98,10 +85,6 @@ describe('YOLO toggle migration', () => {
         }
     })
 
-    test('a flavor that does not migrate has no migration mode even with an auto-approve mode', () => {
-        expect(resolveHapiYoloPermissionMode('copilot')).not.toBeNull()
-        expect(getYoloToggleMigrationMode('copilot')).toBeNull()
-    })
 })
 
 describe('unregistered flavors', () => {
@@ -129,15 +112,6 @@ describe('unregistered flavors', () => {
 })
 
 describe('getPermissionReplyStyle with a tool name', () => {
-    test.each(['CodexSearch', 'GeminiAsk', 'OpenCodeRead', 'CopilotChat', 'CursorList'])(
-        'a %s tool is answered with decisions in any flavor',
-        (toolName) => {
-            for (const flavor of [...AGENT_FLAVORS, null, 'unknown-flavor']) {
-                expect(getPermissionReplyStyle(flavor, toolName)).toBe('decision')
-            }
-        }
-    )
-
     test('other tool names keep the flavor style', () => {
         expect(getPermissionReplyStyle('claude', 'Bash')).toBe(getPermissionReplyStyle('claude'))
         expect(getPermissionReplyStyle('agy', 'Edit')).toBe(getPermissionReplyStyle('agy'))
@@ -163,11 +137,6 @@ describe('permission mode membership', () => {
         }
     })
 
-    test('a flavor without modes allows none', () => {
-        for (const mode of PERMISSION_MODES) {
-            expect(isPermissionModeAllowedForFlavor(mode, 'pi')).toBe(false)
-        }
-    })
 })
 
 describe('getPermissionModeOptionsForFlavor', () => {
@@ -181,7 +150,4 @@ describe('getPermissionModeOptionsForFlavor', () => {
         )
     })
 
-    test('is empty for a flavor without modes', () => {
-        expect(getPermissionModeOptionsForFlavor('pi')).toEqual([])
-    })
 })

@@ -1,13 +1,9 @@
 import axios from 'axios'
-import { randomUUID } from 'node:crypto'
-import { DEFAULT_RPC_TIMEOUT_MS, type SessionStopPreparationLease } from '@hapi/protocol/rpcMethods'
-import type { AgentState, ClearOpencodeSessionCallbackRequest, ClearOpencodeSessionResponse, CreateMachineResponse, CreateSessionResponse, RunnerState, Machine, MachineMetadata, Metadata, Session } from '@/api/types'
+import type { AgentState, CreateMachineResponse, CreateSessionResponse, RunnerState, Machine, MachineMetadata, Metadata, Session } from '@/api/types'
 import { applyHubSessionSummaryContract } from '@/modules/common/sessionSummaryInstruction'
-import { setAutoBridgeTransientModelErrors } from '@/cursor/cursorModelErrorBridgePrefs'
 import type { LocalResumeTarget, LocalResumeTargetByAgentResponse, ResumableSession } from '@hapi/protocol'
 import {
     AgentStateSchema,
-    ClearOpencodeSessionResponseSchema,
     CreateMachineResponseSchema,
     CreateSessionResponseSchema,
     GetSessionResponseSchema,
@@ -26,7 +22,6 @@ import { apiValidationError } from '@/utils/errorUtils'
 import { ApiMachineClient } from './apiMachine'
 import { ApiSessionClient, type ApiSessionClientOptions } from './apiSession'
 import { buildHubRequestHeaders } from './hubExtraHeaders'
-import { monotonicTimeMs } from '@/utils/time'
 
 export class ApiClient {
     static async create(): Promise<ApiClient> {
@@ -40,31 +35,6 @@ export class ApiClient {
             Authorization: `Bearer ${this.token}`,
             'Content-Type': 'application/json'
         })
-    }
-
-    async prepareOpenCodeSessionStop(sessionId: string, machineId: string, pid: number, processStartMarker: string): Promise<number | undefined> {
-        const preparationLease = { id: randomUUID(), expiresAt: monotonicTimeMs() + DEFAULT_RPC_TIMEOUT_MS }
-        try {
-            const response = await axios.post<{ status: string; preparationLease?: SessionStopPreparationLease }>(
-                `${configuration.apiUrl}/cli/sessions/${encodeURIComponent(sessionId)}/prepare-stop`,
-                { machineId, pid, processStartMarker, preparationLease }, { headers: this.authHeaders(), timeout: 60_000 }
-            )
-            if (response.data.status !== 'ready' && response.data.status !== 'not_required') {
-                throw new Error('Session shutdown preparation was not confirmed')
-            }
-            if (response.data.status === 'not_required') return
-            if (response.data.preparationLease?.id !== preparationLease.id
-                || response.data.preparationLease.expiresAt !== preparationLease.expiresAt
-                || monotonicTimeMs() >= preparationLease.expiresAt) {
-                throw new Error('Session shutdown preparation lease was not confirmed')
-            }
-            return preparationLease.expiresAt
-        } catch (error) {
-            // A removed Hub row has no transcript left to drain. Preserve the
-            // runner's existing orphan-process cleanup for that case.
-            if (axios.isAxiosError(error) && error.response?.status === 404) return
-            throw error
-        }
     }
 
     async getOrCreateSession(opts: {
@@ -122,9 +92,6 @@ export class ApiClient {
         if (typeof parsed.data.sessionSummaryContract === 'boolean') {
             applyHubSessionSummaryContract(parsed.data.sessionSummaryContract)
         }
-        if (typeof parsed.data.autoBridgeTransientModelErrors === 'boolean') {
-            setAutoBridgeTransientModelErrors(parsed.data.autoBridgeTransientModelErrors)
-        }
 
         const raw = parsed.data.session
 
@@ -180,9 +147,6 @@ export class ApiClient {
 
         if (typeof parsed.data.sessionSummaryContract === 'boolean') {
             applyHubSessionSummaryContract(parsed.data.sessionSummaryContract)
-        }
-        if (typeof parsed.data.autoBridgeTransientModelErrors === 'boolean') {
-            setAutoBridgeTransientModelErrors(parsed.data.autoBridgeTransientModelErrors)
         }
 
         const raw = parsed.data.session
@@ -363,54 +327,6 @@ export class ApiClient {
         if (!parsed.success || !parsed.data.ok) {
             throw apiValidationError('Invalid /cli/sessions/:id/handoff-local response', response)
         }
-    }
-
-    async clearOpenCodeSession(sessionId: string): Promise<string> {
-        const response = await axios.post<ClearOpencodeSessionResponse>(
-            `${configuration.apiUrl}/cli/sessions/${encodeURIComponent(sessionId)}/clear-opencode`,
-            {},
-            {
-                headers: this.authHeaders(),
-                timeout: 60_000
-            }
-        )
-        const parsed = ClearOpencodeSessionResponseSchema.safeParse(response.data)
-        if (!parsed.success) {
-            throw apiValidationError('Invalid /cli/sessions/:id/clear-opencode response', response)
-        }
-        return parsed.data.sessionId
-    }
-
-    async reserveOpenCodeClearSession(sessionId: string): Promise<string> {
-        const response = await axios.post<ClearOpencodeSessionResponse>(
-            `${configuration.apiUrl}/cli/sessions/${encodeURIComponent(sessionId)}/clear-opencode/reserve`, {},
-            { headers: this.authHeaders(), timeout: 60_000 }
-        )
-        const parsed = ClearOpencodeSessionResponseSchema.safeParse(response.data)
-        if (!parsed.success) throw apiValidationError('Invalid clear reservation response', response)
-        return parsed.data.sessionId
-    }
-
-    async abortOpenCodeClearSession(sessionId: string, replacementSessionId: string): Promise<string> {
-        const response = await axios.post<ClearOpencodeSessionResponse>(
-            `${configuration.apiUrl}/cli/sessions/${encodeURIComponent(sessionId)}/clear-opencode/abort`,
-            { replacementSessionId } satisfies ClearOpencodeSessionCallbackRequest,
-            { headers: this.authHeaders(), timeout: 60_000 }
-        )
-        const parsed = ClearOpencodeSessionResponseSchema.safeParse(response.data)
-        if (!parsed.success) throw apiValidationError('Invalid clear abort response', response)
-        return parsed.data.sessionId
-    }
-
-    async confirmOpenCodeClearCleanup(sessionId: string, replacementSessionId: string): Promise<string> {
-        const response = await axios.post<ClearOpencodeSessionResponse>(
-            `${configuration.apiUrl}/cli/sessions/${encodeURIComponent(sessionId)}/clear-opencode/confirm-cleanup`,
-            { replacementSessionId } satisfies ClearOpencodeSessionCallbackRequest,
-            { headers: this.authHeaders(), timeout: 60_000 }
-        )
-        const parsed = ClearOpencodeSessionResponseSchema.safeParse(response.data)
-        if (!parsed.success) throw apiValidationError('Invalid clear cleanup confirmation response', response)
-        return parsed.data.sessionId
     }
 
     sessionSyncClient(session: Session, options?: ApiSessionClientOptions): ApiSessionClient {

@@ -57,48 +57,6 @@ describe('API extra headers integration', () => {
         ioMock.mockReset()
     })
 
-    it('waits for confirmed shutdown preparation using CLI authentication and extra headers', async () => {
-        configuration._setExtraHeaders({ Cookie: 'fixture' })
-        let release!: () => void
-        axiosPostMock.mockImplementation((_url, body) => new Promise((resolve) => {
-            release = () => resolve({ data: { status: 'ready', preparationLease: body.preparationLease } })
-        }))
-        const client = await ApiClient.create()
-        let done = false
-        const request = client.prepareOpenCodeSessionStop('session/1', 'machine-1', 123, 'gen-a').then(() => { done = true })
-        await Promise.resolve()
-        expect(done).toBe(false)
-        expect(axiosPostMock).toHaveBeenCalledWith('https://hapi.example.com/cli/sessions/session%2F1/prepare-stop',
-            expect.objectContaining({ machineId: 'machine-1', pid: 123, processStartMarker: 'gen-a',
-                preparationLease: expect.objectContaining({ id: expect.any(String), expiresAt: expect.any(Number) }) }),
-            expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'Bearer cli-token', Cookie: 'fixture' }) }))
-        release()
-        await request
-        expect(done).toBe(true)
-    })
-
-    it('propagates unconfirmed preparation but permits cleanup of a removed Hub row', async () => {
-        const client = await ApiClient.create()
-        axiosPostMock.mockResolvedValueOnce({ data: { error: 'drain failed' } })
-        await expect(client.prepareOpenCodeSessionStop('session-1', 'machine-1', 123, 'gen-a')).rejects.toThrow('not confirmed')
-        axiosPostMock.mockRejectedValueOnce({ isAxiosError: true, response: { status: 503 } })
-        await expect(client.prepareOpenCodeSessionStop('session-1', 'machine-1', 123, 'gen-a')).rejects.toMatchObject({ response: { status: 503 } })
-        axiosPostMock.mockRejectedValueOnce({ isAxiosError: true, response: { status: 404 } })
-        await expect(client.prepareOpenCodeSessionStop('session-1', 'machine-1', 123, 'gen-a')).resolves.toBeUndefined()
-    })
-
-    it('rejects a ready response received after its caller lease expired', async () => {
-        vi.useFakeTimers()
-        try {
-            const client = await ApiClient.create()
-            axiosPostMock.mockImplementation(async (_url, body) => {
-                vi.advanceTimersByTime(30000)
-                return { data: { status: 'ready', preparationLease: body.preparationLease } }
-            })
-            await expect(client.prepareOpenCodeSessionStop('session-1', 'machine-1', 123, 'gen-a')).rejects.toThrow('lease was not confirmed')
-        } finally { vi.useRealTimers() }
-    })
-
     it('adds extra headers to REST requests', async () => {
         configuration._setExtraHeaders({
             Cookie: 'CF_Authorization=token'
@@ -151,42 +109,6 @@ describe('API extra headers integration', () => {
                 'Content-Type': 'application/json'
             }
         })
-    })
-
-    it('uses the CLI REST bridge to request a fresh OpenCode session after source cleanup', async () => {
-        axiosPostMock.mockResolvedValue({ data: { ok: true, sessionId: 'fresh-session' } })
-
-        const client = await ApiClient.create()
-        await expect(client.clearOpenCodeSession('source-session')).resolves.toBe('fresh-session')
-
-        expect(axiosPostMock).toHaveBeenCalledWith(
-            'https://hapi.example.com/cli/sessions/source-session/clear-opencode',
-            {},
-            expect.objectContaining({
-                headers: expect.objectContaining({ Authorization: 'Bearer cli-token' })
-            })
-        )
-    })
-
-    it('uses the CLI REST bridge to reserve before source cleanup', async () => {
-        axiosPostMock.mockResolvedValue({ data: { ok: true, sessionId: 'fresh-session' } })
-        const client = await ApiClient.create()
-        await expect(client.reserveOpenCodeClearSession('source-session')).resolves.toBe('fresh-session')
-        expect(axiosPostMock).toHaveBeenCalledWith(
-            'https://hapi.example.com/cli/sessions/source-session/clear-opencode/reserve', {},
-            expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'Bearer cli-token' }) })
-        )
-    })
-
-    it.each(['confirmOpenCodeClearCleanup', 'abortOpenCodeClearSession'] as const)('sends reservation identity with %s', async (method) => {
-        axiosPostMock.mockResolvedValue({ data: { ok: true, sessionId: 'fresh-session' } })
-        const client = await ApiClient.create()
-        await expect(client[method]('source-session', 'fresh-session')).resolves.toBe('fresh-session')
-        expect(axiosPostMock).toHaveBeenCalledWith(
-            expect.stringContaining('/clear-opencode/'),
-            { replacementSessionId: 'fresh-session' },
-            expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'Bearer cli-token' }) })
-        )
     })
 
     it('adds extra headers to socket transport options', () => {

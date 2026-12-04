@@ -585,7 +585,7 @@ describe('pingPeer delivery modes', () => {
     const sessionId = 'aaaaaaaa-1111-1111-1111-111111111111'
     const active: PingPeerSessionSummary = {
         id: sessionId, active: true, thinking: true,
-        agentState: { steeringActive: true }, metadata: { flavor: 'codex' }
+        agentState: { steeringActive: true }, metadata: { flavor: 'claude' }
     }
 
     function setup(session = active, steerResult: MockResponse | Error = {
@@ -630,7 +630,7 @@ describe('pingPeer delivery modes', () => {
         expect(http.post.mock.calls[1]?.[1]).toEqual({ text: options.message, localId: result.localId })
     })
 
-    it.each([undefined, 'auto'] as const)('steers an active Codex peer with %s delivery', async (deliveryMode) => {
+    it.each([undefined, 'auto'] as const)('steers an active Claude peer with %s delivery', async (deliveryMode) => {
         const { http, options } = setup()
         const onProgress = vi.fn()
         const result = await pingPeer({ ...options, deliveryMode, onProgress })
@@ -660,11 +660,11 @@ describe('pingPeer delivery modes', () => {
         ])
     })
 
-    it('auto steers concurrent Codex when thinking is false but steeringActive is true', async () => {
+    it('auto steers concurrent Claude when thinking is false but steeringActive is true', async () => {
         const { options } = setup({
             ...active, thinking: false,
             agentState: { steeringActive: true, controlledByUser: true },
-            metadata: { flavor: 'codex', capabilities: { concurrentClients: true } }
+            metadata: { flavor: 'claude', capabilities: { concurrentClients: true } }
         })
         expect((await pingPeer({ ...options, deliveryMode: 'auto' })).delivery).toBe('steered')
     })
@@ -708,11 +708,7 @@ describe('pingPeer delivery modes', () => {
     })
 
     it.each([
-        { flavor: 'codex' },
-        { flavor: 'pi', piSessionId: 'pi-thread' },
-        { flavor: 'cursor', cursorSessionProtocol: 'acp' as const },
-        { flavor: 'claude' },
-        { flavor: 'opencode' }
+        { flavor: 'claude' }
     ])('steers an ackable message in $flavor using its localId', async (metadata) => {
         const { http, options } = setup({ ...active, metadata })
         const result = await pingPeer({ ...options, deliveryMode: 'steer' })
@@ -745,35 +741,23 @@ describe('pingPeer delivery modes', () => {
         expect(http.post.mock.calls.map(([url]) => url)).toEqual(['http://hub.test/api/auth'])
     })
 
-    it('accepts a concurrent Codex turn even when thinking is false', async () => {
+    it('accepts a concurrent Claude turn even when thinking is false', async () => {
         const { options } = setup({
             ...active, thinking: false, agentState: { steeringActive: true, controlledByUser: true },
-            metadata: { flavor: 'codex', capabilities: { concurrentClients: true } }
+            metadata: { flavor: 'claude', capabilities: { concurrentClients: true } }
         })
         expect((await pingPeer({ ...options, deliveryMode: 'steer' })).delivery).toBe('steered')
     })
 
     it.each([
-        { flavor: 'codex', steeringActive: false },
-        { flavor: 'codex', steeringActive: undefined },
-        { flavor: 'cursor', steeringActive: false },
-        { flavor: 'cursor', steeringActive: undefined },
-        { flavor: 'opencode', steeringActive: false },
-        { flavor: 'opencode', steeringActive: undefined }
+        { flavor: 'claude', steeringActive: false },
+        { flavor: 'claude', steeringActive: undefined }
     ])('does not send to a thinking $flavor peer with steeringActive=$steeringActive', async ({ flavor, steeringActive }) => {
         const { http, options } = setup({
             ...active, metadata: { flavor }, agentState: { steeringActive }
         })
         await expect(pingPeer({ ...options, deliveryMode: 'steer' })).rejects.toThrow(/no message sent/)
         expect(http.post.mock.calls.map(([url]) => url)).toEqual(['http://hub.test/api/auth'])
-    })
-
-    it('uses thinking rather than steeringActive for an active Pi turn', async () => {
-        const { options } = setup({
-            ...active, agentState: { steeringActive: false },
-            metadata: { flavor: 'pi', piSessionId: 'pi-thread' }
-        })
-        expect((await pingPeer({ ...options, deliveryMode: 'steer' })).delivery).toBe('steered')
     })
 
     it('does not send to an idle Pi peer even if steeringActive is true', async () => {

@@ -21,7 +21,7 @@ describe('parseSpawnPeerArgs', () => {
             '--dir', '/tmp/wt',
             '--name', 'Peer',
             '--message-file', 'brief.md',
-            '--agent', 'cursor',
+            '--agent', 'claude',
             '--session-type', 'worktree',
             '--wait', '30'
         ])).toEqual({
@@ -29,7 +29,7 @@ describe('parseSpawnPeerArgs', () => {
             directory: '/tmp/wt',
             name: 'Peer',
             messageFile: 'brief.md',
-            agent: 'cursor',
+            agent: 'claude',
             sessionType: 'worktree',
             waitActiveSecs: 30
         })

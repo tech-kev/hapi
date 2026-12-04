@@ -102,60 +102,6 @@ describe('toSessionSummary', () => {
         expect(summary.metadata?.agentSessionId).toBe('grok-session-1')
     })
 
-    it('uses the native id matching the current flavor instead of a stale id', () => {
-        const summary = toSessionSummary(makeSession({
-            metadata: {
-                path: '/proj',
-                host: 'local',
-                flavor: 'cursor',
-                codexSessionId: 'stale-codex-id',
-                cursorSessionId: 'cursor-session-1'
-            }
-        }))
-
-        expect(summary.metadata?.agentSessionId).toBe('cursor-session-1')
-    })
-
-    it('uses the DSH native session id as the resume token', () => {
-        const summary = toSessionSummary(makeSession({
-            metadata: {
-                path: '/proj',
-                host: 'local',
-                flavor: 'dsh',
-                codexSessionId: 'stale-codex-id',
-                dshSessionId: 'dsh-session-1'
-            }
-        }))
-
-        expect(summary.metadata?.agentSessionId).toBe('dsh-session-1')
-    })
-
-    it('does not fall back to a stale cross-agent id for a known flavor', () => {
-        const summary = toSessionSummary(makeSession({
-            metadata: {
-                path: '/proj',
-                host: 'local',
-                flavor: 'pi',
-                codexSessionId: 'stale-codex-id'
-            }
-        }))
-
-        expect(summary.metadata?.agentSessionId).toBeUndefined()
-    })
-
-    it('includes piSessionId as the native resume token', () => {
-        const summary = toSessionSummary(makeSession({
-            metadata: {
-                path: '/proj',
-                host: 'local',
-                flavor: 'pi',
-                piSessionId: 'pi-session-1'
-            }
-        }))
-
-        expect(summary.metadata?.agentSessionId).toBe('pi-session-1')
-    })
-
     it.each([
         undefined,
         'custom',

@@ -99,32 +99,6 @@ function defineFlavor<const TModes extends readonly PermissionMode[]>(
     }
 }
 
-// Only sessions running on agy acp can steer.
-function isAgyAcpSession(metadata: SteeringSessionMetadata): boolean {
-    return metadata.agyProtocol === 'acp'
-}
-
-// Legacy stream-json sessions cannot steer, including pre-ACP sessions with only an id.
-function isCursorAcpSession(metadata: SteeringSessionMetadata): boolean {
-    return metadata.cursorSessionProtocol !== 'stream-json'
-        && (Boolean(metadata.cursorSessionProtocol) || !metadata.cursorSessionId)
-}
-
-const agy = defineFlavor({
-    label: 'Antigravity',
-    modelField: { kind: 'select', optionSource: 'machine' },
-    settingsFields: [],
-    effort: { wireField: 'effort', valueSource: 'runtime-first', field: { kind: 'select', optionSource: 'model' }, displayWireField: 'effort', defaultWhenUnset: false, withModelChange: true },
-    permissionReplyStyle: 'generic',
-    permissionModes: ['request-review', 'acceptEdits', 'plan', 'always-proceed'],
-    decisionToolNamePrefix: null,
-    ownPermissionFormState: false,
-    migratesYoloToggle: true,
-    creatable: true,
-    // Concurrent ACP `session/prompt` (`agy acp`); agy answers the interrupted request at once and folds the steer in after any running tool call finishes.
-    steering: { activeTurnState: 'steeringActive', supportsSession: isAgyAcpSession },
-})
-
 const claude = defineFlavor({
     label: 'Claude',
     modelField: { kind: 'select', optionSource: 'static' },
@@ -140,147 +114,47 @@ const claude = defineFlavor({
     steering: { activeTurnState: 'steeringActive' },
 })
 
-const codex = defineFlavor({
-    label: 'Codex',
-    modelField: { kind: 'select', optionSource: 'machine' },
-    settingsFields: [
-        { id: 'serviceTier', kind: 'select', optionSource: 'model' },
-        { id: 'collaborationMode', kind: 'select', optionSource: 'static' },
-    ],
-    effort: { wireField: 'modelReasoningEffort', valueSource: 'runtime-first', field: { kind: 'select', optionSource: 'model' }, displayWireField: 'modelReasoningEffort', defaultWhenUnset: true, withModelChange: false },
-    permissionReplyStyle: 'decision',
-    permissionModes: ['default', 'read-only', 'autoReview', 'yolo'],
-    decisionToolNamePrefix: 'Codex',
-    ownPermissionFormState: false,
-    migratesYoloToggle: true,
-    creatable: true,
-    // App-server `turn/steer` (true mid-turn inject).
-    steering: { activeTurnState: 'steeringActive' },
-})
 
-const dsh = defineFlavor({
-    label: 'DeepSeek Harness',
-    modelField: null,
-    settingsFields: [],
-    effort: { wireField: 'modelReasoningEffort', valueSource: 'fixed-presets', field: null, displayWireField: null, defaultWhenUnset: false, withModelChange: false },
-    permissionReplyStyle: 'generic',
-    // DSH applies its own server-side permission policy, so no modes are offered.
-    permissionModes: [],
-    decisionToolNamePrefix: null,
-    ownPermissionFormState: false,
-    migratesYoloToggle: false,
-    creatable: true,
-    steering: null,
-})
 
-const copilot = defineFlavor({
-    label: 'Copilot',
-    modelField: { kind: 'select', optionSource: 'directory' },
-    settingsFields: [],
-    effort: { wireField: 'effort', valueSource: 'runtime', field: null, displayWireField: 'effort', defaultWhenUnset: false, withModelChange: false },
-    permissionReplyStyle: 'decision',
-    permissionModes: ['default', 'read-only', 'safe-yolo', 'yolo'],
-    decisionToolNamePrefix: 'Copilot',
-    ownPermissionFormState: false,
-    migratesYoloToggle: false,
-    creatable: true,
-    steering: null,
-})
 
-const cursor = defineFlavor({
-    label: 'Cursor',
-    modelField: { kind: 'dependent-select', optionSource: 'machine' },
-    settingsFields: [],
-    effort: null,
-    permissionReplyStyle: 'decision',
-    permissionModes: ['default', 'plan', 'ask', 'debug', 'autoReview', 'yolo'],
-    decisionToolNamePrefix: 'Cursor',
-    ownPermissionFormState: false,
-    migratesYoloToggle: true,
-    creatable: true,
-    // ACP: concurrent `session/prompt` soft-send without cancel; legacy stream-json sessions cannot steer.
-    steering: { activeTurnState: 'steeringActive', supportsSession: isCursorAcpSession },
-})
 
-const gemini = defineFlavor({
-    label: 'Gemini',
-    modelField: { kind: 'select', optionSource: 'static' },
-    settingsFields: [],
-    effort: null,
-    permissionReplyStyle: 'decision',
-    permissionModes: ['default', 'read-only', 'safe-yolo', 'yolo'],
-    decisionToolNamePrefix: 'Gemini',
-    ownPermissionFormState: false,
-    migratesYoloToggle: false,
-    // Google sunset the consumer Gemini CLI, so it cannot be launched; stored sessions stay viewable.
-    creatable: false,
-    steering: null,
-})
 
-const grok = defineFlavor({
-    label: 'Grok Build',
-    modelField: { kind: 'select', optionSource: 'directory' },
-    settingsFields: [],
-    effort: { wireField: 'effort', valueSource: 'runtime-first', field: { kind: 'select', optionSource: 'model' }, displayWireField: 'effort', defaultWhenUnset: true, withModelChange: false },
-    permissionReplyStyle: 'decision',
-    permissionModes: ['default', 'auto', 'plan', 'bypassPermissions'],
-    decisionToolNamePrefix: null,
-    // Its Auto mode depends on a machine capability, so the form keeps grok's mode apart.
-    ownPermissionFormState: true,
-    migratesYoloToggle: false,
-    creatable: true,
-    steering: null,
-})
 
-const kimi = defineFlavor({
-    label: 'Kimi',
-    modelField: { kind: 'select', optionSource: 'directory' },
-    settingsFields: [],
-    effort: { wireField: 'effort', valueSource: 'runtime', field: null, displayWireField: 'effort', defaultWhenUnset: false, withModelChange: false },
-    permissionReplyStyle: 'decision',
-    permissionModes: ['default', 'read-only', 'safe-yolo', 'yolo'],
-    decisionToolNamePrefix: null,
-    ownPermissionFormState: false,
-    migratesYoloToggle: false,
-    creatable: true,
-    steering: null,
-})
 
-const opencode = defineFlavor({
-    label: 'OpenCode',
-    modelField: { kind: 'select', optionSource: 'directory' },
-    settingsFields: [],
-    effort: { wireField: 'modelReasoningEffort', valueSource: 'runtime', field: { kind: 'select', optionSource: 'model' }, displayWireField: 'modelReasoningEffort', defaultWhenUnset: true, withModelChange: false },
-    permissionReplyStyle: 'decision',
-    permissionModes: ['default', 'plan', 'yolo'],
-    decisionToolNamePrefix: 'OpenCode',
-    ownPermissionFormState: false,
-    migratesYoloToggle: false,
-    creatable: true,
-    // v1: concurrent ACP `session/prompt`; v2: durable REST inbox steering at a native step boundary. Both require live steeringActive.
-    steering: { activeTurnState: 'steeringActive' },
-})
 
-const pi = defineFlavor({
-    label: 'Pi',
-    modelField: { kind: 'grouped-select', optionSource: 'machine' },
-    settingsFields: [],
-    effort: { wireField: 'effort', valueSource: 'runtime-first', field: { kind: 'select', optionSource: 'static' }, displayWireField: 'effort', defaultWhenUnset: false, withModelChange: false },
-    permissionReplyStyle: 'generic',
-    // Pi RPC always auto-approves, so no modes are offered.
-    permissionModes: [],
-    decisionToolNamePrefix: null,
-    ownPermissionFormState: false,
-    migratesYoloToggle: false,
-    creatable: true,
-    // Native steer over the Pi runtime.
-    steering: { activeTurnState: 'thinking' },
-})
 
 // One entry per flavor; the key is the flavor id stored in session metadata.
 export const Flavors = {
-    agy, claude, codex, dsh, copilot, cursor, gemini, grok, kimi, opencode, pi,
+    claude,
 } satisfies Record<string, FlavorTraits>
+
+/**
+ * Agent flavors removed from this fork. Old sessions keep their stored flavor:
+ * they stay listed and readable under these labels but can never be started,
+ * resumed, forked, rewound or branched again.
+ */
+const LEGACY_FLAVOR_LABELS: Readonly<Record<string, string>> = {
+    agy: 'Antigravity',
+    codex: 'Codex',
+    copilot: 'Copilot',
+    cursor: 'Cursor',
+    dsh: 'DeepSeek Harness',
+    gemini: 'Gemini',
+    grok: 'Grok Build',
+    kimi: 'Kimi',
+    opencode: 'OpenCode',
+    pi: 'Pi',
+}
+
+/** True for sessions this fork can run: unset flavor (legacy Claude rows) or Claude. */
+export function isRunnableFlavor(flavor: string | null | undefined): boolean {
+    return flavor === null || flavor === undefined || flavor === '' || flavor === 'claude'
+}
+
+/** A stored flavor of an agent that this fork no longer supports (read-only session). */
+export function isRemovedFlavor(flavor: string | null | undefined): boolean {
+    return !isRunnableFlavor(flavor)
+}
 
 export type AgentFlavor = keyof typeof Flavors
 
@@ -326,6 +200,9 @@ export function hasCapability(flavor: string | null | undefined, cap: Capability
 }
 
 export function getFlavorLabel(flavor: string | null | undefined): string {
+    if (typeof flavor === 'string' && Object.hasOwn(LEGACY_FLAVOR_LABELS, flavor)) {
+        return LEGACY_FLAVOR_LABELS[flavor]
+    }
     return traitsOf(flavor).label
 }
 
@@ -418,13 +295,12 @@ export function isSteeringSupportedForFlavor(flavor?: string | null): boolean {
 }
 
 /**
- * Session-aware steer gate. Legacy Cursor stream-json sessions advertise
- * flavor `cursor` but cannot steer, including pre-ACP sessions with only an id.
- * Native admission and remote-control checks remain the caller's responsibility.
+ * Session-aware steer gate. Native admission and remote-control checks remain
+ * the caller's responsibility.
  */
 export function isSteeringSupportedForSession(metadata?: SteeringSessionMetadata | null): boolean {
     const capability = getSteeringCapability(metadata?.flavor)
-    return capability !== null && (capability.supportsSession?.(metadata ?? {}) ?? true)
+    return capability !== null
 }
 
 /**

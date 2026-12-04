@@ -9,12 +9,7 @@ const {
     handoffSessionToLocalMock,
     prepareSessionForLocalResumeMock,
     renderMock,
-    runCodexMock,
     runClaudeMock,
-    runGrokMock,
-    runPiMock,
-    runAgyMock,
-    runDshMock,
     existsSyncMock
 } = vi.hoisted(() => ({
     initializeTokenMock: vi.fn(async () => {}),
@@ -25,12 +20,7 @@ const {
     handoffSessionToLocalMock: vi.fn(async () => {}),
     prepareSessionForLocalResumeMock: vi.fn(async () => {}),
     renderMock: vi.fn(),
-    runCodexMock: vi.fn(async () => {}),
     runClaudeMock: vi.fn(async () => {}),
-    runGrokMock: vi.fn(async () => {}),
-    runPiMock: vi.fn(async () => {}),
-    runAgyMock: vi.fn(async () => {}),
-    runDshMock: vi.fn(async () => {}),
     existsSyncMock: vi.fn(() => true)
 }))
 
@@ -51,12 +41,7 @@ vi.mock('ink', () => ({ render: renderMock }))
 vi.mock('@/ui/ink/ResumeSessionPicker', () => ({
     ResumeSessionPicker: 'ResumeSessionPicker'
 }))
-vi.mock('@/codex/runCodex', () => ({ runCodex: runCodexMock }))
 vi.mock('@/claude/runClaude', () => ({ runClaude: runClaudeMock }))
-vi.mock('@/grok/runGrok', () => ({ runGrok: runGrokMock }))
-vi.mock('@/pi/runPi', () => ({ runPi: runPiMock }))
-vi.mock('@/agy/runAgy', () => ({ runAgy: runAgyMock }))
-vi.mock('@/dsh/runDsh', () => ({ runDsh: runDshMock }))
 vi.mock('node:fs', () => ({ existsSync: existsSyncMock }))
 
 import { resumeCommand } from './resume'
@@ -83,152 +68,8 @@ describe('resumeCommand', () => {
             queueMicrotask(() => element.props?.onSelect?.('picked-session'))
             return { unmount: vi.fn() }
         })
-        runCodexMock.mockClear()
         runClaudeMock.mockClear()
-        runGrokMock.mockClear()
-        runPiMock.mockClear()
-        runAgyMock.mockClear()
-        runDshMock.mockClear()
         existsSyncMock.mockReturnValue(true)
-    })
-
-    it('resumes a Codex target by HAPI session id', async () => {
-        getLocalResumeTargetMock.mockResolvedValue({
-            sessionId: 'hapi-session-1',
-            flavor: 'codex',
-            directory: '/tmp/project',
-            machineId: 'machine-1',
-            active: true,
-            thinking: false,
-            controlledByUser: false,
-            agentSessionId: 'codex-thread-1',
-            model: 'gpt-5.4',
-            modelReasoningEffort: 'xhigh',
-            permissionMode: 'default',
-            collaborationMode: 'default'
-        })
-
-        await resumeCommand.run(createContext(['hapi-session-1']))
-
-        expect(handoffSessionToLocalMock).not.toHaveBeenCalled()
-        expect(runCodexMock).toHaveBeenCalledWith({
-            existingSessionId: 'hapi-session-1',
-            workingDirectory: '/tmp/project',
-            resumeSessionId: 'codex-thread-1',
-            startedBy: 'terminal',
-            permissionMode: 'default',
-            model: 'gpt-5.4',
-            modelReasoningEffort: 'xhigh',
-            collaborationMode: 'default'
-        })
-    })
-
-    it('rejects resuming an active AGY session (turn could start before handoff)', async () => {
-        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
-        const exitSpy = vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
-            throw new Error(`process.exit:${code ?? 'undefined'}`)
-        }) as never)
-
-        getLocalResumeTargetMock.mockResolvedValue({
-            sessionId: 'hapi-session-agy',
-            flavor: 'agy',
-            directory: '/tmp/project',
-            machineId: 'machine-1',
-            active: true,
-            thinking: false,
-            controlledByUser: false,
-            agentSessionId: 'agy-brain-1',
-            model: 'gemini-3.1-pro',
-            permissionMode: 'default'
-        })
-
-        try {
-            await expect(resumeCommand.run(createContext(['hapi-session-agy']))).rejects.toThrow('process.exit:1')
-            expect(handoffSessionToLocalMock).not.toHaveBeenCalled()
-            expect(runAgyMock).not.toHaveBeenCalled()
-            expect(consoleErrorSpy).toHaveBeenCalledWith(expect.any(String), expect.stringContaining('is active'))
-        } finally {
-            consoleErrorSpy.mockRestore()
-            exitSpy.mockRestore()
-        }
-    })
-
-    it('resumes an AGY target in remote mode instead of falling through to Cursor', async () => {
-        getLocalResumeTargetMock.mockResolvedValue({
-            sessionId: 'hapi-session-agy',
-            flavor: 'agy',
-            directory: '/tmp/project',
-            machineId: 'machine-1',
-            active: false,
-            thinking: false,
-            controlledByUser: false,
-            agentSessionId: 'agy-brain-1',
-            model: 'gemini-3.1-pro',
-            effort: 'high',
-            permissionMode: 'default'
-        })
-
-        await resumeCommand.run(createContext(['hapi-session-agy']))
-
-        expect(handoffSessionToLocalMock).not.toHaveBeenCalled()
-        expect(runAgyMock).toHaveBeenCalledWith({
-            existingSessionId: 'hapi-session-agy',
-            workingDirectory: '/tmp/project',
-            resumeSessionId: 'agy-brain-1',
-            startedBy: 'terminal',
-            permissionMode: 'default',
-            startingMode: 'remote',
-            model: 'gemini-3.1-pro',
-            effort: 'high'
-        })
-    })
-
-    it('resumes a DSH target through the DSH launcher instead of falling through to Cursor', async () => {
-        getLocalResumeTargetMock.mockResolvedValue({
-            sessionId: 'hapi-session-dsh',
-            flavor: 'dsh',
-            directory: '/tmp/project',
-            machineId: 'machine-1',
-            active: false,
-            thinking: false,
-            controlledByUser: false,
-            agentSessionId: 'dsh-session-1',
-        })
-
-        await resumeCommand.run(createContext(['hapi-session-dsh']))
-
-        expect(handoffSessionToLocalMock).not.toHaveBeenCalled()
-        expect(runDshMock).toHaveBeenCalledWith({
-            existingSessionId: 'hapi-session-dsh',
-            workingDirectory: '/tmp/project',
-            resumeSessionId: 'dsh-session-1',
-            startedBy: 'terminal',
-            startingMode: 'remote'
-        })
-    })
-
-    it('hands off an active DSH target before starting its remote launcher', async () => {
-        getLocalResumeTargetMock.mockResolvedValue({
-            sessionId: 'hapi-session-dsh-active',
-            flavor: 'dsh',
-            directory: '/tmp/project',
-            machineId: 'machine-1',
-            active: true,
-            thinking: false,
-            controlledByUser: false,
-            agentSessionId: 'dsh-session-active'
-        })
-
-        await resumeCommand.run(createContext(['hapi-session-dsh-active']))
-
-        expect(handoffSessionToLocalMock).toHaveBeenCalledWith('hapi-session-dsh-active')
-        expect(runDshMock).toHaveBeenCalledWith({
-            existingSessionId: 'hapi-session-dsh-active',
-            workingDirectory: '/tmp/project',
-            resumeSessionId: 'dsh-session-active',
-            startedBy: 'terminal',
-            startingMode: 'remote'
-        })
     })
 
     it('resumes an inactive Claude target without handoff', async () => {
@@ -265,36 +106,7 @@ describe('resumeCommand', () => {
         })
     })
 
-    it('resumes a Grok target in the native local TUI', async () => {
-        getLocalResumeTargetMock.mockResolvedValue({
-            sessionId: 'hapi-session-grok',
-            flavor: 'grok',
-            directory: '/tmp/project',
-            machineId: 'machine-1',
-            active: false,
-            thinking: false,
-            controlledByUser: false,
-            agentSessionId: 'grok-session-1',
-            model: 'grok-4.5',
-            effort: 'low',
-            permissionMode: 'plan'
-        })
-
-        await resumeCommand.run(createContext(['hapi-session-grok']))
-
-        expect(runGrokMock).toHaveBeenCalledWith({
-            existingSessionId: 'hapi-session-grok',
-            workingDirectory: '/tmp/project',
-            resumeSessionId: 'grok-session-1',
-            startedBy: 'terminal',
-            permissionMode: 'plan',
-            startingMode: 'local',
-            model: 'grok-4.5',
-            effort: 'low'
-        })
-    })
-
-    it('rejects an active Gemini target before handoff (no longer supported, leaves running session alone)', async () => {
+    it('rejects an active removed-agent target before handoff and leaves the running session alone', async () => {
         const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
         const exitSpy = vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
             throw new Error(`process.exit:${code ?? 'undefined'}`)
@@ -315,10 +127,10 @@ describe('resumeCommand', () => {
 
         try {
             await expect(resumeCommand.run(createContext(['hapi-session-gemini']))).rejects.toThrow('process.exit:1')
-            // Regression (#953): the gemini guard must fire BEFORE handoff so an
-            // active Gemini session is not stopped and then left failing locally.
+            // Regression (#953): the guard must fire BEFORE handoff so an active
+            // session of a removed agent is not stopped and then left failing.
             expect(handoffSessionToLocalMock).not.toHaveBeenCalled()
-            expect(consoleErrorSpy).toHaveBeenCalledWith(expect.any(String), expect.stringContaining('no longer supported'))
+            expect(consoleErrorSpy).toHaveBeenCalledWith(expect.any(String), expect.stringContaining('not supported by this HAPI build'))
         } finally {
             consoleErrorSpy.mockRestore()
             exitSpy.mockRestore()
@@ -333,18 +145,18 @@ describe('resumeCommand', () => {
 
         getLocalResumeTargetMock.mockResolvedValue({
             sessionId: 'hapi-session-3',
-            flavor: 'codex',
+            flavor: 'claude',
             directory: '/tmp/project',
             machineId: 'machine-2',
             active: false,
             thinking: false,
             controlledByUser: false,
-            agentSessionId: 'codex-thread-1'
+            agentSessionId: 'claude-session-1'
         })
 
         try {
             await expect(resumeCommand.run(createContext(['hapi-session-3']))).rejects.toThrow('process.exit:1')
-            expect(runCodexMock).not.toHaveBeenCalled()
+            expect(runClaudeMock).not.toHaveBeenCalled()
             expect(consoleErrorSpy).toHaveBeenCalledWith(expect.any(String), expect.stringContaining('another machine'))
         } finally {
             consoleErrorSpy.mockRestore()
@@ -395,26 +207,26 @@ describe('resumeCommand', () => {
         listResumableSessionsMock.mockResolvedValue([
             {
                 sessionId: 'picked-session',
-                flavor: 'codex',
+                flavor: 'claude',
                 directory: '/tmp/project',
                 machineId: 'machine-1',
                 active: false,
                 thinking: false,
                 controlledByUser: false,
-                agentSessionId: 'codex-thread-1',
+                agentSessionId: 'claude-session-1',
                 updatedAt: 2,
                 name: 'Picked'
             }
         ])
         getLocalResumeTargetMock.mockResolvedValue({
             sessionId: 'picked-session',
-            flavor: 'codex',
+            flavor: 'claude',
             directory: '/tmp/project',
             machineId: 'machine-1',
             active: false,
             thinking: false,
             controlledByUser: false,
-            agentSessionId: 'codex-thread-1'
+            agentSessionId: 'claude-session-1'
         })
 
         try {
@@ -422,9 +234,9 @@ describe('resumeCommand', () => {
 
             expect(renderMock).toHaveBeenCalledOnce()
             expect(getLocalResumeTargetMock).toHaveBeenCalledWith('picked-session')
-            expect(runCodexMock).toHaveBeenCalledWith(expect.objectContaining({
+            expect(runClaudeMock).toHaveBeenCalledWith(expect.objectContaining({
                 existingSessionId: 'picked-session',
-                resumeSessionId: 'codex-thread-1'
+                resumeSessionId: 'claude-session-1'
             }))
         } finally {
             Object.defineProperty(process.stdin, 'isTTY', {
@@ -432,36 +244,6 @@ describe('resumeCommand', () => {
                 value: originalIsTTY
             })
         }
-    })
-
-    it('resumes a Pi target with effort', async () => {
-        getLocalResumeTargetMock.mockResolvedValue({
-            sessionId: 'hapi-session-pi',
-            flavor: 'pi',
-            directory: '/tmp/project',
-            machineId: 'machine-1',
-            active: false,
-            thinking: false,
-            controlledByUser: false,
-            agentSessionId: 'pi-session-123',
-            model: 'deepseek-v3',
-            effort: 'high',
-            permissionMode: 'yolo'
-        })
-
-        await resumeCommand.run(createContext(['hapi-session-pi']))
-
-        expect(handoffSessionToLocalMock).not.toHaveBeenCalled()
-        expect(runPiMock).toHaveBeenCalledWith({
-            existingSessionId: 'hapi-session-pi',
-            workingDirectory: '/tmp/project',
-            resumeSessionId: 'pi-session-123',
-            startedBy: 'terminal',
-            // Pi has no local TUI input path, so resume defaults to remote control.
-            startingMode: 'remote',
-            model: 'deepseek-v3',
-            effort: 'high'
-        })
     })
 
     it('keeps the non-TTY fallback and asks for an explicit session id', async () => {

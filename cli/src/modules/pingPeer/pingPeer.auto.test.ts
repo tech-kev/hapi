@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { pingPeer, exitCodeForPingPeerError, PingPeerError, type PingPeerSessionSummary } from './pingPeer'
 
 const sessionId = '99999999-1111-4111-8111-111111111111'
-const flavors = ['claude', 'codex', 'opencode', 'pi', 'cursor'] as const
-type Flavor = typeof flavors[number]
+const flavors: readonly string[] = ['claude']
+type Flavor = string
 type Response = { status: number; data: unknown }
 type Submission = { text: string; localId: string; deliveryMode?: string }
 

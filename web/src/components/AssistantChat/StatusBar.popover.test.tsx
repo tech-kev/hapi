@@ -56,53 +56,16 @@ describe('StatusBar context details popover', () => {
                     active
                     thinking={false}
                     agentState={null}
-                    agentFlavor="codex"
-                    modelReasoningEffort="xhigh"
-                    effort="max"
-                />
-            </I18nProvider>
-        )
-
-        expect(screen.getByText('xhigh').className.split(' ')).toContain('sm:hidden')
-        const desktopLabel = screen.getByText('effort xhigh')
-        expect(desktopLabel.className.split(' ')).toContain('hidden')
-        expect(desktopLabel.className.split(' ')).toContain('sm:inline')
-    })
-
-    it('keeps the Codex default reasoning label when model effort is absent', () => {
-        render(
-            <I18nProvider>
-                <StatusBar
-                    active
-                    thinking={false}
-                    agentState={null}
-                    agentFlavor="codex"
-                    modelReasoningEffort={null}
-                />
-            </I18nProvider>
-        )
-
-        expect(screen.getByText('default').className.split(' ')).toContain('sm:hidden')
-        expect(screen.getByText('effort default').className.split(' ')).toContain('sm:inline')
-    })
-
-    it('uses Pi ordinary effort instead of model reasoning effort', () => {
-        render(
-            <I18nProvider>
-                <StatusBar
-                    active
-                    thinking={false}
-                    agentState={null}
-                    agentFlavor="pi"
-                    modelReasoningEffort="xhigh"
+                    agentFlavor="claude"
                     effort="max"
                 />
             </I18nProvider>
         )
 
         expect(screen.getByText('max').className.split(' ')).toContain('sm:hidden')
-        expect(screen.getByText('effort max').className.split(' ')).toContain('sm:inline')
-        expect(screen.queryByText('effort xhigh')).not.toBeInTheDocument()
+        const desktopLabel = screen.getByText('effort max')
+        expect(desktopLabel.className.split(' ')).toContain('hidden')
+        expect(desktopLabel.className.split(' ')).toContain('sm:inline')
     })
 
     it('hides Pi reasoning when effort is absent or blank', () => {

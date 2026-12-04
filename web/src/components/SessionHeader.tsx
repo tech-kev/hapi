@@ -18,12 +18,11 @@ import { retargetSharePendingTransfer } from '@/lib/sharePendingState'
 import { getSessionModelLabel } from '@/lib/sessionModelLabel'
 import { useTranslation } from '@/lib/use-translation'
 import { AgentFlavorIcon } from '@/components/AgentFlavorIcon'
-import { isFastServiceTier } from '@/components/AssistantChat/codexFastMode'
+import { isFastServiceTier } from '@/lib/serviceTier'
 import { getSessionTitle } from '@/lib/sessionTitle'
 import { getSessionProjectLabel, getSessionProjectPath } from '@/lib/sessionProjectLabel'
 import { useToast } from '@/lib/toast-context'
 import { queryKeys } from '@/lib/query-keys'
-import { markCodexSessionsImported } from '@/lib/codexImportedSessions'
 import { useFeatures } from '@/hooks/queries/useFeatures'
 import { useSessionInputTranslation } from '@/hooks/useSessionInputTranslation'
 import {
@@ -216,12 +215,6 @@ export function SessionHeader(props: {
     const showFastBadge = agentFlavor === 'codex' && isFastServiceTier(props.serviceTier ?? session.serviceTier)
     const createdAtLabel = headerMetadata.createdAt ? formatSessionHeaderTimestamp(session.createdAt, locale) : null
     const updatedAtLabel = headerMetadata.updatedAt ? formatSessionHeaderTimestamp(session.updatedAt, locale) : null
-    const codexSessionId = session.metadata?.flavor === 'codex'
-        ? session.metadata.codexSessionId?.trim() || null
-        : null
-    const piSessionId = session.metadata?.flavor === 'pi'
-        ? session.metadata.piSessionId?.trim() || null
-        : null
     const { machines } = useMachines(api, Boolean(api))
     const machineLabelsById = useMachineLabels(machines)
     const machineLabel = useMemo(
@@ -259,8 +252,6 @@ export function SessionHeader(props: {
     const [exportOpen, setExportOpen] = useState(false)
     const [archiveOpen, setArchiveOpen] = useState(false)
     const [deleteOpen, setDeleteOpen] = useState(false)
-    const [isSyncingCodex, setIsSyncingCodex] = useState(false)
-    const [isSyncingPi, setIsSyncingPi] = useState(false)
     const { features } = useFeatures(api)
     const githubPrAwarenessEnabled = Boolean(features?.githubPrAwareness.enabled)
     const prChipDisplay = features?.prChipDisplay
@@ -335,93 +326,6 @@ export function SessionHeader(props: {
             }
         } catch (error) {
             setReopenError(formatReopenError(error))
-        }
-    }
-
-    const handleSyncCodex = async () => {
-        if (!api || !codexSessionId || isSyncingCodex || session.active) return
-
-        setIsSyncingCodex(true)
-        try {
-            // 中文注释：手动同步必须携带当前会话归属机器和目录；多台 runner 在线时后端不能靠猜。
-            const result = await api.syncCodexSession({
-                sessionIds: [codexSessionId],
-                cwd: typeof session.metadata?.path === 'string' ? session.metadata.path : undefined,
-                machineId: typeof session.metadata?.machineId === 'string' ? session.metadata.machineId : undefined
-            })
-            if (!result.success) {
-                throw new Error(result.error || t('codexSync.failed.body'))
-            }
-
-            markCodexSessionsImported([codexSessionId])
-            await Promise.all([
-                queryClient.invalidateQueries({ queryKey: queryKeys.session(session.id) }),
-                queryClient.invalidateQueries({ queryKey: queryKeys.messages(session.id) }),
-                queryClient.invalidateQueries({ queryKey: queryKeys.sessions })
-            ])
-            addToast({
-                title: t('codexSync.manual.success.title'),
-                body: (result.syncedCount ?? 1) === 0
-                    ? t('codexSync.manual.success.noNewMessages')
-                    : t('codexSync.manual.success.body', { n: result.syncedCount ?? 1 }),
-                sessionId: session.id,
-                url: `/sessions/${session.id}`
-            })
-        } catch (error) {
-            addToast({
-                title: t('codexSync.manual.failed.title'),
-                body: error instanceof Error ? error.message : t('codexSync.failed.body'),
-                sessionId: session.id,
-                url: `/sessions/${session.id}`
-            })
-        } finally {
-            setIsSyncingCodex(false)
-        }
-    }
-
-    const handleSyncPi = async () => {
-        if (!api || !piSessionId || session.active || isSyncingPi) return
-
-        setIsSyncingPi(true)
-        try {
-            const result = await api.importPiSessions({
-                sessionIds: [piSessionId],
-                cwd: typeof session.metadata?.path === 'string' ? session.metadata.path : undefined,
-                machineId: typeof session.metadata?.machineId === 'string' ? session.metadata.machineId : undefined
-            })
-            const imported = result.results.find((item) => item.piSessionId === piSessionId)
-            if (imported?.error) {
-                const message = imported.error.code === 'transcript_diverged'
-                    ? t('piImport.error.diverged')
-                    : imported.error.code === 'session_active'
-                        ? t('piImport.error.active')
-                        : imported.error.message
-                throw new Error(message)
-            }
-            if (!imported) throw new Error(result.error || t('piImport.failed.body'))
-
-            await Promise.all([
-                queryClient.invalidateQueries({ queryKey: queryKeys.session(session.id) }),
-                queryClient.invalidateQueries({ queryKey: queryKeys.messages(session.id) }),
-                queryClient.invalidateQueries({ queryKey: queryKeys.sessions })
-            ])
-            addToast({
-                title: t('piImport.manual.success.title'),
-                body: (imported.appended ?? 0) === 0
-                    ? t('piImport.manual.success.noNewMessages')
-                    : t('piImport.manual.success.body', { n: imported.appended ?? 0 }),
-                sessionId: session.id,
-                url: `/sessions/${session.id}`
-            })
-        } catch (error) {
-            addToast({
-                title: t('piImport.manual.failed.title'),
-                body: error instanceof Error ? error.message : t('piImport.failed.body'),
-                sessionId: session.id,
-                url: `/sessions/${session.id}`
-            })
-        } finally {
-            setIsSyncingPi(false)
         }
     }
 
@@ -613,8 +517,6 @@ export function SessionHeader(props: {
                 translateInputEnabled={inputTranslation.enabled}
                 onSetPinMode={api ? (mode) => void handleSetPinMode(mode) : undefined}
                 onExport={() => setExportOpen(true)}
-                onSyncCodex={api && codexSessionId && !session.active ? handleSyncCodex : undefined}
-                onSyncPi={api && piSessionId && !session.active ? handleSyncPi : undefined}
                 onArchive={() => setArchiveOpen(true)}
                 onReopen={props.canReopen === false ? undefined : handleReopen}
                 reopenDisabledReason={props.reopenDisabledReason}

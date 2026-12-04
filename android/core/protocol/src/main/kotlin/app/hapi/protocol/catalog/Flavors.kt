@@ -34,11 +34,10 @@ sealed interface AgentFlavor {
         )
 
         /**
-         * `CREATABLE_AGENT_FLAVORS`: flavors offered when creating a session.
-         * Gemini is excluded (consumer Gemini CLI sunset 2026-06-18) but stays
-         * in [KNOWN] so stored sessions remain viewable.
+         * `CREATABLE_AGENT_FLAVORS`: this fork runs Claude Code only. The other
+         * flavors stay in [KNOWN] so stored sessions remain viewable (read-only).
          */
-        val CREATABLE: List<AgentFlavor> = KNOWN.filter { it != Gemini }
+        val CREATABLE: List<AgentFlavor> = listOf(Claude)
 
         private val BY_ID: Map<String, AgentFlavor> = KNOWN.associateBy { it.id }
 

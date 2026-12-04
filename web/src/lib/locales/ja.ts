@@ -373,6 +373,7 @@ export default {
   'session.inactive.disconnected': 'エージェントは未接続です。',
   'session.inactive.autoResume': 'このセッションはアーカイブされています。メッセージを送ると再開できます。',
   'session.inactive.cannotResume': 'このセッションはアーカイブされており、再開できません。',
+  'session.inactive.flavorRemoved': 'このセッションは {agent} で作成されましたが、この HAPI ビルドではサポートされていません。読み取り専用です。',
 
   // セッションヘッダー
   'session.title': 'ファイル',

@@ -7,19 +7,17 @@ describe('resume schemas', () => {
     it('accepts a local resume target', () => {
         const parsed = LocalResumeTargetSchema.safeParse({
             sessionId: 'hapi-session-1',
-            flavor: 'codex',
+            flavor: 'claude',
             directory: '/tmp/project',
             machineId: 'machine-1',
             host: 'devbox',
             active: true,
             thinking: false,
             controlledByUser: false,
-            agentSessionId: 'codex-thread-1',
-            model: 'gpt-5.4',
-            effort: null,
-            modelReasoningEffort: 'xhigh',
-            permissionMode: 'default',
-            collaborationMode: 'default'
+            agentSessionId: 'claude-session-1',
+            model: 'opus',
+            effort: 'high',
+            permissionMode: 'default'
         })
 
         expect(parsed.success).toBe(true)

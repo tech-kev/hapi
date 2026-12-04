@@ -1,4 +1,4 @@
-import { getFlavorLabel, isKnownFlavor } from '@hapi/protocol'
+import { getFlavorLabel } from '@hapi/protocol'
 import type { Session } from '../sync/syncEngine'
 
 export function getSessionName(session: Session): string {
@@ -13,6 +13,8 @@ export function getSessionName(session: Session): string {
 
 export function getAgentName(session: Session): string {
     const flavor = session.metadata?.flavor
-    if (!flavor || !isKnownFlavor(flavor)) return 'Agent'
-    return getFlavorLabel(flavor)
+    if (!flavor) return 'Agent'
+    // Known and legacy (removed) agents have labels; anything else is generic.
+    const label = getFlavorLabel(flavor)
+    return label === 'Unknown' ? 'Agent' : label
 }

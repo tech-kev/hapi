@@ -405,6 +405,7 @@ export default {
   'session.inactive.disconnected': '智能体尚未连接。',
   'session.inactive.autoResume': '此会话已归档。发送消息可重新打开。',
   'session.inactive.cannotResume': '此会话已归档，无法恢复。',
+  'session.inactive.flavorRemoved': '此会话由 {agent} 创建，当前 HAPI 版本已不再支持，仅可只读查看。',
 
   // Session header
   'session.title': '文件',

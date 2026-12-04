@@ -6,7 +6,6 @@ import { Hono } from 'hono'
 import { STOCK_PEER_SPAWN_DEFAULTS } from '@hapi/protocol/peerSpawnDefaults'
 import type { WebAppEnv } from '../middleware/auth'
 import { createHubSettingsRoutes } from './hubSettings'
-import { writeAutoBridgeTransientModelErrorsEnabled } from '../../config/autoBridgeTransientModelErrors'
 import { writeSessionSummaryContractEnabled } from '../../config/sessionSummaryContract'
 import { writeSessionSummaryInChatEnabled } from '../../config/sessionSummaryInChat'
 
@@ -41,7 +40,6 @@ describe('GET/PUT /api/hub-settings', () => {
         expect(await response.json()).toEqual({
             sessionSummaryContract: false,
             sessionSummaryInChat: false,
-            autoBridgeTransientModelErrors: false,
             translateInputByDefault: false,
             followUpDefault: 'steer',
             peerSpawnDefaults: stockPeerSpawnDefaults
@@ -59,7 +57,6 @@ describe('GET/PUT /api/hub-settings', () => {
         expect(await put.json()).toEqual({
             sessionSummaryContract: true,
             sessionSummaryInChat: false,
-            autoBridgeTransientModelErrors: false,
             translateInputByDefault: false,
             followUpDefault: 'steer',
             peerSpawnDefaults: stockPeerSpawnDefaults
@@ -69,7 +66,6 @@ describe('GET/PUT /api/hub-settings', () => {
         expect(await get.json()).toEqual({
             sessionSummaryContract: true,
             sessionSummaryInChat: false,
-            autoBridgeTransientModelErrors: false,
             translateInputByDefault: false,
             followUpDefault: 'steer',
             peerSpawnDefaults: stockPeerSpawnDefaults
@@ -89,25 +85,6 @@ describe('GET/PUT /api/hub-settings', () => {
         expect(await put.json()).toEqual({
             sessionSummaryContract: true,
             sessionSummaryInChat: true,
-            autoBridgeTransientModelErrors: false,
-            translateInputByDefault: false,
-            followUpDefault: 'steer',
-            peerSpawnDefaults: stockPeerSpawnDefaults
-        })
-    })
-
-    it('persists autoBridgeTransientModelErrors toggle for owner', async () => {
-        const { app } = await createApp()
-        const put = await app.request('/api/hub-settings', {
-            method: 'PUT',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ autoBridgeTransientModelErrors: true })
-        })
-        expect(put.status).toBe(200)
-        expect(await put.json()).toEqual({
-            sessionSummaryContract: false,
-            sessionSummaryInChat: false,
-            autoBridgeTransientModelErrors: true,
             translateInputByDefault: false,
             followUpDefault: 'steer',
             peerSpawnDefaults: stockPeerSpawnDefaults
@@ -123,79 +100,6 @@ describe('GET/PUT /api/hub-settings', () => {
         })
         expect(put.status).toBe(200)
         expect(((await (await app.request('/api/hub-settings')).json()) as { followUpDefault?: string }).followUpDefault).toBe('queue')
-    })
-
-    it('persists peer spawn defaults', async () => {
-        const { app } = await createApp()
-        const put = await app.request('/api/hub-settings', {
-            method: 'PUT',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({
-                peerSpawnDefaults: {
-                    agent: 'cursor',
-                    permissionMode: 'yolo',
-                    models: { cursor: 'auto' }
-                }
-            })
-        })
-        expect(put.status).toBe(200)
-        expect(await put.json()).toEqual({
-            sessionSummaryContract: false,
-            sessionSummaryInChat: false,
-            autoBridgeTransientModelErrors: false,
-            translateInputByDefault: false,
-            followUpDefault: 'steer',
-            peerSpawnDefaults: {
-                agent: 'cursor',
-                permissionMode: 'yolo',
-                models: {
-                    claude: 'sonnet',
-                    cursor: 'auto'
-                }
-            }
-        })
-    })
-
-    it('clears a saved peer spawn model override with an empty string', async () => {
-        const { app } = await createApp()
-        await app.request('/api/hub-settings', {
-            method: 'PUT',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({
-                peerSpawnDefaults: {
-                    agent: 'codex',
-                    permissionMode: 'default',
-                    models: { codex: 'gpt-5' }
-                }
-            })
-        })
-
-        const clear = await app.request('/api/hub-settings', {
-            method: 'PUT',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({
-                peerSpawnDefaults: {
-                    agent: 'codex',
-                    permissionMode: 'default',
-                    models: { codex: '' }
-                }
-            })
-        })
-        expect(clear.status).toBe(200)
-        expect(await clear.json()).toEqual({
-            sessionSummaryContract: false,
-            sessionSummaryInChat: false,
-            autoBridgeTransientModelErrors: false,
-            translateInputByDefault: false,
-            followUpDefault: 'steer',
-            peerSpawnDefaults: {
-                agent: 'codex',
-                permissionMode: 'default',
-                models: {
-                    claude: 'sonnet'
-                }
-            }
-        })
     })
 
     it('rejects invalid body', async () => {
@@ -215,7 +119,7 @@ describe('GET/PUT /api/hub-settings', () => {
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({
                 sessionSummaryContract: true,
-                autoBridgeTransientModelErrors: true
+                sessionSummaryInChat: true
             })
         })
         expect(response.status).toBe(400)
@@ -260,7 +164,6 @@ describe('GET/PUT /api/hub-settings', () => {
         expect(await get.json()).toEqual({
             sessionSummaryContract: false,
             sessionSummaryInChat: true,
-            autoBridgeTransientModelErrors: false,
             translateInputByDefault: false,
             followUpDefault: 'steer',
             peerSpawnDefaults: stockPeerSpawnDefaults
@@ -278,12 +181,10 @@ describe('GET/PUT /api/hub-settings', () => {
         const { app, dataDir } = await createApp()
         await writeSessionSummaryContractEnabled(dataDir, true)
         await writeSessionSummaryInChatEnabled(dataDir, true)
-        await writeAutoBridgeTransientModelErrorsEnabled(dataDir, true)
         const response = await app.request('/api/hub-settings')
         expect(await response.json()).toEqual({
             sessionSummaryContract: true,
             sessionSummaryInChat: true,
-            autoBridgeTransientModelErrors: true,
             translateInputByDefault: false,
             followUpDefault: 'steer',
             peerSpawnDefaults: stockPeerSpawnDefaults

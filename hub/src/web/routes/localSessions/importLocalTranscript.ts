@@ -532,9 +532,6 @@ async function applyRequestLaunchConfig(options: {
         }
     }
     if (Object.prototype.hasOwnProperty.call(launch, 'serviceTier')) config.serviceTier = launch.serviceTier
-    if (Object.prototype.hasOwnProperty.call(launch, 'collaborationMode') && launch.collaborationMode !== null) {
-        config.collaborationMode = launch.collaborationMode
-    }
     if (Object.keys(config).length === 0) return outcome
     try {
         await options.engine.applySessionConfig(outcome.hapiSessionId, config)

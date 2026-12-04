@@ -73,11 +73,7 @@ export function resolvePermissionModeForFlavor(
         }
     }
     if (launchModes.length === 0) {
-        // Pi/DSH: caller must omit permissionMode on the wire.
         return 'default'
-    }
-    if (flavor === 'agy' && launchModes.includes('request-review')) {
-        return 'request-review'
     }
     if (launchModes.includes('default')) {
         return 'default'

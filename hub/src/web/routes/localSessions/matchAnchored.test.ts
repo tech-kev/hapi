@@ -33,7 +33,7 @@ function storedMessage(localId: string, text: string): StoredMessage {
 
 function transcript(messages: LocalTranscriptMessage[], anchorOrder?: string[], cursor?: string | null): LocalTranscript {
     return {
-        flavor: 'opencode',
+        flavor: 'opencode' as never,
         id: 'ses-1',
         title: 't',
         file: '/tmp/db',
@@ -95,7 +95,7 @@ describe('anchored match: R2-R4 with a cursor', () => {
 
     function cursorTranscript(messages: LocalTranscriptMessage[], cursor: string | null): LocalTranscript {
         return {
-            flavor: 'pi',
+            flavor: 'pi' as never,
             id: 'ses-1',
             title: 't',
             file: '/tmp/pi.jsonl',

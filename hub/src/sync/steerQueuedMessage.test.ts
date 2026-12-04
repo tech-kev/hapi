@@ -20,7 +20,7 @@ describe('SyncEngine.steerQueuedMessage', () => {
         const { store, engine } = createEngine()
         const session = engine.getOrCreateSession(
             'steer-racing-acceptance',
-            { path: '/tmp/project', host: 'localhost', flavor: 'opencode' },
+            { path: '/tmp/project', host: 'localhost', flavor: 'claude' },
             { requests: {}, completedRequests: {} }, 'default'
         )
         const message = store.messages.addMessage(session.id, { text: 'correction' }, 'accepted-local')
@@ -40,7 +40,7 @@ describe('SyncEngine.steerQueuedMessage', () => {
         }
     })
 
-    it.each(['opencode', 'claude'] as const)('routes a remote %s correction using its original localId', async (flavor) => {
+    it.each(['claude'] as const)('routes a remote %s correction using its original localId', async (flavor) => {
         const { store, engine } = createEngine()
         const steer = spyOn(RpcGateway.prototype, 'steerQueuedMessage').mockResolvedValue({ steered: true })
         try {
@@ -66,7 +66,7 @@ describe('SyncEngine.steerQueuedMessage', () => {
         const { store, engine } = createEngine()
         const session = engine.getOrCreateSession(
             'steer-unconfirmed',
-            { path: '/tmp/project', host: 'localhost', flavor: 'opencode' },
+            { path: '/tmp/project', host: 'localhost', flavor: 'claude' },
             { requests: {}, completedRequests: {} }, 'default'
         )
         const message = store.messages.addMessage(session.id, { text: 'correction' }, 'unconfirmed-local')
@@ -89,7 +89,7 @@ describe('SyncEngine.steerQueuedMessage', () => {
         try {
             const session = engine.getOrCreateSession(
                 'steer-opencode-invoked',
-                { path: '/tmp/project', host: 'localhost', flavor: 'opencode' },
+                { path: '/tmp/project', host: 'localhost', flavor: 'claude' },
                 { requests: {}, completedRequests: {} },
                 'default'
             )
@@ -112,7 +112,7 @@ describe('SyncEngine.steerQueuedMessage', () => {
         try {
             const session = engine.getOrCreateSession(
                 'steer-opencode-local',
-                { path: '/tmp/project', host: 'localhost', flavor: 'opencode' },
+                { path: '/tmp/project', host: 'localhost', flavor: 'claude' },
                 { requests: {}, completedRequests: {}, controlledByUser: true },
                 'default'
             )
@@ -133,7 +133,7 @@ describe('SyncEngine.steerQueuedMessage', () => {
         try {
             const session = engine.getOrCreateSession(
                 'steer-scheduled',
-                { path: '/tmp/project', host: 'localhost', flavor: 'pi' },
+                { path: '/tmp/project', host: 'localhost', flavor: 'claude' },
                 { requests: {}, completedRequests: {} },
                 'default'
             )
@@ -161,32 +161,6 @@ describe('SyncEngine.steerQueuedMessage', () => {
         }
     })
 
-    it('tells an Antigravity session without agy acp that Steer is not available yet', async () => {
-        const { store, engine } = createEngine()
-        const steer = spyOn(RpcGateway.prototype, 'steerQueuedMessage').mockResolvedValue({ steered: true })
-        try {
-            const session = engine.getOrCreateSession(
-                'steer-agy-starting',
-                { path: '/tmp/project', host: 'localhost', flavor: 'agy' },
-                { requests: {}, completedRequests: {} },
-                'default'
-            )
-            const message = store.messages.addMessage(session.id, { text: 'hi' }, 'local-id')
-
-            const result = await engine.steerQueuedMessage(session.id, message.id)
-
-            expect(result).toEqual({
-                status: 'failed',
-                error: 'Antigravity is not running on agy acp (yet); Steer is not available',
-                localId: null
-            })
-            expect(steer).not.toHaveBeenCalled()
-        } finally {
-            steer.mockRestore()
-            engine.stop()
-        }
-    })
-
     it('rejects unsupported flavors without invoking the CLI', async () => {
         const { store, engine } = createEngine()
         try {
@@ -202,7 +176,7 @@ describe('SyncEngine.steerQueuedMessage', () => {
 
             expect(result).toEqual({
                 status: 'failed',
-                error: 'Steering is only supported for Claude, Pi, Codex, OpenCode, Antigravity, and Cursor ACP sessions',
+                error: 'Steering is only supported for Claude sessions',
                 localId: null
             })
         } finally {

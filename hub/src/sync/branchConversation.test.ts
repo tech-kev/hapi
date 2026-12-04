@@ -8,7 +8,7 @@ import { mergeSessionMetadata } from '../store/sessions'
 
 const request: BranchConversationRequest = {
     requestId: 'b428e5be-dc54-4edc-9903-59250c1b5c31', messageLocalId: 'second', boundary: 'before',
-    agent: 'codex', model: 'target-model', workspace: 'worktree', instruction: 'Try the other implementation'
+    agent: 'claude', model: 'target-model', workspace: 'worktree', instruction: 'Try the other implementation'
 }
 function fixture() {
     const store = new Store(':memory:')
@@ -25,7 +25,7 @@ function fixture() {
         store.messages.markMessagesInvoked(source.id, [id], Date.now())
     }
     const rpc = (engine as unknown as { rpcGateway: RpcGateway }).rpcGateway
-    rpc.listCodexModelsForMachine = async () => ({ success: true, models: [{ id: 'target-model', displayName: 'Target', isDefault: true }] })
+    rpc.listClaudeModelsForMachine = async () => ({ success: true, availableModels: [{ value: 'target-model' }] }) as never
     return { store, engine, source, rpc }
 }
 describe('portable branch lifecycle', () => {
@@ -37,7 +37,7 @@ describe('portable branch lifecycle', () => {
         const { store, engine, source, rpc } = fixture()
         const terminal = store.messages.addMessage(source.id, { role: 'user', content: { type: 'text', text: 'Terminal prompt' } })
         store.messages.addMessage(source.id, { role: 'agent', content: { type: 'codex', data: { type: 'message', message: 'Terminal reply' } } })
-        rpc.spawnSession = async (...args) => ({ type: 'success', sessionId: args[17]! })
+        rpc.spawnSession = async (...args) => ({ type: 'success', sessionId: args[15]! })
         const options = { ...request, messageLocalId: undefined, messageId: terminal.id, boundary: 'after' as const }
         try {
             const result = await engine.branchConversation(source.id, 'default', options)
@@ -55,15 +55,15 @@ describe('portable branch lifecycle', () => {
         let calls = 0
         rpc.spawnSession = async (...args) => {
             calls++
-            expect(args[2]).toBe('codex')
+            expect(args[2]).toBe('claude')
             expect(args[3]).toBe('target-model')
             expect(args[6]).toBe('worktree')
             expect(args[8]).toBeUndefined() // never resume the source native id
             expect(args[12]).toBeUndefined() // fresh, never reopen
-            const childId = args[17]!
+            const childId = args[15]!
             // Exercise the same UUID/adopt contract used by bootstrapSession;
             // an arbitrary hash would be ignored and mint an unrelated row.
-            const metadata = { path: '/tmp/worktree', host: 'test', machineId: 'machine', flavor: 'codex', codexSessionId: 'target-native' }
+            const metadata = { path: '/tmp/worktree', host: 'test', machineId: 'machine', flavor: 'claude', claudeSessionId: 'target-native' }
             expect(CreateOrLoadSessionRequestSchema.safeParse({ id: childId, adopt: true, tag: 'cli-tag', metadata }).success).toBe(true)
             const adopted = engine.adoptPreallocatedSession(childId, 'cli-tag', metadata, {}, 'default', 'target-model')
             expect(adopted.id).toBe(childId)
@@ -105,7 +105,7 @@ describe('portable branch lifecycle', () => {
     it('can branch an inactive source and recovers the same child after hub restart', async () => {
         const { store, engine, source, rpc } = fixture()
         engine.handleSessionEnd({ sid: source.id, time: Date.now(), reason: 'completed' })
-        rpc.spawnSession = async (...args) => ({ type: 'success', sessionId: args[17]! })
+        rpc.spawnSession = async (...args) => ({ type: 'success', sessionId: args[15]! })
         const result = await engine.branchConversation(source.id, 'default', request)
         engine.stop()
         expect(result.type).toBe('success')
@@ -135,10 +135,10 @@ describe('portable branch lifecycle', () => {
         const { engine, source, rpc } = fixture()
         let release!: () => void
         let spawned = false
-        rpc.listCodexModelsForMachine = async () => {
+        rpc.listClaudeModelsForMachine = (async () => {
             await new Promise<void>(resolve => { release = resolve })
-            return { success: true, models: [{ id: 'target-model', displayName: 'Target', isDefault: true }] }
-        }
+            return { success: true, availableModels: [{ value: 'target-model' }] }
+        }) as never
         rpc.spawnSession = async () => { spawned = true; throw new Error('unexpected') }
         try {
             const pending = engine.branchConversation(source.id, 'default', request)
@@ -155,7 +155,7 @@ describe('portable branch lifecycle', () => {
     it('cleans up only when runner confirms no child was started', async () => {
         const { engine, source, rpc } = fixture()
         let childId: string | undefined
-        rpc.spawnSession = async (...args) => { childId = args[17]; return { type: 'error', message: 'outside roots', childStarted: false } }
+        rpc.spawnSession = async (...args) => { childId = args[15]; return { type: 'error', message: 'outside roots', childStarted: false } }
         try {
             expect(await engine.branchConversation(source.id, 'default', request)).toEqual({ type: 'error', message: 'outside roots' })
             expect(engine.getSession(childId!)).toBeUndefined()

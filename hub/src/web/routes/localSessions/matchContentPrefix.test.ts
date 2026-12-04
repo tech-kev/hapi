@@ -22,7 +22,7 @@ function agentContent(id: string, message: string) {
 
 function codexTranscript(contents: unknown[]): LocalTranscript {
     return {
-        flavor: 'codex',
+        flavor: 'codex' as never,
         id: NATIVE_ID,
         title: 't',
         file: '/tmp/thread-1.jsonl',

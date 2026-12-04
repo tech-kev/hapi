@@ -17,27 +17,15 @@ export async function runCli(): Promise<void> {
     }
 
     if (args.length === 0) {
-        if (!process.stdin.isTTY || !process.stdout.isTTY) {
-            console.error('Agent selection requires an interactive terminal. Run: hapi <agent> [options]')
-            printCliHelp()
-            process.exitCode = 1
-            return
-        }
-
-        const { selectAgent } = await import('@/ui/selectAgent')
-        const selection = await selectAgent()
-        if (selection.type === 'exit') {
-            process.exitCode = selection.exitCode
-            return
-        }
-        args.push(selection.agent)
+        // Claude Code is the only agent of this fork.
+        args.push('claude')
     }
 
     const { resolveCommand } = await import('./registry')
     const resolved = await resolveCommand(args)
     if (!resolved) {
         console.error(`Unknown ${args[0].startsWith('-') ? 'option' : 'command'}: ${args[0]}`)
-        console.error('Run hapi to choose an agent, or use hapi <agent> [options]. See hapi --help.')
+        console.error('Run hapi (Claude Code) or see hapi --help.')
         process.exitCode = 1
         return
     }

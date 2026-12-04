@@ -43,8 +43,6 @@ describe('SyncEngine.spawnSession preallocates HAPI id for fresh machine spawns'
                     _permissionMode?: string,
                     _serviceTier?: string,
                     existingSessionId?: string,
-                    _collaborationMode?: string,
-                    _copilotAgentMode?: string,
                     _startingMode?: string,
                     _forkSession?: boolean,
                     reservedSessionId?: string
@@ -57,8 +55,6 @@ describe('SyncEngine.spawnSession preallocates HAPI id for fresh machine spawns'
                 'machine-prealloc',
                 '/tmp/project',
                 'claude',
-                undefined,
-                undefined,
                 undefined,
                 undefined,
                 undefined,
@@ -107,11 +103,11 @@ describe('SyncEngine.spawnSession preallocates HAPI id for fresh machine spawns'
             )
             engine.handleMachineAlive({ machineId: 'machine-group', time: Date.now() })
             ;(engine as unknown as { rpcGateway: { spawnSession: unknown } }).rpcGateway.spawnSession =
-                async (...args: unknown[]) => ({ type: 'success' as const, sessionId: args[17] as string })
+                async (...args: unknown[]) => ({ type: 'success' as const, sessionId: args[15] as string })
 
             const args: Parameters<SyncEngine['spawnSession']> = ['machine-group', '/tmp/project', 'claude']
-            args[16] = 'default'
-            args[18] = 'leader-session'
+            args[14] = 'default'
+            args[16] = 'leader-session'
             const result = await engine.spawnSession(...args)
 
             expect(result.type).toBe('success')
@@ -158,7 +154,7 @@ describe('SyncEngine.spawnSession preallocates HAPI id for fresh machine spawns'
                 async (
                     _m: string, _d: string, _a?: string, _mo?: string, _mr?: string, _y?: boolean,
                     _st?: string, _wn?: string, _rs?: string, _e?: string, _pm?: string, _svc?: string,
-                    _existing?: string, _cm?: string, _ca?: string, _sm?: string, _fs?: boolean,
+                    _existing?: string, _sm?: string, _fs?: boolean,
                     reservedSessionId?: string
                 ) => {
                     reserved = reservedSessionId
@@ -170,158 +166,12 @@ describe('SyncEngine.spawnSession preallocates HAPI id for fresh machine spawns'
                 '/tmp/project',
                 'claude',
                 undefined, undefined, undefined, undefined, undefined, undefined,
-                undefined, undefined, undefined, undefined, undefined, undefined,
-                undefined, 'default'
+                undefined, undefined, undefined, undefined, undefined, 'default'
             )
 
             expect(result.type).toBe('error')
             expect(typeof reserved).toBe('string')
             expect(store.sessions.getSession(reserved!)?.tag).toBe(`machine-spawn:${reserved}`)
-        } finally {
-            engine.stop()
-        }
-    })
-
-    it('forwards fresh Codex prealloc as reservedSessionId (not existingSessionId)', async () => {
-        // #1911 Critical: existingSessionId → reopen → "no Codex thread binding".
-        const store = new Store(':memory:')
-        const engine = new SyncEngine(
-            store,
-            {} as never,
-            new RpcRegistry(),
-            { broadcast() {} } as never
-        )
-
-        try {
-            engine.getOrCreateMachine(
-                'machine-codex-prealloc',
-                { host: 'localhost', platform: 'linux', happyCliVersion: '0.1.0' },
-                null,
-                'default'
-            )
-            engine.handleMachineAlive({ machineId: 'machine-codex-prealloc', time: Date.now() })
-
-            let forwardedExisting: string | undefined
-            let forwardedReserved: string | undefined
-            ;(engine as unknown as { rpcGateway: { spawnSession: unknown } }).rpcGateway.spawnSession =
-                async (
-                    _machineId: string,
-                    _directory: string,
-                    _agent?: string,
-                    _model?: string,
-                    _modelReasoningEffort?: string,
-                    _yolo?: boolean,
-                    _sessionType?: string,
-                    _worktreeName?: string,
-                    _resumeSessionId?: string,
-                    _effort?: string,
-                    _permissionMode?: string,
-                    _serviceTier?: string,
-                    existingSessionId?: string,
-                    _collaborationMode?: string,
-                    _copilotAgentMode?: string,
-                    _startingMode?: string,
-                    _forkSession?: boolean,
-                    reservedSessionId?: string
-                ) => {
-                    forwardedExisting = existingSessionId
-                    forwardedReserved = reservedSessionId
-                    return { type: 'success' as const, sessionId: (reservedSessionId ?? existingSessionId)! }
-                }
-
-            const result = await engine.spawnSession(
-                'machine-codex-prealloc',
-                '/tmp/project',
-                'codex',
-                undefined,
-                undefined,
-                undefined,
-                undefined,
-                undefined,
-                undefined,
-                undefined,
-                undefined,
-                undefined,
-                undefined,
-                undefined,
-                undefined,
-                undefined,
-                'default'
-            )
-
-            expect(result.type).toBe('success')
-            expect(forwardedExisting).toBeUndefined()
-            expect(typeof forwardedReserved).toBe('string')
-            expect(forwardedReserved!.length).toBeGreaterThan(0)
-            const row = store.sessions.getSession(forwardedReserved!)
-            expect(row?.tag).toBe(`machine-spawn:${forwardedReserved}`)
-            expect((row?.metadata as { flavor?: string } | null)?.flavor).toBe('codex')
-        } finally {
-            engine.stop()
-        }
-    })
-
-    it('does not mint a second id when existingSessionId is already supplied', async () => {
-        const store = new Store(':memory:')
-        const engine = new SyncEngine(
-            store,
-            {} as never,
-            new RpcRegistry(),
-            { broadcast() {} } as never
-        )
-
-        try {
-            engine.getOrCreateMachine(
-                'machine-reuse',
-                { host: 'localhost', platform: 'linux', happyCliVersion: '0.1.0' },
-                null,
-                'default'
-            )
-            const existing = engine.getOrCreateSession(
-                'already-reserved',
-                { path: '/tmp/project', host: 'localhost', flavor: 'opencode', machineId: 'machine-reuse' },
-                null,
-                'default',
-                undefined,
-                undefined,
-                undefined,
-                'already-reserved-id'
-            )
-
-            let forwardedExistingId: string | undefined
-            let callCount = 0
-            ;(engine as unknown as { rpcGateway: { spawnSession: unknown } }).rpcGateway.spawnSession =
-                async (
-                    ...args: unknown[]
-                ) => {
-                    callCount++
-                    forwardedExistingId = (args[17] ?? args[12]) as string | undefined
-                    return { type: 'success' as const, sessionId: forwardedExistingId! }
-                }
-
-            const result = await engine.spawnSession(
-                'machine-reuse',
-                '/tmp/project',
-                'opencode',
-                undefined,
-                undefined,
-                undefined,
-                undefined,
-                undefined,
-                undefined,
-                undefined,
-                undefined,
-                undefined,
-                existing.id,
-                undefined,
-                undefined,
-                undefined,
-                'default'
-            )
-
-            expect(result).toEqual({ type: 'success', sessionId: 'already-reserved-id' })
-            expect(forwardedExistingId).toBe('already-reserved-id')
-            expect(callCount).toBe(1)
         } finally {
             engine.stop()
         }
@@ -352,7 +202,7 @@ describe('SyncEngine.spawnSession preallocates HAPI id for fresh machine spawns'
                 .rpcGateway.spawnSession = async (
                     ...args: unknown[]
                 ) => {
-                    forwardedExistingId = (args[17] ?? args[12]) as string | undefined
+                    forwardedExistingId = (args[15] ?? args[12]) as string | undefined
                     return { type: 'error' as const, message: 'spawn blew up' }
                 }
             ;(engine as unknown as { rpcGateway: { stopRunnerSession: unknown } })
@@ -365,8 +215,6 @@ describe('SyncEngine.spawnSession preallocates HAPI id for fresh machine spawns'
                 'machine-fail',
                 '/tmp/project',
                 'claude',
-                undefined,
-                undefined,
                 undefined,
                 undefined,
                 undefined,
@@ -413,7 +261,7 @@ describe('SyncEngine.spawnSession preallocates HAPI id for fresh machine spawns'
                 .rpcGateway.spawnSession = async (
                     ...args: unknown[]
                 ) => {
-                    forwardedExistingId = (args[17] ?? args[12]) as string | undefined
+                    forwardedExistingId = (args[15] ?? args[12]) as string | undefined
                     return { type: 'error' as const, message: 'webhook timeout' }
                 }
             ;(engine as unknown as { rpcGateway: { stopRunnerSession: unknown } })
@@ -426,8 +274,6 @@ describe('SyncEngine.spawnSession preallocates HAPI id for fresh machine spawns'
                 'machine-fail-alive',
                 '/tmp/project',
                 'claude',
-                undefined,
-                undefined,
                 undefined,
                 undefined,
                 undefined,
@@ -475,7 +321,7 @@ describe('SyncEngine.spawnSession preallocates HAPI id for fresh machine spawns'
                 .rpcGateway.spawnSession = async (
                     ...args: unknown[]
                 ) => {
-                    forwardedExistingId = (args[17] ?? args[12]) as string | undefined
+                    forwardedExistingId = (args[15] ?? args[12]) as string | undefined
                     return {
                         type: 'error' as const,
                         message: 'claude is not installed',
@@ -493,8 +339,6 @@ describe('SyncEngine.spawnSession preallocates HAPI id for fresh machine spawns'
                 'machine-preexec',
                 '/tmp/project',
                 'claude',
-                undefined,
-                undefined,
                 undefined,
                 undefined,
                 undefined,
@@ -539,7 +383,7 @@ describe('SyncEngine.spawnSession preallocates HAPI id for fresh machine spawns'
                 .rpcGateway.spawnSession = async (
                     ...args: unknown[]
                 ) => {
-                    forwardedExistingId = (args[17] ?? args[12]) as string | undefined
+                    forwardedExistingId = (args[15] ?? args[12]) as string | undefined
                     return {
                         type: 'error' as const,
                         message: 'Directory creation requires approval: /tmp/new-project',
@@ -551,8 +395,6 @@ describe('SyncEngine.spawnSession preallocates HAPI id for fresh machine spawns'
                 'machine-dir-approve',
                 '/tmp/new-project',
                 'claude',
-                undefined,
-                undefined,
                 undefined,
                 undefined,
                 undefined,
@@ -596,7 +438,7 @@ describe('SyncEngine.spawnSession preallocates HAPI id for fresh machine spawns'
             let allocatedId: string | undefined
             ;(engine as unknown as { rpcGateway: { spawnSession: unknown } }).rpcGateway.spawnSession =
                 async (...args: unknown[]) => {
-                    allocatedId = (args[17] ?? args[12]) as string | undefined
+                    allocatedId = (args[15] ?? args[12]) as string | undefined
                     // Simulate CLI create/adopt before webhook success
                     const cliTag = crypto.randomUUID()
                     const adopted = engine.adoptPreallocatedSession(
@@ -637,8 +479,6 @@ describe('SyncEngine.spawnSession preallocates HAPI id for fresh machine spawns'
                 undefined,
                 undefined,
                 undefined,
-                undefined,
-                undefined,
                 'default'
             )
 
@@ -652,141 +492,4 @@ describe('SyncEngine.spawnSession preallocates HAPI id for fresh machine spawns'
         }
     })
 
-    it('keeps the stub on ambiguous spawn error (no childStarted:false) without StopSession or delete', async () => {
-        // Critical: RPC timeout / post-dispatch error must not kill a healthy
-        // late-booting CLI or CASCADE-delete its transcript (#1911 Overseer).
-        const store = new Store(':memory:')
-        const engine = new SyncEngine(
-            store,
-            {} as never,
-            new RpcRegistry(),
-            { broadcast() {} } as never
-        )
-
-        try {
-            engine.getOrCreateMachine(
-                'machine-ambiguous',
-                { host: 'localhost', platform: 'linux', happyCliVersion: '0.1.0' },
-                null,
-                'default'
-            )
-
-            let forwardedExistingId: string | undefined
-            let stopCalls = 0
-            ;(engine as unknown as { rpcGateway: { spawnSession: unknown; stopRunnerSession: unknown } })
-                .rpcGateway.spawnSession = async (...args: unknown[]) => {
-                    forwardedExistingId = (args[17] ?? args[12]) as string | undefined
-                    // Same shape as rpcGateway catch/timeout: error, childStarted unset.
-                    return {
-                        type: 'error' as const,
-                        message: 'RPC call timed out after 30000ms',
-                    }
-                }
-            ;(engine as unknown as { rpcGateway: { stopRunnerSession: unknown } })
-                .rpcGateway.stopRunnerSession = async () => {
-                    stopCalls++
-                    return 'stopped'
-                }
-
-            const result = await engine.spawnSession(
-                'machine-ambiguous',
-                '/tmp/project',
-                'cursor',
-                undefined,
-                undefined,
-                undefined,
-                undefined,
-                undefined,
-                undefined,
-                undefined,
-                undefined,
-                undefined,
-                undefined,
-                undefined,
-                undefined,
-                undefined,
-                'default'
-            )
-
-            expect(result.type).toBe('error')
-            expect(stopCalls).toBe(0)
-            expect(store.sessions.getSession(forwardedExistingId!)?.id).toBe(forwardedExistingId)
-            expect(store.sessions.getSession(forwardedExistingId!)?.tag).toMatch(/^machine-spawn:/)
-        } finally {
-            engine.stop()
-        }
-    })
-
-    it('does not delete after StopSession when the row is no longer a prealloc stub', async () => {
-        // Even if an older path called stop+delete, live rows must stay.
-        const store = new Store(':memory:')
-        const engine = new SyncEngine(
-            store,
-            {} as never,
-            new RpcRegistry(),
-            { broadcast() {} } as never
-        )
-
-        try {
-            engine.getOrCreateMachine(
-                'machine-live-protect',
-                { host: 'localhost', platform: 'linux', happyCliVersion: '0.1.0' },
-                null,
-                'default'
-            )
-
-            let allocatedId: string | undefined
-            ;(engine as unknown as { rpcGateway: { spawnSession: unknown; stopRunnerSession: unknown } })
-                .rpcGateway.spawnSession = async (...args: unknown[]) => {
-                    allocatedId = (args[17] ?? args[12]) as string | undefined
-                    // Simulate cursor/codex reopen path: metadata update releases stub tag.
-                    const row = store.sessions.getSession(allocatedId!)
-                    expect(row?.tag).toMatch(/^machine-spawn:/)
-                    store.sessions.updateSessionMetadata(
-                        allocatedId!,
-                        {
-                            ...(row!.metadata as object),
-                            hostPid: 4242,
-                            flavor: 'cursor',
-                        },
-                        row!.metadataVersion,
-                        'default'
-                    )
-                    const after = store.sessions.getSession(allocatedId!)
-                    expect(after?.tag).not.toMatch(/^machine-spawn:/)
-                    return {
-                        type: 'error' as const,
-                        message: 'spawn failed after child started',
-                        // childStarted unset = ambiguous
-                    }
-                }
-            ;(engine as unknown as { rpcGateway: { stopRunnerSession: unknown } })
-                .rpcGateway.stopRunnerSession = async () => 'stopped'
-
-            const result = await engine.spawnSession(
-                'machine-live-protect',
-                '/tmp/project',
-                'cursor',
-                undefined,
-                undefined,
-                undefined,
-                undefined,
-                undefined,
-                undefined,
-                undefined,
-                undefined,
-                undefined,
-                undefined,
-                undefined,
-                undefined,
-                undefined,
-                'default'
-            )
-
-            expect(result.type).toBe('error')
-            expect(store.sessions.getSession(allocatedId!)?.id).toBe(allocatedId)
-        } finally {
-            engine.stop()
-        }
-    })
 })

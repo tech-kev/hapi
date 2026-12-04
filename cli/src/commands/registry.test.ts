@@ -18,21 +18,25 @@ describe('command registry', () => {
         }
     )
 
-    it('keeps the hub alias and Gemini tombstone', async () => {
+    it('keeps the hub alias and tombstones for removed agents', async () => {
         const server = await resolveCommand(['server'])
         const hub = await resolveCommand(['hub'])
 
         expect(server?.command.name).toBe('server')
         expect(server?.command.run).toBe(hub?.command.run)
-        expect((await resolveCommand(['gemini']))?.command.name).toBe('gemini')
+        for (const removed of ['gemini', 'codex', 'cursor', 'opencode', 'pi', 'grok', 'kimi', 'copilot', 'agy', 'dsh']) {
+            const resolved = await resolveCommand([removed])
+            expect(resolved?.command.name).toBe(removed)
+            expect(resolved?.command.requiresRuntimeAssets).toBe(false)
+        }
     })
 
     it('evaluates command modules only when selected', async () => {
         const evaluated: string[] = []
         vi.resetModules()
-        vi.doMock('./mcp', async () => {
-            evaluated.push('mcp')
-            return vi.importActual<typeof import('./mcp')>('./mcp')
+        vi.doMock('./doctor', async () => {
+            evaluated.push('doctor')
+            return vi.importActual<typeof import('./doctor')>('./doctor')
         })
         vi.doMock('./runner', async () => {
             evaluated.push('runner')
@@ -47,15 +51,15 @@ describe('command registry', () => {
             const { resolveCommand } = await import('./registry')
             expect(evaluated).toEqual([])
 
-            const mcp = await resolveCommand(['mcp'])
-            expect(evaluated).toEqual(['mcp'])
-            expect(mcp?.command).toBe((await import('./mcp')).mcpCommand)
+            const doctor = await resolveCommand(['doctor'])
+            expect(evaluated).toEqual(['doctor'])
+            expect(doctor?.command).toBe((await import('./doctor')).doctorCommand)
 
             const runner = await resolveCommand(['runner', 'status'])
-            expect(evaluated).toEqual(['mcp', 'runner'])
+            expect(evaluated).toEqual(['doctor', 'runner'])
             expect(runner?.command).toBe((await import('./runner')).runnerCommand)
         } finally {
-            vi.doUnmock('./mcp')
+            vi.doUnmock('./doctor')
             vi.doUnmock('./runner')
             vi.doUnmock('./resume')
             vi.resetModules()

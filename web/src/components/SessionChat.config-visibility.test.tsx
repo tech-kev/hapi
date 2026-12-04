@@ -116,10 +116,8 @@ afterEach(() => {
     state.captured = null
 })
 
-const FLAVORS = [
-    'agy', 'claude', 'codex', 'dsh', 'copilot', 'cursor',
-    'gemini', 'grok', 'kimi', 'opencode', 'pi', 'unknown', null
-] as const
+// Only Claude sessions (and very old rows without a flavor) can be driven.
+const FLAVORS = ['claude', null] as const
 
 type Op = 'model' | 'effort' | 'modelReasoningEffort'
 const PROP: Record<Op, keyof ComposerProps> = {
@@ -128,31 +126,18 @@ const PROP: Record<Op, keyof ComposerProps> = {
     modelReasoningEffort: 'onModelReasoningEffortChange'
 }
 
-// Visibility on HEAD with an active session and empty catalogs. `true` means
-// the composer receives a handler, so the control is offered.
+// `true` means the composer receives a handler, so the control is offered.
 const HEAD_VISIBLE: Record<Op, Record<string, boolean>> = {
-    model: {
-        agy: true, claude: true, codex: true, dsh: true, copilot: true,
-        cursor: false, gemini: true, grok: true, kimi: true, opencode: true,
-        pi: true, unknown: true, null: true
-    },
-    effort: {
-        agy: false, claude: true, codex: true, dsh: true, copilot: false,
-        cursor: true, gemini: true, grok: false, kimi: false, opencode: true,
-        pi: true, unknown: true, null: true
-    },
-    modelReasoningEffort: {
-        agy: false, claude: false, codex: true, dsh: true, copilot: false,
-        cursor: false, gemini: false, grok: false, kimi: false, opencode: false,
-        pi: false, unknown: false, null: false
-    }
+    model: { claude: true, null: true },
+    effort: { claude: true, null: true },
+    modelReasoningEffort: { claude: false, null: false }
 }
 
-// Flavors that lose the control while a single local client drives the session.
+// Claude keeps every control while a single local client drives the session.
 const HEAD_LOCAL_HIDDEN: Record<Op, ReadonlySet<string>> = {
-    model: new Set(['codex', 'cursor', 'grok', 'copilot']),
-    effort: new Set(['agy', 'grok', 'copilot', 'kimi']),
-    modelReasoningEffort: new Set(['codex', 'opencode', 'dsh'])
+    model: new Set(),
+    effort: new Set(),
+    modelReasoningEffort: new Set()
 }
 
 function isVisible(op: Op): boolean {

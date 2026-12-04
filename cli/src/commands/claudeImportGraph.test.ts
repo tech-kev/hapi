@@ -54,13 +54,3 @@ it('loads the runner-side Claude runtime without terminal UI or other launchers'
         rmSync(home, { recursive: true, force: true })
     }
 })
-
-it('imports the headless OpenCode loop without loading its display or local launcher', () => {
-    const output = execFileSync('bun', ['-e', `
-        await import('./src/opencode/loop')
-        console.log(JSON.stringify(Object.keys(require.cache)))
-    `], { cwd: fileURLToPath(new URL('../../', import.meta.url)), encoding: 'utf8' })
-    const paths = (JSON.parse(output) as string[]).map(path => path.split('\\').join('/'))
-    expect(paths.some(path => path.endsWith('/opencode/opencodeRemoteLauncher.ts'))).toBe(true)
-    expect(paths.filter(path => /\/node_modules\/(?:react|ink)\/|\/(?:OpencodeDisplay|opencodeLocalLauncher)\./.test(path))).toEqual([])
-})

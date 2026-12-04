@@ -35,18 +35,12 @@ import { useCodexExplorationCollapse } from '@/hooks/useCodexExplorationCollapse
 import { isQueuedForInvocation } from '@/lib/messages'
 import { sendVoiceMessage } from '@/lib/dictationSend'
 import { inactiveSessionBannerKey, inactiveSessionCanResume } from '@/lib/sessionResume'
-import {
-    getCodexModelReasoningEfforts,
-    resolveCodexModel,
-    supportsCodexReasoningEffort
-} from '@/lib/codexModelCapabilities'
 import { createSerialAsyncQueue } from '@/lib/serialAsyncQueue'
 import { HappyComposer, type ComposerSendError } from '@/components/AssistantChat/HappyComposer'
 import {
     isDictateHotkeyBlockedTarget,
     isDictateToggleHotkey,
 } from '@/lib/composerDictateShortcut'
-import { codexModelAdvertisesFastTier, getEffectiveCodexServiceTier } from '@/components/AssistantChat/codexFastMode'
 import type { PendingSchedule } from '@/components/AssistantChat/ScheduleTimePicker'
 import { resolvePendingSchedule } from '@/components/AssistantChat/ScheduleTimePicker'
 import { HappyThread } from '@/components/AssistantChat/HappyThread'
@@ -73,8 +67,8 @@ import {
     type ComposerSendIntent,
 } from '@/lib/messageDelivery'
 import type { MessageDeliveryMode } from '@hapi/protocol'
-import { hasActiveSteeringTurn } from '@hapi/protocol'
-import { AGY_MODEL_LABELS, AGY_MODEL_PRESETS, getAgyModelChoices, splitAgyModelSelection, getClaudeEffortLevelsForModel, resolveClaudeEffortForModel } from '@hapi/protocol'
+import { getFlavorLabel, hasActiveSteeringTurn } from '@hapi/protocol'
+import { getClaudeEffortLevelsForModel, resolveClaudeEffortForModel } from '@hapi/protocol'
 import { getClaudeCatalogOptions } from '@/components/AssistantChat/modelOptions'
 import { createAttachmentAdapter } from '@/lib/attachmentAdapter'
 import { rewindMessageWindow, type OlderLoadOutcome } from '@/lib/message-window-store'
@@ -103,8 +97,6 @@ import { useSessionInputTranslation } from '@/hooks/useSessionInputTranslation'
 import type { SendMessageAcceptance } from '@/hooks/mutations/useSendMessage'
 import { handoffComposerDraft, transferComposerDraftThenNavigate } from '@/lib/composer-draft-transfer'
 import { SessionHeader } from '@/components/SessionHeader'
-import { CursorMigrationBanner } from '@/components/CursorMigrationBanner'
-import { ModelErrorBanner, hasActiveModelError, isBridgeSettling, shouldKeepPendingBridge, visibleBridgeFailureReason } from '@/components/ModelErrorBanner'
 import { TeamPanel } from '@/components/TeamPanel'
 import { SessionStatusPanel } from '@/components/SessionStatusPanel'
 import { buildSessionStatusData } from '@/chat/sessionStatus'
@@ -112,36 +104,7 @@ import { usePlatform } from '@/hooks/usePlatform'
 import { getToolCardDisplayPresentation, useToolCardDisplayMode } from '@/hooks/useToolCardDisplayMode'
 import { useConciseChatMode } from '@/hooks/useConciseChatMode'
 import { useSessionActions } from '@/hooks/mutations/useSessionActions'
-import { useCodexModels } from '@/hooks/queries/useCodexModels'
-import { useCursorModels } from '@/hooks/queries/useCursorModels'
-import { useCursorModelsForMachine } from '@/hooks/queries/useCursorModelsForMachine'
-import { useAgyModels } from '@/hooks/queries/useAgyModels'
 import { useClaudeModels } from '@/hooks/queries/useClaudeModels'
-import {
-    mergeCursorCliModelSkus,
-    resolveCursorBaseFromWire
-} from '@/lib/cursorPickerState'
-import {
-    buildSessionCursorPickerState,
-    isSessionCursorCatalogAwaitingSkus,
-    isSessionCursorCatalogPendingWithTimeout,
-    SESSION_CURSOR_CATALOG_SKU_TIMEOUT_MS,
-    resolveSessionCursorBaseSelectValue,
-    resolveSessionCursorModelChange,
-    resolveSessionCursorVariantSelectValue
-} from '@/lib/sessionChatCursorModel'
-import { buildCursorEffortPickerOptionsWithDefaultFirst } from '@/lib/cursorModelOptions'
-import { useOpencodeModels } from '@/hooks/queries/useOpencodeModels'
-import { useGrokModels } from '@/hooks/queries/useGrokModels'
-import { useCopilotModels } from '@/hooks/queries/useCopilotModels'
-import { useCopilotReasoningEffortOptions } from '@/hooks/queries/useCopilotReasoningEffortOptions'
-import { useKimiModelsForSession } from '@/hooks/queries/useKimiModelsForSession'
-import { useKimiReasoningEffortOptions } from '@/hooks/queries/useKimiReasoningEffortOptions'
-import { useDshModelsForSession } from '@/hooks/queries/useDshModels'
-import { buildKimiSessionModelOptions } from '@/components/NewSession/grokModels'
-import { useGrokReasoningEffortOptions } from '@/hooks/queries/useGrokReasoningEffortOptions'
-import { usePiModels } from '@/hooks/queries/usePiModels'
-import { useOpencodeReasoningEffortOptions } from '@/hooks/queries/useOpencodeReasoningEffortOptions'
 import { queryKeys } from '@/lib/query-keys'
 import { useVoiceOptional } from '@/lib/voice-context'
 import { AgentTerminalView } from '@/components/AgentTerminal/AgentTerminalView'
@@ -152,55 +115,6 @@ import { VoiceBackendSession, registerSessionStore, registerVoiceHooksStore, voi
 import { isRemoteTerminalSupported } from '@/utils/terminalSupport'
 
 type SessionModelSelection = { provider: string; modelId: string } | string | null
-
-/**
- * Query key to invalidate after a successful model switch on an opencode
- * session, or null for other flavors. The effort-options query caches per
- * session (not per model), so without invalidation a stale option list from
- * the previous model survives the switch.
- */
-export function opencodeEffortOptionsInvalidationKey(
-    agentFlavor: string | null | undefined,
-    sessionId: string
-): readonly unknown[] | null {
-    if (agentFlavor !== 'opencode') {
-        return null
-    }
-    return queryKeys.sessionOpencodeReasoningEffortOptions(sessionId)
-}
-
-export function resolvePiContextWindow(
-    models: PiModelSummary[] | undefined,
-    selectedModel: { provider: string; modelId: string } | null | undefined,
-    legacyModelId: string
-): number | undefined {
-    const model = selectedModel
-        ? models?.find((candidate) => (
-            candidate.provider === selectedModel.provider
-            && candidate.modelId === selectedModel.modelId
-        ))
-        : models?.find((candidate) => candidate.modelId === legacyModelId)
-
-    return model?.contextWindow
-}
-
-/**
- * Composer options for an agy session, from the same machine catalog New Session
- * reads. `undefined` until the machine answers, so the picker falls back to the
- * built-in list rather than rendering empty.
- */
-export function buildAgyComposerModelOptions(
-    availableModels: AgyModelSummary[]
-): Array<{ value: string; label: string }> | undefined {
-    if (availableModels.length === 0) {
-        return undefined
-    }
-
-    return getAgyModelChoices(availableModels).map((model) => ({
-        value: model.modelId,
-        label: model.name
-    }))
-}
 
 /**
  * The effort to send along with a model change, or undefined to leave it.
@@ -217,51 +131,6 @@ export function resolveEffortForModelChange(args: {
     }
     const effort = resolveClaudeEffortForModel(args.currentEffort, args.model, args.claudeModels)
     return effort === args.currentEffort ? undefined : { effort }
-}
-
-export async function applyModelChangeWithReasoningRollback(args: {
-    model: SessionModelSelection
-    previousModelReasoningEffort: string | null
-    shouldClearReasoningEffort: boolean
-    setModel: (model: SessionModelSelection) => Promise<void>
-    setModelReasoningEffort: (effort: string | null) => Promise<void>
-}): Promise<void> {
-    let clearedReasoningEffort = false
-
-    try {
-        if (args.shouldClearReasoningEffort) {
-            await args.setModelReasoningEffort(null)
-            clearedReasoningEffort = true
-        }
-        await args.setModel(args.model)
-    } catch (error) {
-        if (clearedReasoningEffort && args.previousModelReasoningEffort) {
-            await args.setModelReasoningEffort(args.previousModelReasoningEffort).catch((restoreError) => {
-                console.error('Failed to restore model reasoning effort:', restoreError)
-            })
-        }
-        throw error
-    }
-}
-
-export function shouldClearReasoningEffortForModelChange(args: {
-    agentFlavor: string | null | undefined
-    previousModelReasoningEffort: string | null
-    codexModels: readonly CodexModelSummary[]
-    model: SessionModelSelection
-}): boolean {
-    if (!args.previousModelReasoningEffort) {
-        return false
-    }
-    if (args.agentFlavor === 'opencode') {
-        return false
-    }
-    return args.agentFlavor === 'codex'
-        && supportsCodexReasoningEffort(
-            args.codexModels,
-            args.model,
-            args.previousModelReasoningEffort
-        ) === false
 }
 
 /**
@@ -817,11 +686,7 @@ function SessionChatInner(props: SessionChatProps) {
         forkFlow.openFork(localId)
     }, [forkFlow, rewindForkFallback])
     const sessionInactive = !props.session.active
-    const inactiveCanResume = inactiveSessionCanResume(
-        props.session,
-        props.messages.length,
-        props.cursorChatOnDisk
-    )
+    const inactiveCanResume = inactiveSessionCanResume(props.session, props.messages.length)
     const inactiveBanner = inactiveSessionBannerKey(props.session, Boolean(props.checkingSession), inactiveCanResume)
     const terminalSupported = isRemoteTerminalSupported(props.session.metadata)
     // Offer the agent terminal only for an ACTIVE PTY session: a 'remote'/SDK
@@ -1184,134 +1049,7 @@ function SessionChatInner(props: SessionChatProps) {
         [props.onSend, props.api, props.session.id, props.session.metadata?.capabilities?.concurrentClients, navigate, scratchlist, scratchlistMode],
     )
     const agentFlavor = props.session.metadata?.flavor ?? null
-    const supportsModelReasoningEffort = agentFlavor === 'codex' || agentFlavor === 'opencode' || agentFlavor === 'dsh'
-    // The effort-options query is keyed by session only, so a stale option
-    // list from the previous model would survive a switch. Reset when the
-    // session model changes. `session.model` is updated by the hub at REST-ack
-    // time, ahead of the CLI's inline ACP switch — the invalidation alone
-    // would refetch the old model's options, and the hook's pending-switch
-    // polling (currentModelId mismatch) is what actually converges the picker.
-    // The key is built inside the effect: computing it during render yields a
-    // fresh array every render, and putting that in the deps would invalidate
-    // on every streaming re-render.
-    const sessionModel = props.session.model
-    const sessionId = props.session.id
-    useEffect(() => {
-        const effortInvalidationKey = opencodeEffortOptionsInvalidationKey(agentFlavor, sessionId)
-        if (!effortInvalidationKey || sessionModel === undefined) return
-        void queryClient.resetQueries({ queryKey: effortInvalidationKey, exact: true })
-    }, [agentFlavor, sessionId, sessionModel, queryClient])
     const controlledByUser = props.session.agentState?.controlledByUser === true && !props.session.metadata?.capabilities?.concurrentClients
-    const codexCollaborationModeSupported = agentFlavor === 'codex' && !controlledByUser
-    const codexModelsState = useCodexModels({
-        api: props.api,
-        sessionId: props.session.id,
-        machineId: props.session.metadata?.machineId ?? null,
-        preferSession: props.session.metadata?.capabilities?.concurrentClients === true,
-        enabled: agentFlavor === 'codex' && props.session.active && !controlledByUser
-    })
-    const effectiveCodexServiceTier = agentFlavor === 'codex'
-        ? getEffectiveCodexServiceTier(
-            props.session.serviceTier,
-            props.session.model,
-            codexModelsState.models
-        )
-        : undefined
-    const codexModelOptions = useMemo(() => {
-        if (agentFlavor !== 'codex') {
-            return undefined
-        }
-
-        const options: Array<{ value: string | null; label: string }> = []
-        for (const codexModel of codexModelsState.models) {
-            options.push({
-                value: codexModel.id,
-                label: codexModel.displayName
-            })
-        }
-        return options
-    }, [agentFlavor, codexModelsState.models])
-    const codexSupportedReasoningEfforts = useMemo(
-        () => agentFlavor === 'codex'
-            ? getCodexModelReasoningEfforts(codexModelsState.models, props.session.model)
-            : undefined,
-        [agentFlavor, codexModelsState.models, props.session.model]
-    )
-    const codexReasoningEffortOptions = useMemo(
-        () => codexSupportedReasoningEfforts?.map((value) => ({ value })),
-        [codexSupportedReasoningEfforts]
-    )
-    const opencodeModelsState = useOpencodeModels({
-        api: props.api,
-        sessionId: props.session.id,
-        enabled: agentFlavor === 'opencode' && props.session.active
-    })
-    const opencodeReasoningEffortState = useOpencodeReasoningEffortOptions({
-        api: props.api,
-        sessionId: props.session.id,
-        enabled: agentFlavor === 'opencode' && props.session.active,
-        sessionModel: props.session.model
-    })
-    const opencodeModelOptions = useMemo(() => {
-        if (agentFlavor !== 'opencode') {
-            return undefined
-        }
-
-        return opencodeModelsState.availableModels.map((opencodeModel) => ({
-            value: opencodeModel.modelId,
-            label: opencodeModel.name ?? opencodeModel.modelId
-        }))
-    }, [agentFlavor, opencodeModelsState.availableModels])
-    const grokModelsState = useGrokModels({
-        api: props.api,
-        sessionId: props.session.id,
-        enabled: agentFlavor === 'grok' && props.session.active && !controlledByUser
-    })
-    const grokEffortState = useGrokReasoningEffortOptions({
-        api: props.api,
-        sessionId: props.session.id,
-        enabled: agentFlavor === 'grok' && props.session.active && !controlledByUser
-    })
-    const grokModelOptions = useMemo(() => (
-        agentFlavor === 'grok'
-            ? [
-                { value: null, label: 'Default' },
-                ...grokModelsState.availableModels.map((model) => ({
-                    value: model.modelId,
-                    label: model.name ?? model.modelId
-                }))
-            ]
-            : undefined
-    ), [agentFlavor, grokModelsState.availableModels])
-    const copilotModelsState = useCopilotModels({
-        api: props.api,
-        sessionId: props.session.id,
-        enabled: agentFlavor === 'copilot' && props.session.active && !controlledByUser
-    })
-    const copilotEffortOptions = useCopilotReasoningEffortOptions({
-        api: props.api,
-        sessionId: props.session.id,
-        model: props.session.model,
-        enabled: agentFlavor === 'copilot' && props.session.active && !controlledByUser
-    })
-    const copilotModelOptions = useMemo(() => (
-        agentFlavor === 'copilot'
-            ? [
-                { value: null, label: 'Auto' },
-                ...copilotModelsState.availableModels
-                    .filter((model) => model.modelId !== 'auto')
-                    .map((model) => ({
-                        value: model.modelId,
-                        label: model.name ?? model.modelId
-                    }))
-            ]
-            : undefined
-    ), [agentFlavor, copilotModelsState.availableModels])
-    const cursorModelsState = useCursorModels({
-        api: props.api,
-        sessionId: props.session.id,
-        enabled: agentFlavor === 'cursor' && props.session.active
-    })
     const sessionMachineId = props.session.metadata?.machineId ?? null
     const addToast = useOptionalAddToast()
     const inputTranslation = useSessionInputTranslation(props.api, props.session)
@@ -1326,104 +1064,6 @@ function SessionChatInner(props: SessionChatProps) {
             })
         })
     }, [addToast, inputTranslationToggle, props.session.id, t])
-    // A running session discovers its models over its own connection (kimi
-    // provider list --json), so this works without a background runner;
-    // switching itself still goes through the existing ACP setModel path.
-    const kimiModelsState = useKimiModelsForSession({
-        api: props.api,
-        sessionId: props.session.id,
-        enabled: agentFlavor === 'kimi' && props.session.active
-    })
-    const kimiEffortOptions = useKimiReasoningEffortOptions({
-        api: props.api,
-        sessionId: props.session.id,
-        model: props.session.model,
-        enabled: agentFlavor === 'kimi' && props.session.active && !controlledByUser
-    })
-    const kimiModelOptions = useMemo(() => (
-        agentFlavor === 'kimi' && kimiModelsState.availableModels.length > 0
-            ? buildKimiSessionModelOptions(kimiModelsState.availableModels)
-            : undefined
-    ), [agentFlavor, kimiModelsState.availableModels])
-    // dsh exposes its catalog through ACP config options (Zed-style grouped
-    // provider/model tuples flattened server-side into opaque value strings);
-    // switching rides the generic session config rail like kimi/agy.
-    const dshModelsState = useDshModelsForSession({
-        api: props.api,
-        sessionId: props.session.id,
-        enabled: agentFlavor === 'dsh' && props.session.active
-    })
-    const dshModelOptions = useMemo(() => (
-        agentFlavor === 'dsh' && dshModelsState.availableModels.length > 0
-            ? [
-                { value: null, label: 'Default' },
-                ...dshModelsState.availableModels.map((model) => ({
-                    value: model.modelId,
-                    label: model.name ?? model.modelId
-                }))
-            ]
-            : undefined
-    ), [agentFlavor, dshModelsState.availableModels])
-    const machineCursorModelsState = useCursorModelsForMachine({
-        api: props.api,
-        machineId: sessionMachineId,
-        enabled: agentFlavor === 'cursor' && props.session.active && Boolean(sessionMachineId)
-    })
-    const sessionCliModelSkus = useMemo(() => (
-        mergeCursorCliModelSkus(
-            machineCursorModelsState.cliModelSkus,
-            cursorModelsState.cliModelSkus
-        )
-    ), [cursorModelsState.cliModelSkus, machineCursorModelsState.cliModelSkus])
-    const cursorPicker = useMemo(() => {
-        if (agentFlavor !== 'cursor') {
-            return null
-        }
-
-        return buildSessionCursorPickerState({
-            sessionModels: cursorModelsState.availableModels,
-            machineModels: machineCursorModelsState.availableModels,
-            cliModelSkus: sessionCliModelSkus,
-            sessionModel: props.session.model,
-            sessionCurrentModelId: cursorModelsState.currentModelId
-        })
-    }, [
-        agentFlavor,
-        cursorModelsState.availableModels,
-        cursorModelsState.currentModelId,
-        machineCursorModelsState.availableModels,
-        sessionCliModelSkus,
-        props.session.model
-    ])
-    const agyModelsState = useAgyModels({
-        api: props.api,
-        machineId: sessionMachineId,
-        enabled: agentFlavor === 'agy' && props.session.active && Boolean(sessionMachineId)
-    })
-    // Options only: the composer has no surface for a catalog warning, so a
-    // machine whose sign-in has lapsed shows its last known list here and New
-    // Session is where that gets explained.
-    const agyModelOptions = useMemo(() => (
-        agentFlavor === 'agy'
-            ? buildAgyComposerModelOptions(agyModelsState.availableModels)
-            : undefined
-    ), [agentFlavor, agyModelsState.availableModels])
-    const agyChoices = useMemo(() => getAgyModelChoices(
-        agyModelsState.availableModels.length > 0
-            ? agyModelsState.availableModels
-            : AGY_MODEL_PRESETS.map((modelId) => ({ modelId, name: AGY_MODEL_LABELS[modelId] }))
-    ), [agyModelsState.availableModels])
-    const agySelection = splitAgyModelSelection(props.session.model)
-    const agySelectedChoice = agyChoices.find((choice) => choice.modelId === props.session.model)
-        ?? agyChoices.find((choice) => choice.modelId === agySelection.model)
-    const agyCurrentModel = agySelectedChoice?.modelId ?? props.session.model
-    const agyCurrentEffort = agySelectedChoice?.supportedEfforts.length
-        ? props.session.effort ?? agySelection.effort
-        : null
-    const agyEffortOptions = agySelectedChoice?.supportedEfforts.map((level) => ({
-        value: level,
-        name: level === 'xhigh' ? 'XHigh' : level.charAt(0).toUpperCase() + level.slice(1)
-    })) ?? []
     const claudeModelsState = useClaudeModels({
         api: props.api,
         machineId: sessionMachineId,
@@ -1442,194 +1082,19 @@ function SessionChatInner(props: SessionChatProps) {
         getClaudeEffortLevelsForModel(props.session.model ?? null, claudeModelsState.availableModels)
             ?.map((level) => ({ value: level }))
     ), [props.session.model, claudeModelsState.availableModels])
-    const piModelsState = usePiModels({
-        api: props.api,
-        sessionId: props.session.id,
-        enabled: agentFlavor === 'pi' && props.session.active
-    })
-    // Fallback to cached models from metadata when session is inactive
-    const piMetadata = props.session.metadata as Record<string, unknown> | null
-    const piCachedModels = piMetadata?.piAvailableModels as PiModelSummary[] | undefined ?? []
-    // Provider-qualified selected model — disambiguates when two providers
-    // share a modelId (hub persists this alongside the legacy modelId string).
-    const piSelectedModel = piMetadata?.piSelectedModel as { provider: string; modelId: string } | null | undefined
-    const piModels = agentFlavor === 'pi' ? (piModelsState.availableModels.length > 0 ? piModelsState.availableModels : piCachedModels) : undefined
-    const piContextWindow = useMemo(() => {
-        if (agentFlavor !== 'pi' || !props.session.model) return undefined
-        return resolvePiContextWindow(piModels, piSelectedModel, props.session.model)
-    }, [agentFlavor, piModels, piSelectedModel, props.session.model])
-    const cursorCatalogReadinessArgs = useMemo(() => ({
-        sessionLoading: cursorModelsState.isLoading,
-        machineLoading: machineCursorModelsState.isLoading,
-        hasMachineId: Boolean(sessionMachineId),
-        sessionError: cursorModelsState.error,
-        machineError: machineCursorModelsState.error,
-        mergedSkus: sessionCliModelSkus,
-        picker: cursorPicker
-    }), [
-        cursorModelsState.isLoading,
-        cursorModelsState.error,
-        machineCursorModelsState.isLoading,
-        machineCursorModelsState.error,
-        sessionMachineId,
-        sessionCliModelSkus,
-        cursorPicker
-    ])
-    const cursorCatalogAwaitingSkus = useMemo(
-        () => isSessionCursorCatalogAwaitingSkus(cursorCatalogReadinessArgs),
-        [cursorCatalogReadinessArgs]
-    )
-    const [cursorSkuAwaitingSince, setCursorSkuAwaitingSince] = useState<number | null>(null)
-    const [cursorCatalogNowMs, setCursorCatalogNowMs] = useState(() => Date.now())
-    useEffect(() => {
-        if (cursorCatalogAwaitingSkus) {
-            setCursorSkuAwaitingSince((previous) => previous ?? Date.now())
-            const timer = setTimeout(
-                () => setCursorCatalogNowMs(Date.now()),
-                SESSION_CURSOR_CATALOG_SKU_TIMEOUT_MS
-            )
-            return () => clearTimeout(timer)
-        }
-        setCursorSkuAwaitingSince(null)
-        setCursorCatalogNowMs(Date.now())
-        return undefined
-    }, [cursorCatalogAwaitingSkus])
-    const cursorCatalogPending = isSessionCursorCatalogPendingWithTimeout({
-        ...cursorCatalogReadinessArgs,
-        awaitingStartedAtMs: cursorSkuAwaitingSince,
-        nowMs: cursorCatalogNowMs
-    })
-
-    useEffect(() => {
-        if (agentFlavor !== 'cursor' || !cursorPicker) {
-            lastSyncedCursorModelRef.current = undefined
-            return
-        }
-        const sessionModel = props.session.model ?? null
-        const baseFromSession = sessionModel
-            ? resolveCursorBaseFromWire(sessionModel, cursorPicker.catalog)
-            : 'auto'
-        if (lastSyncedCursorModelRef.current === sessionModel) {
-            if (!sessionModel) {
-                return
-            }
-            setCursorSelectedBase((prev) => (prev === 'auto' ? baseFromSession : prev))
-            return
-        }
-        lastSyncedCursorModelRef.current = sessionModel
-        setCursorSelectedBase(baseFromSession)
-    }, [agentFlavor, props.session.model, cursorPicker])
-
-    const cursorSelectedBaseValue = useMemo(() => (
-        agentFlavor === 'cursor' && cursorPicker
-            ? resolveSessionCursorBaseSelectValue(cursorPicker, cursorSelectedBase)
-            : undefined
-    ), [agentFlavor, cursorPicker, cursorSelectedBase])
-
-    const resolveCursorVariantsForBase = useCallback((baseKey: string) => {
-        if (!cursorPicker) {
-            return []
-        }
-        return buildCursorEffortPickerOptionsWithDefaultFirst(baseKey, cursorPicker.catalog)
-    }, [cursorPicker])
-
-    const cursorModelEffortOptions = useMemo(() => {
-        if (agentFlavor !== 'cursor' || !cursorPicker) {
-            return undefined
-        }
-        if (cursorPicker.mode !== 'dual') {
-            return cursorPicker.effortOptions
-        }
-        const baseKey = cursorSelectedBaseValue && cursorSelectedBaseValue !== 'auto'
-            ? cursorSelectedBaseValue
-            : cursorPicker.baseKey
-        if (!baseKey || baseKey === 'auto') {
-            return undefined
-        }
-        return buildCursorEffortPickerOptionsWithDefaultFirst(baseKey, cursorPicker.catalog)
-    }, [agentFlavor, cursorPicker, cursorSelectedBaseValue])
-
-    const cursorVariantSelectValue = useMemo(() => (
-        agentFlavor === 'cursor' && cursorModelEffortOptions
-            ? resolveSessionCursorVariantSelectValue(props.session.model, cursorModelEffortOptions)
-            : null
-    ), [agentFlavor, cursorModelEffortOptions, props.session.model])
     const {
         abortSession,
         isAborting,
         switchSession,
         setPermissionMode,
-        setCollaborationMode,
-        setCopilotAgentMode,
         setModel,
-        setModelReasoningEffort,
-        setEffort,
-        setServiceTier
+        setEffort
     } = useSessionActions(
         props.api,
         props.session.id,
-        agentFlavor,
-        codexCollaborationModeSupported
+        agentFlavor
     )
 
-    const handleAcknowledgeModelError = useCallback(async () => {
-        const eventId = props.session.metadata?.lastModelError?.eventId
-        if (typeof eventId !== 'string' || eventId.length === 0) {
-            props.onRefresh()
-            return
-        }
-        await props.api.acknowledgeModelError(props.session.id, eventId).catch(() => {})
-        props.onRefresh()
-    }, [props.api, props.session.id, props.session.metadata?.lastModelError?.eventId, props.onRefresh])
-
-    const [isBridgingModelError, setIsBridgingModelError] = useState(false)
-    const [pendingBridgeEventId, setPendingBridgeEventId] = useState<string | null>(null)
-    const [bridgeFailure, setBridgeFailure] = useState<{ eventId: string; reason: string } | null>(null)
-    const currentModelError = props.session.metadata?.lastModelError
-    const bridgePending = isBridgeSettling(props.session.metadata, pendingBridgeEventId)
-
-    useEffect(() => {
-        if (pendingBridgeEventId && !shouldKeepPendingBridge(props.session.active, bridgePending)) {
-            setPendingBridgeEventId(null)
-        }
-    }, [props.session.active, pendingBridgeEventId, bridgePending])
-
-    const handleBridgeModelError = useCallback(async () => {
-        if (isBridgingModelError || bridgePending) {
-            return
-        }
-        const eventId = currentModelError?.eventId
-        if (typeof eventId !== 'string' || eventId.length === 0) {
-            props.onRefresh()
-            return
-        }
-        setIsBridgingModelError(true)
-        setBridgeFailure(null)
-        try {
-            const result = await props.api.bridgeModelError(props.session.id, eventId)
-            if (result.ok) {
-                setPendingBridgeEventId(eventId)
-            } else {
-                setBridgeFailure({ eventId, reason: result.reason ?? 'not_bridgeable' })
-            }
-            props.onRefresh()
-        } catch (error) {
-            const message = error instanceof Error ? error.message : 'bridge_failed'
-            setBridgeFailure({ eventId, reason: message })
-            console.warn('[SessionChat] model error bridge failed:', error)
-        } finally {
-            setIsBridgingModelError(false)
-        }
-    }, [
-        isBridgingModelError,
-        bridgePending,
-        currentModelError?.eventId,
-        props.api,
-        props.session.id,
-        props.onRefresh
-    ])
-
-    // Voice assistant integration
     const voice = useVoiceOptional()
     const [voiceBackendReady, setVoiceBackendReady] = useState(false)
 
@@ -1948,60 +1413,17 @@ function SessionChatInner(props: SessionChatProps) {
         }
     }, [setPermissionMode, props.onRefresh, haptic])
 
-    const handleCollaborationModeChange = useCallback(async (mode: CodexCollaborationMode) => {
-        try {
-            await setCollaborationMode(mode)
-            haptic.notification('success')
-            props.onRefresh()
-        } catch (e) {
-            haptic.notification('error')
-            console.error('Failed to set collaboration mode:', e)
-        }
-    }, [setCollaborationMode, props.onRefresh, haptic])
-
-    const handleCopilotAgentModeChange = useCallback(async (mode: CopilotAgentMode) => {
-        try {
-            await setCopilotAgentMode(mode)
-            haptic.notification('success')
-            props.onRefresh()
-        } catch (e) {
-            haptic.notification('error')
-            console.error('Failed to set Copilot agent mode:', e)
-        }
-    }, [setCopilotAgentMode, props.onRefresh, haptic])
-
     // Model mode change handler
     const handleModelChange = useCallback(async (model: SessionModelSelection) => {
-        const previousModelReasoningEffort = props.session.modelReasoningEffort
-        const shouldClearReasoningEffort = shouldClearReasoningEffortForModelChange({
-            agentFlavor,
-            previousModelReasoningEffort,
-            codexModels: codexModelsState.models,
-            model
-        })
         // Sent in the same request so the session never runs the new model
         // with an effort it does not offer.
-        const agyNextChoice = agentFlavor === 'agy' && typeof model === 'string'
-            ? agyChoices.find((choice) => choice.modelId === model)
-            : undefined
-        const effortChange = agentFlavor === 'agy'
-            ? { effort: agyNextChoice?.supportedEfforts.some((level) => level === agyCurrentEffort)
-                ? agyCurrentEffort
-                : null }
-            : resolveEffortForModelChange({
-                currentEffort: props.session.effort ?? null,
-                model,
-                claudeModels: claudeModelsState.availableModels
-            })
-
+        const effortChange = resolveEffortForModelChange({
+            currentEffort: props.session.effort ?? null,
+            model,
+            claudeModels: claudeModelsState.availableModels
+        })
         try {
-            await applyModelChangeWithReasoningRollback({
-                model,
-                previousModelReasoningEffort,
-                shouldClearReasoningEffort,
-                setModel: (nextModel) => setModel(nextModel, effortChange),
-                setModelReasoningEffort
-            })
+            await setModel(model, effortChange)
             haptic.notification('success')
             props.onRefresh()
         } catch (e) {
@@ -2009,112 +1431,27 @@ function SessionChatInner(props: SessionChatProps) {
             console.error('Failed to set model:', e)
         }
     }, [
-        agentFlavor,
-        codexModelsState.models,
         claudeModelsState.availableModels,
-        agyChoices,
-        agyCurrentEffort,
         props.session.effort,
-        props.session.modelReasoningEffort,
-        setModelReasoningEffort,
         setModel,
         props.onRefresh,
         haptic
     ])
 
-    const handleCursorBaseModelChange = useCallback(async (baseKey: string | null) => {
-        if (!cursorPicker) {
-            await enqueueCursorModelApply(() => handleModelChange(baseKey))
-            return
-        }
-        const plan = resolveSessionCursorModelChange({
-            picker: cursorPicker,
-            sessionModel: props.session.model,
-            cursorSelectedBase,
-            kind: cursorPicker.mode === 'flat' ? 'flat' : 'base',
-            value: baseKey
-        })
-        if (!plan.ok) {
-            return
-        }
-        setCursorSelectedBase(plan.nextSelectedBase)
-        if (plan.shouldApply) {
-            await enqueueCursorModelApply(() => handleModelChange(plan.wireId))
-        }
-    }, [cursorPicker, cursorSelectedBase, enqueueCursorModelApply, handleModelChange, props.session.model])
-
-    const handleCursorEffortChange = useCallback(async (wireId: string | null) => {
-        if (!cursorPicker) {
-            await enqueueCursorModelApply(() => handleModelChange(wireId))
-            return
-        }
-        const plan = resolveSessionCursorModelChange({
-            picker: cursorPicker,
-            sessionModel: props.session.model,
-            cursorSelectedBase,
-            kind: 'effort',
-            value: wireId
-        })
-        if (!plan.ok) {
-            console.error(plan.reason)
-            return
-        }
-        setCursorSelectedBase(plan.nextSelectedBase)
-        await enqueueCursorModelApply(() => handleModelChange(plan.wireId))
-    }, [cursorPicker, cursorSelectedBase, enqueueCursorModelApply, handleModelChange, props.session.model])
-
-    const handleModelReasoningEffortChange = useCallback(async (modelReasoningEffort: string | null) => {
-        try {
-            await setModelReasoningEffort(modelReasoningEffort)
-            haptic.notification('success')
-            props.onRefresh()
-        } catch (e) {
-            haptic.notification('error')
-            console.error('Failed to set model reasoning effort:', e)
-            addToast?.({
-                title: t('dialog.error.default'),
-                body: apiErrorMessage(e, e instanceof ApiError
-                    ? `${t('dialog.error.default')} (HTTP ${e.status})`
-                    : t('dialog.error.default')),
-                sessionId: props.session.id,
-                url: `/sessions/${props.session.id}`
-            })
-        }
-    }, [setModelReasoningEffort, props.onRefresh, haptic, addToast, props.session.id, t])
-
     const handleEffortChange = useCallback(async (effort: string | null) => {
         try {
-            if (agentFlavor === 'agy') {
-                await setModel(agyCurrentModel, { effort })
-            } else {
-                await setEffort(effort)
-            }
+            await setEffort(effort)
             haptic.notification('success')
             props.onRefresh()
         } catch (e) {
             haptic.notification('error')
             console.error('Failed to set effort:', e)
         }
-    }, [agentFlavor, agyCurrentModel, setModel, setEffort, props.onRefresh, haptic])
-
-    const handleServiceTierChange = useCallback(async (serviceTier: string | null) => {
-        try {
-            await setServiceTier(serviceTier)
-            haptic.notification('success')
-            props.onRefresh()
-        } catch (e) {
-            haptic.notification('error')
-            console.error('Failed to set service tier:', e)
-        }
-    }, [setServiceTier, props.onRefresh, haptic])
+    }, [setEffort, props.onRefresh, haptic])
 
     // Abort handler
     const handleAbort = useCallback(async () => {
         await abortSession()
-        // Abort cancels pending/in-flight Bridge without recovered/failed/superseded
-        // metadata, and the session stays active — drop the local latch so Bridge
-        // is not stuck as "Bridging…" until remount.
-        setPendingBridgeEventId(null)
         props.onRefresh()
     }, [abortSession, props.onRefresh])
 
@@ -2324,7 +1661,7 @@ function SessionChatInner(props: SessionChatProps) {
         <div className="flex h-full min-h-0 flex-col">
             <SessionHeader
                 session={props.session}
-                serviceTier={effectiveCodexServiceTier}
+                serviceTier={props.session.serviceTier}
                 onBack={props.onBack}
                 onToggleFiles={props.session.metadata?.path ? handleToggleFiles : undefined}
                 filesActive={filesPanelOpen}
@@ -2354,19 +1691,7 @@ function SessionChatInner(props: SessionChatProps) {
                 }}
             />
 
-            <CursorMigrationBanner metadata={props.session.metadata} />
-
             {sessionStatus ? <SessionStatusPanel data={sessionStatus} /> : null}
-
-            <ModelErrorBanner
-                metadata={props.session.metadata}
-                onDismiss={handleAcknowledgeModelError}
-                onBridge={agentFlavor === 'cursor' && props.session.active
-                    ? handleBridgeModelError
-                    : undefined}
-                isBridging={isBridgingModelError || bridgePending}
-                bridgeErrorReason={visibleBridgeFailureReason(bridgeFailure, currentModelError?.eventId)}
-            />
 
             <div className="flex flex-col min-h-0 flex-1">
             {props.session.teamState && (
@@ -2375,7 +1700,7 @@ function SessionChatInner(props: SessionChatProps) {
 
             {inactiveBanner ? (
                 <div className="mx-auto w-full max-w-content bg-[var(--app-subtle-bg)] p-3 text-center text-sm text-[var(--app-hint)]">
-                    {t(inactiveBanner)}
+                    {t(inactiveBanner, { agent: getFlavorLabel(props.session.metadata?.flavor) })}
                 </div>
             ) : null}
 
@@ -2483,7 +1808,7 @@ function SessionChatInner(props: SessionChatProps) {
                         key={`thread-${props.session.id}`}
                         api={props.api}
                         session={props.session}
-                        serviceTier={effectiveCodexServiceTier}
+                        serviceTier={props.session.serviceTier}
                         sessionId={props.session.id}
                         metadata={props.session.metadata}
                         disabled={sessionInactive}
@@ -2536,14 +1861,6 @@ function SessionChatInner(props: SessionChatProps) {
                     </div>
 
                     <div className={outlineOpen ? 'max-sm:hidden' : undefined}>
-                        {codexCollaborationModeSupported && codexModelsState.error ? (
-                            <div className="px-3 pb-2">
-                                <div className="mx-auto w-full max-w-content rounded-md bg-[var(--app-subtle-bg)] p-3 text-sm text-red-600">
-                                    {t('session.codexModelsLoadFailed')}: {codexModelsState.error}
-                                </div>
-                            </div>
-                        ) : null}
-
                         {/*
                          * tiann/hapi#893: one-time banner shown on first
                          * v2-load when localStorage entries got migrated to
@@ -2624,14 +1941,8 @@ function SessionChatInner(props: SessionChatProps) {
                         onSchedule={updatePendingSchedule}
                         onClearSchedule={() => updatePendingSchedule(null)}
                         permissionMode={props.session.permissionMode}
-                        collaborationMode={codexCollaborationModeSupported ? props.session.collaborationMode : undefined}
-                        copilotAgentMode={agentFlavor === 'copilot' ? props.session.copilotAgentMode : undefined}
-                        model={agentFlavor === 'agy' ? agyCurrentModel : props.session.model}
-                        modelReasoningEffort={supportsModelReasoningEffort ? props.session.modelReasoningEffort : undefined}
-                        defaultModelReasoningEffort={agentFlavor === 'codex'
-                            ? resolveCodexModel(codexModelsState.models, props.session.model)?.defaultReasoningEffort
-                            : undefined}
-                        effort={agentFlavor === 'agy' ? agyCurrentEffort : props.session.effort}
+                        model={props.session.model}
+                        effort={props.session.effort}
                         agentFlavor={agentFlavor}
                         machineId={sessionMachineId}
                         inputTranslation={inputTranslation.visible ? {
@@ -2640,58 +1951,8 @@ function SessionChatInner(props: SessionChatProps) {
                             pending: inputTranslation.pending,
                             onToggle: handleToggleInputTranslation
                         } : undefined}
-                        availableModelOptions={
-                            agentFlavor === 'codex'
-                                ? codexModelOptions
-                                : agentFlavor === 'cursor'
-                                    ? (
-                                        cursorCatalogPending
-                                        || !cursorPicker
-                                        || cursorPicker.modelOptions.length === 0
-                                            ? undefined
-                                            : cursorPicker.modelOptions
-                                    )
-                                    : agentFlavor === 'opencode'
-                                        ? opencodeModelOptions
-                                        : agentFlavor === 'grok'
-                                            ? grokModelOptions
-                                        : agentFlavor === 'copilot'
-                                            ? copilotModelOptions
-                                            : agentFlavor === 'kimi'
-                                                ? kimiModelOptions
-                                            : agentFlavor === 'agy'
-                                                ? agyModelOptions
-                                            : agentFlavor === 'dsh'
-                                                ? dshModelOptions
-                                        // Pi gets its provider-qualified model list from the piModels prop;
-                                        // feeding piModelOptions here would make the generic Ctrl/Cmd+M
-                                        // cycler (getNextModelForFlavor) post a bare modelId string,
-                                        // which loses the provider and can pick the wrong cached
-                                        // match or throw in runPi. undefined makes the shortcut a no-op
-                                        // so Pi model changes go through the settings sheet only;
-                                        // claudeModelOptions is undefined for every non-Claude flavor.
-                                        : claudeModelOptions
-                        }
-                        piModels={piModels}
-                        piSelectedModel={agentFlavor === 'pi' ? piSelectedModel : undefined}
-                        availableModelReasoningEffortOptions={
-                            agentFlavor === 'codex'
-                                ? codexReasoningEffortOptions
-                                : agentFlavor === 'opencode' && opencodeReasoningEffortState.options.length > 0
-                                    ? opencodeReasoningEffortState.options
-                                    : undefined
-                        }
-                        availableEffortOptions={
-                            agentFlavor === 'agy'
-                                ? agyEffortOptions
-                                : agentFlavor === 'grok' && grokEffortState.options.length > 0
-                                ? grokEffortState.options
-                                : agentFlavor === 'copilot'
-                                ? copilotEffortOptions
-                                : agentFlavor === 'kimi'
-                                ? kimiEffortOptions
-                                : claudeEffortOptions
-                        }
+                        availableModelOptions={claudeModelOptions}
+                        availableEffortOptions={claudeEffortOptions}
                         active={props.session.active}
                         allowSendWhenInactive
                         resolveSessionIdForVoice={props.resolveSessionIdForVoice}
@@ -2703,118 +1964,12 @@ function SessionChatInner(props: SessionChatProps) {
                         backgroundTaskCount={props.session.backgroundTaskCount}
                         contextSize={reduced.latestUsage?.contextSize}
                         contextCacheRead={reduced.latestUsage?.cacheRead}
-                        contextWindow={reduced.latestUsage?.contextWindow ?? piContextWindow}
+                        contextWindow={reduced.latestUsage?.contextWindow}
                         contextModel={reduced.latestUsage?.model ?? props.session.model}
                         controlledByUser={controlledByUser}
-                        onCollaborationModeChange={
-                            codexCollaborationModeSupported && props.session.active && !controlledByUser
-                                ? handleCollaborationModeChange
-                                : undefined
-                        }
-                        onCopilotAgentModeChange={
-                            agentFlavor === 'copilot' && props.session.active && !controlledByUser
-                                ? handleCopilotAgentModeChange
-                                : undefined
-                        }
-                        onPermissionModeChange={
-                            agentFlavor === 'copilot' && controlledByUser
-                                ? undefined
-                                : handlePermissionModeChange
-                        }
-                        selectedModelBase={
-                            agentFlavor === 'cursor' && cursorPicker
-                                ? cursorSelectedBaseValue
-                                : undefined
-                        }
-                        selectedModelVariant={
-                            agentFlavor === 'cursor' && !cursorCatalogPending
-                                ? cursorVariantSelectValue
-                                : undefined
-                        }
-                        modelEffortOptions={
-                            agentFlavor === 'cursor'
-                                && !cursorCatalogPending
-                                && cursorPicker?.mode === 'dual'
-                                && cursorModelEffortOptions
-                                && cursorModelEffortOptions.length > 1
-                                ? cursorModelEffortOptions
-                                : undefined
-                        }
-                        resolveModelVariantsForBase={
-                            agentFlavor === 'cursor' && cursorPicker?.mode === 'dual'
-                                ? resolveCursorVariantsForBase
-                                : undefined
-                        }
-                        onModelChange={
-                            agentFlavor === 'codex'
-                                ? (props.session.active && !controlledByUser && !codexModelsState.error ? handleModelChange : undefined)
-                                : agentFlavor === 'cursor'
-                                    ? (props.session.active
-                                        && !controlledByUser
-                                        && !cursorCatalogPending
-                                        && !cursorModelsState.error
-                                        && cursorPicker
-                                        && cursorPicker.modelOptions.length > 0
-                                        ? ((model) => handleCursorBaseModelChange(typeof model === 'string' ? model : model?.modelId ?? null))
-                                        : undefined)
-                                    : agentFlavor === 'pi'
-                                        ? (props.session.active && !piModelsState.error ? handleModelChange : undefined)
-                                        : agentFlavor === 'grok'
-                                            ? (props.session.active && !controlledByUser && !grokModelsState.error
-                                                ? handleModelChange
-                                                : undefined)
-                                        : agentFlavor === 'copilot'
-                                            ? (props.session.active && !controlledByUser
-                                                ? handleModelChange
-                                                : undefined)
-                                        : handleModelChange
-                        }
-                        onModelEffortChange={
-                            agentFlavor === 'cursor'
-                                && props.session.active
-                                && !controlledByUser
-                                && !cursorCatalogPending
-                                && !cursorModelsState.error
-                                ? handleCursorEffortChange
-                                : undefined
-                        }
-                        onModelReasoningEffortChange={
-                            supportsModelReasoningEffort
-                                && props.session.active
-                                && !controlledByUser
-                                && (agentFlavor !== 'opencode' || opencodeReasoningEffortState.options.length > 0)
-                                ? handleModelReasoningEffortChange
-                                : undefined
-                        }
-                        onEffortChange={
-                            agentFlavor === 'agy'
-                                ? (props.session.active && !controlledByUser && agyEffortOptions.length > 0
-                                    ? handleEffortChange
-                                    : undefined)
-                                : agentFlavor === 'grok'
-                                ? (props.session.active && !controlledByUser && grokEffortState.options.length > 0
-                                    ? handleEffortChange
-                                    : undefined)
-                                : agentFlavor === 'copilot'
-                                ? (props.session.active && !controlledByUser && copilotEffortOptions.length > 0
-                                    ? handleEffortChange
-                                    : undefined)
-                                : agentFlavor === 'kimi'
-                                ? (props.session.active && !controlledByUser && kimiEffortOptions.length > 0
-                                    ? handleEffortChange
-                                    : undefined)
-                                : handleEffortChange
-                        }
-                        serviceTier={effectiveCodexServiceTier}
-                        onServiceTierChange={
-                            agentFlavor === 'codex'
-                                && props.session.active
-                                && !controlledByUser
-                                && !codexModelsState.error
-                                && codexModelAdvertisesFastTier(props.session.model, codexModelsState.models)
-                                ? handleServiceTierChange
-                                : undefined
-                        }
+                        onPermissionModeChange={handlePermissionModeChange}
+                        onModelChange={handleModelChange}
+                        onEffortChange={handleEffortChange}
                         onSwitchToRemote={handleSwitchToRemote}
                         onTerminal={props.session.active && terminalSupported ? handleViewTerminal : undefined}
                         terminalUnsupported={props.session.active && !terminalSupported}

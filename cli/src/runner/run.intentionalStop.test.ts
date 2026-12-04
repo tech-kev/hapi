@@ -3,7 +3,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { EventEmitter } from 'node:events'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { CodexRuntimeRecord } from '@/codex/shared/registry'
 import type { startRunnerControlServer } from './controlServer'
 
 // Exercise the real runner closure end to end so the test can observe what
@@ -11,8 +10,6 @@ import type { startRunnerControlServer } from './controlServer'
 
 const mocks = vi.hoisted(() => ({
     controlServer: vi.fn(),
-    readRuntimes: vi.fn(),
-    findRuntime: vi.fn(),
     reapOrphans: vi.fn<typeof import('./orphanReap')['reapRunnerSpawnedOrphans']>(),
     kill: vi.fn(),
     isProcessAlive: vi.fn<(pid: number) => boolean>(() => true),
@@ -43,13 +40,6 @@ vi.mock('@/ui/logger', () => ({
 }))
 vi.mock('@/ui/doctor', () => ({ getEnvironmentInfo: () => ({}) }))
 vi.mock('@/agent/agentAvailability', () => ({ getAgentAvailability: () => ({ available: true }), agentUnavailableMessage: () => '' }))
-vi.mock('@/modules/common/cursorModelsPrewarm', () => ({ scheduleCursorModelsPrewarm: () => {} }))
-vi.mock('@/codex/shared/registry', () => ({
-    readRuntimes: mocks.readRuntimes,
-    findRuntime: mocks.findRuntime,
-    runtimeAuthHash: () => 'test-auth',
-    runtimeMayBeAlive: () => true,
-}))
 vi.mock('@/runner/orphanReap', () => ({
     reapRunnerSpawnedOrphans: mocks.reapOrphans,
     findStopSessionOrphanTargets: vi.fn(),
@@ -137,8 +127,6 @@ describe('runner intentional-stop marker cleanup', () => {
 
     beforeEach(() => {
         vi.clearAllMocks()
-        mocks.readRuntimes.mockResolvedValue([])
-        mocks.findRuntime.mockResolvedValue(undefined)
         mocks.reapOrphans.mockResolvedValue(null)
         mocks.kill.mockResolvedValue(true)
         mocks.isProcessAlive.mockImplementation(() => true)
@@ -203,42 +191,4 @@ describe('runner intentional-stop marker cleanup', () => {
         expect(mocks.reportChildExit).not.toHaveBeenCalled()
     })
 
-    it('releases the intentional marker when a stop preserves the shared wrapper for siblings', async () => {
-        const wrapper = makeFakeChild(6200)
-        mocks.spawnHappyCLI.mockImplementation(() => wrapper)
-        const spawnPromise = handlers.spawnSession({ directory: home, agent: 'claude', existingSessionId: 'wrapper-main' })
-        await confirmSpawn(spawnPromise, 'wrapper-main', 6200)
-        await expect(spawnPromise).resolves.toEqual({ type: 'success', sessionId: 'wrapper-main' })
-        for (const root of ['root-a', 'sibling-b']) {
-            handlers.onHappySessionWebhook(root, {
-                path: home,
-                host: 'localhost',
-                machineId: 'machine',
-                hostPid: 6200,
-                startedBy: 'runner',
-                lifecycleState: 'running',
-                capabilities: { concurrentClients: true },
-            } as never)
-        }
-
-        // Archiving the primary root keeps the wrapper alive for the sibling.
-        mocks.readRuntimes.mockResolvedValue([{
-            id: 'runtime', pid: 6200, marker: 'generation', endpoint: 'unused',
-            command: 'codex', args: [], codexHome: home,
-            hub: configuration.apiUrl, authHash: 'test-auth',
-            sessions: {
-                'root-a': { threadId: 'a', namespace: 'test', active: false },
-                'sibling-b': { threadId: 'b', namespace: 'test', active: true },
-            },
-        }])
-        await expect(handlers.stopSession('root-a')).resolves.toBe('stopped')
-        expect(mocks.kill).not.toHaveBeenCalled()
-
-        // The surviving wrapper later crashes on its own: the sibling's death
-        // must still be reported, not suppressed by the root's stop marker.
-        wrapper.emit('exit', 1, null)
-        await vi.waitFor(() => expect(mocks.reportChildExit).toHaveBeenCalledWith(
-            expect.objectContaining({ sid: 'sibling-b', pid: 6200 })
-        ))
-    })
 })

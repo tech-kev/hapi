@@ -1,6 +1,4 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { RPC_METHODS } from '@hapi/protocol/rpcMethods'
 import type { ReactElement } from 'react'
 import { RemoteLauncherBase, type LaunchOutcome } from './RemoteLauncherBase'
@@ -235,21 +233,6 @@ describe('RemoteLauncherBase abort barrier', () => {
         await waiting
         expect(passed).toBe(true)
         expect(signal().aborted).toBe(false)
-    })
-
-    it.each([
-        'copilot/copilotRemoteLauncher.ts',
-        'cursor/cursorAcpRemoteLauncher.ts',
-        'cursor/cursorLegacyRemoteLauncher.ts',
-        'grok/grokRemoteLauncher.ts',
-        'dsh/dshRemoteLauncher.ts',
-        'kimi/kimiRemoteLauncher.ts',
-    ])('wires the rejected-cancel restore callback in %s', (file) => {
-        const source = readFileSync(join(__dirname, '../../..', file), 'utf8')
-        const call = source.slice(source.indexOf('this.setupAbortHandlers('))
-        const args = call.slice(0, call.indexOf('this.abortController = new AbortController()') + 60)
-        expect(args).toContain('() => this.abortController.abort()')
-        expect(args).toContain('if (this.abortController.signal.aborted) this.abortController = new AbortController()')
     })
 
     it('holds the barrier until an overlapping non-terminal teardown chained behind a terminal one also settles', async () => {

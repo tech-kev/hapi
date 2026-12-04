@@ -103,51 +103,14 @@ describe('runner stop of recovered persisted sessions while the Hub is unavailab
         expect(mocks.kill).toHaveBeenCalled()
     })
 
-    it('keeps the mandatory Hub preparation for a recovered OpenCode process', async () => {
-        await startWith([{
-            requestedSessionId: 'opencode-session', confirmedSessionId: 'opencode-session',
-            pid: 4242, processStartMarker: 'generation', flavor: 'opencode',
-        }])
-        await expect(stopSession('opencode-session')).resolves.toBe('still_alive')
-        expect(mocks.kill).not.toHaveBeenCalled()
-    })
-
-    it('keeps the mandatory Hub preparation when the recovered flavor is unknown', async () => {
+    it('kills a recovered process of unknown flavor without Hub preparation', async () => {
         await startWith([{
             requestedSessionId: 'legacy-session', confirmedSessionId: 'legacy-session',
             pid: 4242, processStartMarker: 'generation',
         }])
-        await expect(stopSession('legacy-session')).resolves.toBe('still_alive')
-        expect(mocks.kill).not.toHaveBeenCalled()
+        await expect(stopSession('legacy-session')).resolves.toBe('stopped')
+        expect(mocks.prepare).not.toHaveBeenCalled()
+        expect(mocks.kill).toHaveBeenCalled()
     })
 
-    it('reports already_gone when a recovered OpenCode process exits during Hub preparation', async () => {
-        await startWith([{
-            requestedSessionId: 'opencode-session', confirmedSessionId: 'opencode-session',
-            pid: 4242, processStartMarker: 'generation', flavor: 'opencode',
-        }])
-        mocks.prepare.mockImplementation(async () => {
-            // The process dies inside the preparation round-trip window; the
-            // Hub grants no lease (undefined expiry).
-            mocks.alive.mockReturnValue(false)
-            return undefined as unknown as boolean
-        })
-        await expect(stopSession('opencode-session')).resolves.toBe('already_gone')
-        expect(mocks.kill).not.toHaveBeenCalled()
-    })
-
-    it('refuses to signal a recycled PID after Hub preparation', async () => {
-        await startWith([{
-            requestedSessionId: 'opencode-session', confirmedSessionId: 'opencode-session',
-            pid: 4242, processStartMarker: 'generation', flavor: 'opencode',
-        }])
-        mocks.prepare.mockImplementation(async () => {
-            // The Hub grants no lease; the OS recycles the PID right after
-            // preparation's own verification, before the kill signal.
-            mocks.marker.mockReturnValueOnce('generation').mockReturnValue('recycled-generation')
-            return undefined as unknown as boolean
-        })
-        await expect(stopSession('opencode-session')).resolves.toBe('unknown')
-        expect(mocks.kill).not.toHaveBeenCalled()
-    })
 })

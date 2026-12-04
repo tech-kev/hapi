@@ -1,115 +1,19 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
     applyGlobalSelectAll,
-    buildAgyComposerModelOptions,
-    applyModelChangeWithReasoningRollback,
     buildGoalStateMessages,
     isScratchlistHotkeyBlockedTarget,
     isScratchlistToggleHotkey,
     isSelectAllTargetBlocked,
     mergeStagedAttachmentsInOrder,
-    opencodeEffortOptionsInvalidationKey,
-    resolvePiContextWindow,
     resolveEffortForModelChange,
     resolveLatestCompletedBoundaryIdForView,
     shouldAutoClearPendingSchedule,
-    shouldClearReasoningEffortForModelChange,
     shouldRouteToScratchlist,
 } from './SessionChat'
 import { ApiError } from '@/api/client'
 import type { PendingSchedule } from '@/components/AssistantChat/ScheduleTimePicker'
 import type { AttachmentMetadata, DecryptedMessage } from '@/types/api'
-
-describe('applyModelChangeWithReasoningRollback', () => {
-    it('restores the previous effort when the model switch fails after clearing it', async () => {
-        const modelError = new Error('model switch failed')
-        const setModel = vi.fn(async () => { throw modelError })
-        const setModelReasoningEffort = vi.fn(async () => {})
-
-        await expect(applyModelChangeWithReasoningRollback({
-            model: 'gpt-next',
-            previousModelReasoningEffort: 'extreme',
-            shouldClearReasoningEffort: true,
-            setModel,
-            setModelReasoningEffort
-        })).rejects.toBe(modelError)
-
-        expect(setModelReasoningEffort.mock.calls).toEqual([[null], ['extreme']])
-        expect(setModel).toHaveBeenCalledWith('gpt-next')
-    })
-
-    it('keeps the cleared effort when the model switch succeeds', async () => {
-        const setModel = vi.fn(async () => {})
-        const setModelReasoningEffort = vi.fn(async () => {})
-
-        await applyModelChangeWithReasoningRollback({
-            model: 'gpt-next',
-            previousModelReasoningEffort: 'extreme',
-            shouldClearReasoningEffort: true,
-            setModel,
-            setModelReasoningEffort
-        })
-
-        expect(setModelReasoningEffort).toHaveBeenCalledOnce()
-        expect(setModelReasoningEffort).toHaveBeenCalledWith(null)
-        expect(setModel).toHaveBeenCalledWith('gpt-next')
-    })
-})
-
-describe('shouldClearReasoningEffortForModelChange', () => {
-    it('preserves an OpenCode effort for backend validation and rollback', () => {
-        expect(shouldClearReasoningEffortForModelChange({
-            agentFlavor: 'opencode',
-            previousModelReasoningEffort: 'high',
-            codexModels: [],
-            model: 'provider/model-b'
-        })).toBe(false)
-    })
-
-    it('does not clear an unset OpenCode effort', () => {
-        expect(shouldClearReasoningEffortForModelChange({
-            agentFlavor: 'opencode',
-            previousModelReasoningEffort: null,
-            codexModels: [],
-            model: 'provider/model-b'
-        })).toBe(false)
-    })
-})
-
-describe('opencodeEffortOptionsInvalidationKey', () => {
-    it('returns the effort options query key for opencode sessions', () => {
-        expect(opencodeEffortOptionsInvalidationKey('opencode', 'session-1')).toEqual([
-            'session-opencode-reasoning-effort-options',
-            'session-1',
-        ])
-    })
-
-    it('returns null for other flavors and missing flavor', () => {
-        expect(opencodeEffortOptionsInvalidationKey('codex', 'session-1')).toBeNull()
-        expect(opencodeEffortOptionsInvalidationKey('grok', 'session-1')).toBeNull()
-        expect(opencodeEffortOptionsInvalidationKey(null, 'session-1')).toBeNull()
-        expect(opencodeEffortOptionsInvalidationKey(undefined, 'session-1')).toBeNull()
-    })
-})
-
-describe('resolvePiContextWindow', () => {
-    const models = [
-        { provider: 'provider-a', modelId: 'shared-model', contextWindow: 100_000 },
-        { provider: 'provider-b', modelId: 'shared-model', contextWindow: 200_000 },
-    ]
-
-    it('uses the provider-qualified selected model when model ids collide', () => {
-        expect(resolvePiContextWindow(
-            models,
-            { provider: 'provider-b', modelId: 'shared-model' },
-            'shared-model',
-        )).toBe(200_000)
-    })
-
-    it('falls back to the legacy model id when selected-model metadata is absent', () => {
-        expect(resolvePiContextWindow(models, undefined, 'shared-model')).toBe(100_000)
-    })
-})
 
 describe('resolveLatestCompletedBoundaryIdForView', () => {
     it('uses the live tail boundary when following the latest messages', () => {
@@ -570,29 +474,6 @@ describe('buildGoalStateMessages', () => {
 
         expect(buildGoalStateMessages([futureQueued, matureQueued, invokedScheduled]).map((message) => message.id))
             .toEqual(['invoked'])
-    })
-})
-
-describe('buildAgyComposerModelOptions', () => {
-    it('groups model effort variants into one family option', () => {
-        expect(buildAgyComposerModelOptions([
-            { modelId: 'gemini-4-argon-medium', name: 'Gemini 4 Argon (Medium)' },
-            { modelId: 'gemini-4-argon-high', name: 'Gemini 4 Argon (High)' },
-        ])).toEqual([{ value: 'gemini-4-argon', label: 'Gemini 4 Argon' }])
-    })
-
-    it('maps the machine catalog into composer options and keeps the id when agy sent no label', () => {
-        expect(buildAgyComposerModelOptions([
-            { modelId: 'gemini-3.8-flash-high', name: 'Gemini 3.8 Flash (High)' },
-            { modelId: 'gemini-9.9-experimental' }
-        ])).toEqual([
-            { value: 'gemini-3.8-flash-high', label: 'Gemini 3.8 Flash (High)' },
-            { value: 'gemini-9.9-experimental', label: 'gemini-9.9-experimental' }
-        ])
-    })
-
-    it('signals "no catalog yet" rather than an empty picker while the machine is still answering', () => {
-        expect(buildAgyComposerModelOptions([])).toBeUndefined()
     })
 })
 

@@ -20,7 +20,7 @@ import { getCliArgs } from '@/utils/cliArgs';
 import { getProcessStartMarker, getSystemBootId, getProcessThreadGroupId, normalizeBootId, isProcessAlive, isWindows, killProcess, killProcessByChildProcess, killProcessTreeByPid } from '@/utils/process';
 import { findStopSessionOrphanTargets, listWindowsProcessesWithCommandLine, reapRunnerSpawnedOrphans } from '@/runner/orphanReap';
 import { decideUntrackedRunnerWebhook } from '@/runner/lateRunnerWebhook';
-import { cleanupFailedStartupAfterExit, sessionStartupTimeout, waitForRecoverableStartup } from './sessionStartup';
+import { cleanupFailedStartupAfterExit, sessionStartupTimeout } from './sessionStartup';
 import { buildChildExitNotices, type ChildExitNotice } from './childExitNotice';
 import {
     decideKeepWrapperArchive,
@@ -32,9 +32,10 @@ import {
     sessionRuntimeHasActiveSiblings,
     trackedSharedWrapperPidsWithSiblings,
     wrapperHasActiveSiblingRoots,
+    type RuntimeSiblingSnapshot,
 } from '@/runner/sharedSessionStop';
 import { PERMISSION_MODES } from '@hapi/protocol/modes';
-import { RUNNER_CAPABILITIES } from '@hapi/protocol';
+import { getFlavorLabel, isRunnableFlavor, RUNNER_CAPABILITIES } from '@hapi/protocol';
 import { monotonicTimeMs, withRetry } from '@/utils/time';
 import { isRetryableConnectionError } from '@/utils/errorUtils';
 
@@ -46,13 +47,9 @@ import { join } from 'path';
 import { buildMachineMetadata } from '@/agent/sessionFactory';
 import { resolveWorkspaceRoots } from '@/utils/workspaceRoot';
 import { hashRunnerCliApiToken, hashRunnerExtraHeaders } from './runnerIdentity';
-import { readRuntimes, runtimeMayBeAlive, runtimeAuthHash } from '@/codex/shared/registry';
 import { readWindowsProcessTable } from '@/utils/windowsProcessStop';
 import { coalesceStopRequests } from './stopSessionRequests';
-import { scheduleCursorModelsPrewarm } from '@/modules/common/cursorModelsPrewarm';
-import { isLinkedGitWorktree } from '@/utils/isLinkedGitWorktree';
 import { agentUnavailableMessage, getAgentAvailability } from '@/agent/agentAvailability';
-import { copyCodexConfigFile, resolveCodexHome } from '@/codex/utils/codexHome';
 
 /**
  * Deduplicates a preallocated HAPI-row spawn only while its child is alive.
@@ -759,36 +756,21 @@ export async function startRunner(options: { workspaceRoots?: string[] } = {}): 
       }
 
       if (sessionType === 'worktree') {
-        // Cursor Agent has native `--worktree` under ~/.cursor/worktrees/. Prefer that
-        // over HAPI's sibling-directory worktree so Cursor sandbox/skills see the same layout.
-        // Exception: if `directory` is already a linked git worktree (e.g. HAPI feature
-        // worktree or driver/), nesting `--cursor-worktree` hangs ACP initialize (#1085).
-        if (agent === 'cursor') {
-          spawnDirectory = directory;
-          if (isLinkedGitWorktree(directory)) {
-            logger.debug(
-              `[RUNNER RUN] Directory is already a linked git worktree; skipping Cursor --worktree (cwd=${directory})`
-            );
-          } else {
-            logger.debug(`[RUNNER RUN] Cursor-native worktree requested (nameHint=${worktreeName ?? '(auto)'})`);
-          }
-        } else {
-          const worktreeResult = await createWorktree({
-            basePath: directory,
-            nameHint: worktreeName
-          });
-          if (!worktreeResult.ok) {
-            logger.debug(`[RUNNER RUN] Worktree creation failed: ${worktreeResult.error}`);
-            return {
-              type: 'error',
-              errorMessage: worktreeResult.error,
-              childStarted: false,
-            };
-          }
-          worktreeInfo = worktreeResult.info;
-          spawnDirectory = worktreeInfo.worktreePath;
-          logger.debug(`[RUNNER RUN] Created worktree ${worktreeInfo.worktreePath} (branch ${worktreeInfo.branch})`);
+        const worktreeResult = await createWorktree({
+          basePath: directory,
+          nameHint: worktreeName
+        });
+        if (!worktreeResult.ok) {
+          logger.debug(`[RUNNER RUN] Worktree creation failed: ${worktreeResult.error}`);
+          return {
+            type: 'error',
+            errorMessage: worktreeResult.error,
+            childStarted: false,
+          };
         }
+        worktreeInfo = worktreeResult.info;
+        spawnDirectory = worktreeInfo.worktreePath;
+        logger.debug(`[RUNNER RUN] Created worktree ${worktreeInfo.worktreePath} (branch ${worktreeInfo.branch})`);
       }
 
       const cleanupWorktree = async () => {
@@ -823,26 +805,9 @@ export async function startRunner(options: { workspaceRoots?: string[] } = {}): 
         // Resolve authentication token if provided
         let extraEnv: Record<string, string> = {};
         if (options.token) {
-          if (options.agent === 'codex') {
-
-            // Create a temporary directory for Codex
-            const codexHomeDir = await fs.mkdtemp(join(os.tmpdir(), 'hapi-codex-'));
-
-            // Preserve user MCP/config settings while keeping token auth isolated.
-            copiedCodexConfigPath = await copyCodexConfigFile(resolveCodexHome(), codexHomeDir);
-
-            // Write the token to the temporary directory
-            await fs.writeFile(join(codexHomeDir, 'auth.json'), options.token);
-
-            // Set the environment variable for Codex
-            extraEnv = {
-              CODEX_HOME: codexHomeDir
-            };
-          } else if (options.agent === 'claude' || !options.agent) {
-            extraEnv = {
-              CLAUDE_CODE_OAUTH_TOKEN: options.token
-            };
-          }
+          extraEnv = {
+            CLAUDE_CODE_OAUTH_TOKEN: options.token
+          };
         }
 
         if (worktreeInfo) {
@@ -1049,37 +1014,7 @@ export async function startRunner(options: { workspaceRoots?: string[] } = {}): 
         // Wait for webhook to populate session with happySessionId
         logger.debug(`[RUNNER RUN] Waiting for session webhook for PID ${pid}`);
 
-        const recoverableStartup = options.agent === 'codex' ? waitForRecoverableStartup<TrackedSession>({
-          timeoutMs: webhookTimeoutMs,
-          timeoutMessage: `Codex startup is still unconfirmed for PID ${pid}; the process remains tracked. Wait for the existing session instead of creating another, or stop it explicitly.`,
-          sessionId: session => session.happySessionId!,
-          onLateReady: session => {
-            if (trackHubId) spawnSession.recoverChild(trackHubId, { type: 'success', sessionId: session.happySessionId! });
-            reportSpawnOutcomeToHub?.({ type: 'success' });
-            logger.debug(`[RUNNER RUN] Late startup confirmed for PID ${pid}`);
-          },
-          onLateFailure: message => {
-            reportSpawnOutcomeToHub?.({ type: 'error', details: { message, pid } });
-            if (worktreeInfo && happyProcess) cleanupFailedStartupAfterExit(
-              happyProcess,
-              () => !trackedSession.happySessionId,
-              () => { void cleanupWorktree().catch(error => logger.debug('[RUNNER RUN] Late startup worktree cleanup failed', error)); },
-            );
-          },
-        }) : null;
-        if (recoverableStartup) {
-          // Keep both callbacks and all PID bindings after the caller deadline.
-          // A shared wrapper can already own roots; expiry is not exit evidence.
-          pidToAwaiter.set(pid, session => {
-            pidToAwaiter.delete(pid); pidToErrorAwaiter.delete(pid);
-            recoverableStartup.confirm(session);
-          });
-          pidToErrorAwaiter.set(pid, message => {
-            pidToAwaiter.delete(pid); pidToErrorAwaiter.delete(pid);
-            recoverableStartup.fail(message);
-          });
-        }
-        const spawnResult = recoverableStartup ? await recoverableStartup.result : await new Promise<SpawnSessionResult>((resolve) => {
+        const spawnResult = await new Promise<SpawnSessionResult>((resolve) => {
           // Set timeout for webhook. Default is 15s but can be raised via
           // HAPI_RUNNER_WEBHOOK_TIMEOUT_MS for users on slow models
           // (e.g. opus[1m] --resume).
@@ -1254,24 +1189,9 @@ export async function startRunner(options: { workspaceRoots?: string[] } = {}): 
     ): Promise<'stopped' | 'already_gone' | 'still_alive' | 'unknown'> => {
       logger.debug(`[RUNNER RUN] Attempting to stop session ${sessionId}`);
       const signalDeadlines = new Map<number, number>();
-      const prepareSessionStop = async (id: string, pid: number, expectedMarker?: string): Promise<boolean> => {
-        if (!isProcessAlive(pid)) return true;
-        const flavor = pidToTrackedSession.get(pid)?.happySessionMetadataFromLocalWebhook?.flavor
-          ?? persistedResumeProcesses.get(pid)?.flavor;
-        if (flavor && flavor !== 'opencode') return true;
-        const marker = expectedMarker ?? getProcessStartMarker(pid);
-        if (!marker) return false;
-        try {
-          const client = await ApiClient.create();
-          const expiresAt = await client.prepareOpenCodeSessionStop(id, machineId, pid, marker);
-          if (expiresAt !== undefined) signalDeadlines.set(pid, expiresAt);
-          return (!isProcessAlive(pid) || getProcessStartMarker(pid) === marker)
-            && (expiresAt === undefined || monotonicTimeMs() < expiresAt);
-        } catch (error) {
-          logger.debug(`[RUNNER RUN] Session ${id} shutdown preparation unconfirmed: ${error instanceof Error ? error.message : 'Unknown error'}`);
-          return false;
-        }
-      };
+      // Only OpenCode needed a Hub-confirmed drain before its process was
+      // signalled; Claude sessions stop directly.
+      const prepareSessionStop = async (_id: string, _pid: number, _expectedMarker?: string): Promise<boolean> => true;
 
       // After a mapped/persisted PID path succeeds, still scan argv for other
       // generations of the same HAPI id (untracked orphans from an earlier
@@ -1289,66 +1209,9 @@ export async function startRunner(options: { workspaceRoots?: string[] } = {}): 
         || wrapperHasActiveSiblingRoots(liveRuntimes, id, pid)
       );
 
-      // Strict registry read for sibling protection — soft [] after parse/readdir
-      // failure would tree-kill a shared wrapper hosting live roots (#1911 Opus).
-      // Fail-closed only for Codex stop contexts; other flavors must not become
-      // permanently un-archivable on a single corrupt runtime JSON (#1911 Major).
-      const isCodexStopContext = (): boolean => {
-        for (const [, session] of pidToTrackedSession) {
-          if (session.sharedSessions?.[sessionId]) return true
-        }
-        return false
-      }
-
-      // Cache only positive liveness evidence for this stop. Retaining a dead
-      // owner is conservative; caching a negative result could hide a new live
-      // owner after PID reuse. Binding files are reread on EVERY decision.
-      const possiblyLiveGenerations = new Set<string>();
-      const runtimeGenerationKey = (record: Awaited<ReturnType<typeof readRuntimes>>[number]) =>
-        JSON.stringify([record.pid, record.marker, record.serverPid, record.serverMarker]);
-      const readLiveRuntimesForStop = async () => {
-        try {
-          const scanStarted = Date.now();
-          const records = (await readRuntimes({ strict: true })).filter(runtime =>
-            runtime.hub === configuration.apiUrl
-            && runtime.authHash === runtimeAuthHash()
-          );
-          if (!records.length) return records;
-          const unchecked = records.filter(record => !possiblyLiveGenerations.has(runtimeGenerationKey(record)));
-          const table = isWindows() && unchecked.length ? await readWindowsProcessTable(10_000,
-            [...new Set(unchecked.flatMap(record => [record.pid, ...(record.serverPid ? [record.serverPid] : [])]))]) : undefined;
-          const live = records.filter(runtime => {
-            const key = runtimeGenerationKey(runtime);
-            if (possiblyLiveGenerations.has(key)) return true;
-            const alive = runtimeMayBeAlive(runtime, table);
-            // An unknown snapshot is safe to retain but not cache as evidence.
-            if (alive && table !== null) possiblyLiveGenerations.add(key);
-            return alive;
-          });
-          logger.debug('[RUNNER RUN] Runtime stop scan', { sessionId, records: records.length, live: live.length, elapsedMs: Date.now() - scanStarted });
-          return live;
-        } catch (error) {
-          logger.warn(
-            `[RUNNER RUN] Codex runtime registry unreadable during stop of ${sessionId}: ${
-              error instanceof Error ? error.message : String(error)
-            }`
-          );
-          // KillSession PID-* fallback cannot prove the OS pid is not a shared
-          // Codex wrapper when the registry is unreadable — soft [] would
-          // tree-kill sibling roots (#1911 Overseer B2).
-          if (sessionId.startsWith('PID-')) return null;
-          // findRuntime also soft-fails; if a shared Codex root may still exist,
-          // refuse the orphan sweep. Non-Codex stops proceed with [] so archive
-          // is not machine-wide blocked by schema drift.
-          try {
-            const { findRuntime } = await import('@/codex/shared/registry');
-            if (await findRuntime(sessionId) || isCodexStopContext()) return null;
-          } catch {
-            if (isCodexStopContext()) return null;
-          }
-          return [];
-        }
-      };
+      // Codex shared runtimes no longer exist in this fork, so no live
+      // app-server wrapper can host sibling roots that a stop must protect.
+      const readLiveRuntimesForStop = async (): Promise<RuntimeSiblingSnapshot[] | null> => [];
 
       const finishWithOrphanSweep = async (
         base: 'stopped' | 'already_gone' | 'unknown'
@@ -1379,45 +1242,12 @@ export async function startRunner(options: { workspaceRoots?: string[] } = {}): 
         return base;
       };
 
-      const { findRuntime } = await import('@/codex/shared/registry');
-      const sharedRuntime = await findRuntime(sessionId);
-      if (sharedRuntime) {
-        try {
-          const { runtimeControl } = await import('@/codex/shared/frontend');
-          await runtimeControl(sharedRuntime, 'hapi/stopSession', sessionId);
-          const tracked = pidToTrackedSession.get(sharedRuntime.pid);
-          if (tracked) {
-            const detach = detachSharedRootFromWrapper(tracked, sessionId);
-            if (detach.kind === 'keep_wrapper' || keepWrapperForSharedSiblings(tracked, sessionId)) {
-              // App-server ended this root; sibling roots still need the wrapper.
-              // Still argv-sweep other generations; PID filter skips this wrapper.
-              logger.debug(
-                `[RUNNER RUN] Shared runtime stopped root ${sessionId}; wrapper PID ${sharedRuntime.pid} kept`
-              );
-              return await finishWithOrphanSweep('stopped');
-            }
-          }
-          // Post-restart: TrackedSession may be gone; registry still lists siblings.
-          const liveAfterStop = await readLiveRuntimesForStop();
-          if (liveAfterStop === null) return 'still_alive';
-          if (wrapperHasActiveSiblingRoots(liveAfterStop, sessionId, sharedRuntime.pid)) {
-            logger.debug(
-              `[RUNNER RUN] Shared runtime stopped root ${sessionId}; registry siblings keep PID ${sharedRuntime.pid}`
-            );
-            return await finishWithOrphanSweep('stopped');
-          }
-          return await finishWithOrphanSweep('stopped');
-        } catch { return 'still_alive'; }
-      }
       {
         const probeRuntimes = await readLiveRuntimesForStop();
         if (probeRuntimes === null) return 'still_alive';
         if (probeRuntimes.some(runtime => runtime.sessions[sessionId]?.active)) return 'still_alive';
       }
 
-      // Live Codex runtimes for this hub — used when in-memory sharedSessions
-      // only knows the root being archived (post-restart adoption of a new root
-      // while older roots remain active only in the durable registry).
       const liveRegistryRuntimes = async () => readLiveRuntimesForStop();
       const registrySiblingsKeepPid = async (pid: number): Promise<boolean | 'unreadable'> => {
         const live = await liveRegistryRuntimes();
@@ -1457,9 +1287,7 @@ export async function startRunner(options: { workspaceRoots?: string[] } = {}): 
           const tracked = pidToTrackedSession.get(pid);
           const logicalId = tracked?.happySessionId ?? pidToConfirmedSessionId.get(pid)
             ?? persistedResumeProcesses.get(pid)?.confirmedSessionId ?? pidToRequestedSessionId.get(pid);
-          const flavor = tracked?.happySessionMetadataFromLocalWebhook?.flavor;
-          if (logicalId && (!flavor || flavor === 'opencode')
-            && !await prepareSessionStop(logicalId, pid, opts?.processStartMarker)) return 'still_alive';
+          if (logicalId && !await prepareSessionStop(logicalId, pid, opts?.processStartMarker)) return 'still_alive';
           // Preparation can outlive the target generation. Recheck after that
           // await before signalling a raw PID that the OS may have reused.
           if (!isProcessAlive(pid)) return await finishWithOrphanSweep('already_gone');
@@ -1937,7 +1765,6 @@ export async function startRunner(options: { workspaceRoots?: string[] } = {}): 
     apiMachine.connect();
     // Route unexpected child exits to the hub on the same machine socket.
     reportChildExitToHub = (notice) => apiMachine.reportSessionChildExited(notice);
-    scheduleCursorModelsPrewarm();
 
     // Visible startup banner. Use console.log so it always appears on stdout,
     // regardless of the verbose/quiet logger setting.
@@ -2241,55 +2068,24 @@ export function buildCliArgs(
   options: SpawnSessionOptions,
   yolo?: boolean
 ): string[] {
-  if (agent === 'gemini') {
-    throw new Error('Gemini CLI is no longer supported and cannot be launched (Google sunset the consumer Gemini CLI on 2026-06-18).');
+  // This build launches Claude Code only; the hub refuses other agents first.
+  if (!isRunnableFlavor(agent)) {
+    throw new Error(`${getFlavorLabel(agent)} is not supported by this HAPI build (Claude Code only).`);
   }
-  const agentCommand = agent === 'codex'
-    ? 'codex'
-    : agent === 'cursor'
-      ? 'cursor'
-      : agent === 'grok'
-        ? 'grok'
-        : agent === 'kimi'
-          ? 'kimi'
-          : agent === 'copilot'
-            ? 'copilot'
-            : agent === 'opencode'
-            ? 'opencode'
-            : agent === 'dsh'
-              ? 'dsh'
-              : agent === 'pi'
-                ? 'pi'
-                : agent === 'agy'
-                  ? 'agy'
-                  : 'claude';
-  const args = [agentCommand];
+  const args = ['claude'];
   if (options.resumeSessionId) {
-    if (agent === 'codex') {
-      args.push('resume', options.resumeSessionId);
-    } else if (agent === 'cursor') {
-      args.push('--resume', options.resumeSessionId);
-    } else if (agent === 'pi') {
-      // Pi uses --session-id for exact session resume (RPC mode)
-      args.push('--session-id', options.resumeSessionId);
-    } else {
-      args.push('--resume', options.resumeSessionId);
-    }
+    args.push('--resume', options.resumeSessionId);
   }
-  // agy headless reuses the existing hub row on reopen/resume via the generic
-  // --existing-session-id flow (no PTY special case anymore).
   // Message-level Fork current for Claude: must follow --resume.
-  if (options.forkSession && agentCommand === 'claude') {
+  if (options.forkSession) {
     args.push('--fork-session');
   }
   // Fork at a message / rewind: native resume-time truncation (v2.1.223+).
   // resume-session-at alone truncates unconditionally.
-  if (agentCommand === 'claude' && options.resumeSessionAt) {
+  if (options.resumeSessionAt) {
     args.push('--resume-session-at', options.resumeSessionAt);
   }
-  const startingMode = options.startingMode || 'remote';
-  // Codex shares one engine; Runner owns the wrapper, not a remote mode.
-  if (agent !== 'codex') args.push('--hapi-starting-mode', startingMode);
+  args.push('--hapi-starting-mode', options.startingMode || 'remote');
   args.push('--started-by', 'runner');
   // Stamp the HAPI row id on argv for orphan reap after tracking loss (#1910).
   // Adopt-stub (`--hapi-session-id`) vs reopen (`--existing-session-id`) are
@@ -2308,40 +2104,13 @@ export function buildCliArgs(
   if (options.model) {
     args.push('--model', options.model);
   }
-  if (options.effort && (agent === 'claude' || agent === 'grok' || agent === 'pi' || agent === 'agy' || agent === 'kimi' || agent === 'copilot')) {
+  if (options.effort) {
     args.push('--effort', options.effort);
   }
-  if (options.modelReasoningEffort && (agent === 'codex' || agent === 'opencode')) {
-    args.push('--model-reasoning-effort', options.modelReasoningEffort);
-  }
-  if (options.serviceTier && agent === 'codex') {
-    args.push('--service-tier', options.serviceTier);
-  }
-  if (options.collaborationMode && options.collaborationMode !== 'default' && agent === 'codex') {
-    args.push('--collaboration-mode', options.collaborationMode);
-  }
-  if (options.copilotAgentMode && options.copilotAgentMode !== 'interactive' && agent === 'copilot') {
-    args.push('--copilot-agent-mode', options.copilotAgentMode);
-  }
-  // Pi RPC mode has no permission switching; never pass these flags to it
-  // (the Pi parser rejects --permission-mode and ignores --yolo).
-  if (agent !== 'pi') {
-    if (options.permissionMode && (PERMISSION_MODES as readonly string[]).includes(options.permissionMode)) {
-      args.push('--permission-mode', options.permissionMode);
-    } else if (yolo) {
-      args.push('--yolo');
-    }
-  }
-  if (agent === 'cursor' && options.sessionType === 'worktree') {
-    // Nested Cursor --worktree inside an existing linked git worktree hangs ACP
-    // initialize (banner ignored, but never reaches protocolVersion / cursorSessionId).
-    if (!isLinkedGitWorktree(options.directory)) {
-      args.push('--cursor-worktree');
-      const name = options.worktreeName?.trim();
-      if (name) {
-        args.push(name);
-      }
-    }
+  if (options.permissionMode && (PERMISSION_MODES as readonly string[]).includes(options.permissionMode)) {
+    args.push('--permission-mode', options.permissionMode);
+  } else if (yolo) {
+    args.push('--yolo');
   }
   return args;
 }

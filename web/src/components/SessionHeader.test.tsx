@@ -111,22 +111,6 @@ describe('SessionHeader', () => {
         expect(screen.queryByRole('menuitem', { name: /Sync Codex/ })).toBeNull()
     })
 
-    it('keeps manual Codex sync available for an inactive imported thread', () => {
-        const api = {
-            getMachines: vi.fn().mockResolvedValue({ machines: [] }),
-            getScratchlist: vi.fn().mockResolvedValue({ entries: [] }),
-            syncCodexSession: vi.fn()
-        } as unknown as ApiClient
-
-        renderHeaderWithApi(baseSession({
-            active: false,
-            metadata: { flavor: 'codex', path: '/repo', host: 'machine', codexSessionId: 'codex-thread-1' }
-        }), api)
-
-        fireEvent.click(screen.getByRole('button', { name: /More/ }))
-        expect(screen.getByRole('menuitem', { name: /Sync Codex/ })).toBeInTheDocument()
-    })
-
     it('hides title generation when the Hub does not advertise the capability', () => {
         const api = {
             getMachines: vi.fn().mockResolvedValue({ machines: [] }),
@@ -152,51 +136,6 @@ describe('SessionHeader', () => {
         fireEvent.click(screen.getByRole('menuitem', { name: /Rename/ }))
 
         expect(screen.queryByRole('button', { name: 'Generate' })).not.toBeInTheDocument()
-    })
-
-    it('manually syncs an inactive Pi session through its owning machine', async () => {
-        const importPiSessions = vi.fn().mockResolvedValue({
-            success: true,
-            results: [{ piSessionId: 'pi-native-1', hapiSessionId: 'session-1', action: 'updated', appended: 2 }]
-        })
-        const api = {
-            getMachines: vi.fn().mockResolvedValue({ machines: [] }),
-            importPiSessions
-        } as unknown as import('@/api/client').ApiClient
-        const queryClient = new QueryClient()
-        const invalidateQueries = vi.spyOn(queryClient, 'invalidateQueries').mockResolvedValue(undefined)
-        render(
-            <QueryClientProvider client={queryClient}>
-                <ToastProvider>
-                    <I18nProvider>
-                        <SessionHeader
-                            session={baseSession({
-                                active: false,
-                                metadata: {
-                                    flavor: 'pi',
-                                    path: '/repo',
-                                    host: 'machine',
-                                    machineId: 'machine-1',
-                                    piSessionId: 'pi-native-1'
-                                }
-                            })}
-                            onBack={vi.fn()}
-                            api={api}
-                        />
-                    </I18nProvider>
-                </ToastProvider>
-            </QueryClientProvider>
-        )
-
-        fireEvent.click(screen.getByRole('button', { name: /More/ }))
-        fireEvent.click(screen.getByRole('menuitem', { name: /Sync Pi history/ }))
-
-        await waitFor(() => expect(importPiSessions).toHaveBeenCalledWith({
-            sessionIds: ['pi-native-1'],
-            cwd: '/repo',
-            machineId: 'machine-1'
-        }))
-        expect(invalidateQueries).toHaveBeenCalledTimes(3)
     })
 
     it('does not offer manual Pi sync while the HAPI session is active', () => {
@@ -253,45 +192,6 @@ describe('SessionHeader', () => {
         renderHeader(baseSession(), { serviceTier: 'priority' })
         expect(screen.getByText('fast')).toBeInTheDocument()
         expect(screen.queryByText('effort default')).not.toBeInTheDocument()
-    })
-
-    it('shows Pi ordinary effort as effort metadata', () => {
-        renderHeader(baseSession({
-            metadata: { flavor: 'pi', path: '/repo', host: 'machine' },
-            modelReasoningEffort: null,
-            effort: 'max'
-        }))
-
-        expect(screen.getByTestId('session-header-reasoning')).toHaveTextContent('effort max')
-    })
-
-    it('uses model reasoning effort for Codex and ordinary effort for Claude', () => {
-        const { rerender } = renderHeader(baseSession({
-            modelReasoningEffort: 'xhigh',
-            effort: 'max'
-        }))
-
-        expect(screen.getByTestId('session-header-reasoning')).toHaveTextContent('effort xhigh')
-
-        rerender(
-            <QueryClientProvider client={new QueryClient()}>
-                <ToastProvider>
-                    <I18nProvider>
-                        <SessionHeader
-                            session={baseSession({
-                                metadata: { flavor: 'claude', path: '/repo', host: 'machine' },
-                                modelReasoningEffort: null,
-                                effort: 'max'
-                            })}
-                            onBack={vi.fn()}
-                            api={null}
-                        />
-                    </I18nProvider>
-                </ToastProvider>
-            </QueryClientProvider>
-        )
-
-        expect(screen.getByTestId('session-header-reasoning')).toHaveTextContent('effort max')
     })
 
     it('hides Pi reasoning metadata when the header reasoning setting is disabled', () => {

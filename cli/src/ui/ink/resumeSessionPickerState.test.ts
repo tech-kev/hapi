@@ -11,7 +11,7 @@ import {
 function session(overrides: Partial<ResumableSession>): ResumableSession {
     return {
         sessionId: 'session-1',
-        flavor: 'codex',
+        flavor: 'claude',
         directory: '/tmp/project',
         machineId: 'machine-1',
         active: false,

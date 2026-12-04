@@ -38,19 +38,6 @@ describe('SyncEngine model-list cache', () => {
             success: true,
             availableModels: [{ value: 'opus' }]
         }) as never as RpcGateway['listClaudeModelsForMachine']
-        gateway.rpcGateway.listAgyModelsForMachine = counted({
-            success: true,
-            availableModels: []
-        }) as never as RpcGateway['listAgyModelsForMachine']
-        gateway.rpcGateway.listDshModelsForSession = counted({
-            success: true,
-            models: [{ id: 'dsh-1' }]
-        }) as never as RpcGateway['listDshModelsForSession']
-        gateway.rpcGateway.listPiModelsForSession = counted({
-            success: true,
-            availableModels: [],
-            currentModelId: null
-        }) as never as RpcGateway['listPiModelsForSession']
         return { engine, rpcCalls }
     }
 
@@ -127,51 +114,4 @@ describe('SyncEngine model-list cache', () => {
         expect(rpcCalls.length).toBe(2)
     })
 
-    it('bypasses the cache for an explicit agy refresh and forwards the option', async () => {
-        const { engine, rpcCalls } = makeEngine()
-
-        await engine.listAgyModelsForMachine('machine-1')
-        const refreshed = await engine.listAgyModelsForMachine('machine-1', { refresh: true })
-
-        expect(refreshed.success).toBe(true)
-        expect(rpcCalls.length).toBe(2)
-    })
-
-    it('invalidates the agy entry when the runner reports a catalog change', async () => {
-        const { engine, rpcCalls } = makeEngine()
-
-        await engine.listAgyModelsForMachine('machine-1')
-        expect(rpcCalls.length).toBe(1)
-
-        engine.handleRealtimeEvent({ type: 'machine-agy-models-updated', machineId: 'machine-1' })
-
-        // Inside the TTL window the cached copy would have served; after the
-        // invalidation event the next fetch must go back to the runner.
-        await engine.listAgyModelsForMachine('machine-1')
-        expect(rpcCalls.length).toBe(2)
-    })
-
-    it('drops a session model-list entry when the session leaves the active set', async () => {
-        const { engine, rpcCalls } = makeEngine()
-
-        await engine.listDshModelsForSession('session-1')
-        expect(rpcCalls.length).toBe(1)
-
-        ;(engine as unknown as { releaseSessionEnumerations: (id: string) => void })
-            .releaseSessionEnumerations('session-1')
-
-        await engine.listDshModelsForSession('session-1')
-        expect(rpcCalls.length).toBe(2)
-    })
-
-    it('caches session-scope pi model lists independently of machines', async () => {
-        const { engine, rpcCalls } = makeEngine()
-
-        const first = await engine.listPiModelsForSession('session-1')
-        const second = await engine.listPiModelsForSession('session-1')
-
-        expect(first.success).toBe(true)
-        expect(second).toEqual(first)
-        expect(rpcCalls.length).toBe(1)
-    })
 })

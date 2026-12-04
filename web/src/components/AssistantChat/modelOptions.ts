@@ -1,7 +1,5 @@
-import { getAgyModelChoices, getAgyModelLabel, getClaudeModelChoices, getClaudeModelLabel } from '@hapi/protocol'
+import { getClaudeModelChoices, getClaudeModelLabel, isRemovedFlavor } from '@hapi/protocol'
 import type { ClaudeModelSummary } from '@hapi/protocol/apiTypes'
-import { MODEL_OPTIONS } from '@/components/NewSession/types'
-import { CURSOR_AUTO_MODEL_LABEL } from '@/lib/cursorModelOptions'
 import { getClaudeComposerModelOptions, getNextClaudeComposerModel } from './claudeModelOptions'
 import type { ClaudeComposerModelOption } from './claudeModelOptions'
 
@@ -14,20 +12,6 @@ function normalizeCurrentModel(model?: string | null): string | null {
     }
 
     return trimmedModel
-}
-
-/** Base id before ACP wire suffix, e.g. `claude-opus-4-8[effort=high]` → `claude-opus-4-8`. */
-function cursorWireBaseId(modelId: string): string {
-    const bracket = modelId.indexOf('[')
-    return bracket === -1 ? modelId : modelId.slice(0, bracket)
-}
-
-function cursorCatalogCoversCurrentModel(options: ModelOption[], currentModel: string): boolean {
-    if (options.some((option) => option.value === currentModel)) {
-        return true
-    }
-    const baseId = cursorWireBaseId(currentModel)
-    return options.some((option) => option.value === baseId)
 }
 
 function withCurrentModelOption(
@@ -105,100 +89,16 @@ export function getClaudeCatalogOptions(catalog: readonly ClaudeModelSummary[], 
     ))
 }
 
-function getAgyModelOptions(currentModel?: string | null, customOptions?: ModelOption[]): ModelOption[] {
-    // The built-in list stands in until the machine answers. Neither list carries
-    // a null entry: agy has no mid-session "back to default".
-    const machineOptions = (customOptions ?? []).filter((option) => Boolean(option.value))
-    const options = machineOptions.length > 0
-        ? machineOptions
-        : getAgyModelChoices(MODEL_OPTIONS.agy.filter((m) => m.value !== 'auto').map((m) => ({
-            modelId: m.value, name: m.label
-        }))).map((m) => ({ value: m.modelId, label: m.name }))
-    // A session can be running a model the machine no longer lists. It stays
-    // selectable; the lookup only keeps a known preset readable.
-    return withCurrentModelOption(options, currentModel, getAgyModelLabel)
-}
-
-function getGeminiModelOptions(currentModel?: string | null): ModelOption[] {
-    const options = MODEL_OPTIONS.gemini.map((m) => ({
-        value: m.value === 'auto' ? null : m.value,
-        label: m.label
-    }))
-    return withCurrentModelOption(options, currentModel)
-}
-
-function getNextGeminiModel(currentModel?: string | null): string | null {
-    const options = getGeminiModelOptions(currentModel)
-    const currentIndex = options.findIndex((o) => o.value === (currentModel ?? null))
-    if (currentIndex === -1) {
-        return options[0]?.value ?? null
-    }
-    return options[(currentIndex + 1) % options.length]?.value ?? null
-}
-
+/** Model options for the composer. Sessions of removed agents are read-only and offer none. */
 export function getModelOptionsForFlavor(
     flavor: string | undefined | null,
     currentModel?: string | null,
     customOptions?: ModelOption[]
 ): ModelOption[] {
-    if (flavor === 'agy') {
-        return getAgyModelOptions(currentModel, customOptions)
-    }
-    if (flavor === 'claude') {
-        return getClaudeModelOptions(currentModel, customOptions)
-    }
-    if (customOptions && customOptions.length > 0) {
-        if (flavor === 'cursor') {
-            const normalizedCurrent = normalizeCurrentModel(currentModel)
-            if (!normalizedCurrent || cursorCatalogCoversCurrentModel(customOptions, normalizedCurrent)) {
-                return customOptions
-            }
-            return withCurrentModelOption(customOptions, currentModel)
-        }
-        return withCurrentModelOption(customOptions, currentModel)
-    }
-    if (flavor === 'gemini') {
-        return getGeminiModelOptions(currentModel)
-    }
-    // OpenCode discovers models dynamically via the listOpencodeModels RPC. Until
-    // those options arrive, render an empty list rather than the Claude fallback —
-    // the latter would surface unrelated Claude models in an OpenCode session.
-    if (flavor === 'opencode') {
+    if (isRemovedFlavor(flavor)) {
         return []
     }
-    // DSH is the same shape: its catalog arrives via the session's ACP model
-    // metadata (SessionChat's dshModelOptions). While discovery is pending,
-    // failed, or returned nothing, an empty list must win over the Claude
-    // fallback — surfacing Claude presets in a DeepSeek session would let the
-    // picker enqueue `sonnet`-style ids the ACP server rejects.
-    if (flavor === 'dsh') {
-        return []
-    }
-    if (flavor === 'cursor') {
-        return withCurrentModelOption([{ value: 'auto', label: CURSOR_AUTO_MODEL_LABEL }], currentModel)
-    }
-    // Kimi has no predefined model list — show just the auto/default option.
-    if (flavor === 'kimi') {
-        return withCurrentModelOption([{ value: null, label: 'Default' }], currentModel)
-    }
-    if (flavor === 'copilot') {
-        if (customOptions && customOptions.length > 0) {
-            return withCurrentModelOption(customOptions, currentModel)
-        }
-        return withCurrentModelOption([{ value: null, label: 'Auto' }], currentModel)
-    }
-    if (flavor === 'grok') {
-        return withCurrentModelOption([{ value: null, label: 'Default' }], currentModel)
-    }
-    // Pi model list is provided dynamically via piModels prop in SessionChat,
-    // not through this function. Show just the auto/default option here to
-    // prevent falling through to the Claude preset cycler (which would
-    // surface unrelated Claude models and let set-session-config push
-    // `sonnet`/`opus` ids into a Pi session).
-    if (flavor === 'pi') {
-        return withCurrentModelOption([{ value: null, label: 'Default' }], currentModel)
-    }
-    return getClaudeModelOptions(currentModel)
+    return getClaudeModelOptions(currentModel, customOptions)
 }
 
 export function getNextModelForFlavor(
@@ -206,62 +106,16 @@ export function getNextModelForFlavor(
     currentModel?: string | null,
     customOptions?: ModelOption[]
 ): string | null {
-    if (flavor === 'agy') {
-        const options = getAgyModelOptions(currentModel, customOptions)
-        const currentIndex = options.findIndex((option) => option.value === (normalizeCurrentModel(currentModel) ?? null))
-        if (currentIndex === -1) {
-            return options.find((option) => option.value !== null)?.value ?? null
-        }
-        return options[(currentIndex + 1) % options.length]?.value ?? null
-    }
-    if (flavor === 'claude') {
-        const options = getClaudeModelOptions(currentModel, customOptions)
-        const currentIndex = options.findIndex((option) => option.value === (normalizeCurrentModel(currentModel) ?? null))
-        if (currentIndex === -1) {
-            return options[0]?.value ?? null
-        }
-        return options[(currentIndex + 1) % options.length]?.value ?? null
-    }
-    if (customOptions && customOptions.length > 0) {
-        const options = getModelOptionsForFlavor(flavor, currentModel, customOptions)
-        const currentIndex = options.findIndex((option) => option.value === (normalizeCurrentModel(currentModel) ?? null))
-        if (currentIndex === -1) {
-            return options.find((option) => option.value !== null)?.value ?? null
-        }
-        return options[(currentIndex + 1) % options.length]?.value ?? null
-    }
-    if (flavor === 'gemini') {
-        return getNextGeminiModel(currentModel)
-    }
-    // OpenCode discovers models dynamically via the listOpencodeModels RPC. Until
-    // those options arrive, pressing the Ctrl/Cmd+M shortcut must not fall through
-    // to the Claude preset cycler — that would post `sonnet`/`opus` into an
-    // OpenCode session and the next turn would attempt `session/set_model` with a
-    // Claude id. Keep the current model unchanged instead.
-    if (flavor === 'opencode') {
+    if (isRemovedFlavor(flavor)) {
         return normalizeCurrentModel(currentModel)
     }
-    // DSH: same guard for the Ctrl/Cmd+M cycler — without the catalog the
-    // shortcut must keep the current model, never cycle into Claude presets.
-    if (flavor === 'dsh') {
-        return normalizeCurrentModel(currentModel)
+    if (!customOptions || customOptions.length === 0) {
+        return getNextClaudeComposerModel(currentModel)
     }
-    if (flavor === 'cursor') {
-        return normalizeCurrentModel(currentModel)
+    const options = getClaudeModelOptions(currentModel, customOptions)
+    const currentIndex = options.findIndex((option) => option.value === (normalizeCurrentModel(currentModel) ?? null))
+    if (currentIndex === -1) {
+        return options[0]?.value ?? null
     }
-    if (flavor === 'kimi') {
-        return normalizeCurrentModel(currentModel)
-    }
-    if (flavor === 'copilot') {
-        return normalizeCurrentModel(currentModel)
-    }
-    if (flavor === 'grok') {
-        return normalizeCurrentModel(currentModel)
-    }
-    // Pi model list is provided dynamically via piModels prop — pressing
-    // Ctrl/Cmd+M must not fall through to the Claude preset cycler.
-    if (flavor === 'pi') {
-        return normalizeCurrentModel(currentModel)
-    }
-    return getNextClaudeComposerModel(currentModel)
+    return options[(currentIndex + 1) % options.length]?.value ?? null
 }

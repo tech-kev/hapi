@@ -30,8 +30,8 @@ Upstream: `tiann/hapi`. Basis ist Commit `310bc538` (lokaler Tag `base-upstream`
 - [x] Gate Stufe 2, Tag `stage-2`
 
 ### Stufe 3: Nur noch Claude Code
-- [ ] Andere Agenten entfernen (cli, hub, web, shared, android)
-- [ ] Alte Sessions entfernter Flavors bleiben lesbar
+- [x] Andere Agenten entfernen (cli, hub, web, shared, android)
+- [x] Alte Sessions entfernter Flavors bleiben lesbar
 - [ ] Gate Stufe 3 (mit G6), Tag `stage-3`
 
 ### Stufe 4: Flotten-Funktionen entfernen
@@ -181,6 +181,23 @@ Die Kartierung lief per Subagent, siehe Abschnitt „Kartierung“ unten. Was en
 - **website/ und Docs-Site:** `website/`, `docs/.vitepress`, `docs/package.json`, `docs/public`, `build:site`. `docs/` ist reines Markdown. Gelöscht wurden außerdem `native-apps.md`, `why-hapi.md`, `faq.md`, `privacy.md`, `index.md`, die Scroll-Profile und die Performance-JSON. `notifications.md` ist für den Fork neu geschrieben. Den Rest der Doku überarbeitet 7.2.
 - **Promo:** `nativeAppPromo` samt Button, Sheet und Store-Links. Der About-Link zeigt jetzt auf das Fork-Repo.
 - **Web-Login** bis Stufe 5: nur Token-Login (`accessToken`). Telegram-, Bind- und Passkey-Modi sind raus.
+
+## Stufe 3: Nur noch Claude Code
+
+**Entfernt:** Codex, Cursor, OpenCode, Grok, Kimi, Copilot, Antigravity (agy), Pi, DSH und die Gemini-Reste.
+- **CLI:** `src/{codex,cursor,opencode,grok,kimi,copilot,agy,pi,dsh}`, das ACP-Backend, die Agent-Auswahl (`selectAgent`, `AgentPicker`), `agentCommandOptions`, die Importe lokaler Transkripte (bleibt nur `claude`), die Quota-Probes (nur noch Claude) und der Cursor-Prewarm bzw. die Codex-Startup-Recovery im Runner. `hapi` ohne Argumente startet Claude. Der Runner baut Startargumente nur noch für Claude (`buildCliArgs` wirft für andere Agenten). Die alten Befehle (`hapi codex`, `hapi cursor` usw.) sind Grabsteine: Sie brechen mit „… is not supported by this HAPI build (Claude Code only)“ ab, statt still als Claude zu laufen.
+- **Hub:** `codexExtras`, `cursor/` (ACP-Probe, Legacy-Migrator), Auto-Bridge für Modellfehler, die agentenspezifischen Modell-Routen der Maschinen, die Import-/Sync-Routen für Codex, Pi und Cursor. `spawnSession` hat kein `collaborationMode`/`copilotAgentMode` mehr. Es gibt nur noch die lokale Claude-Session-Quelle. Die Routen für Modell und Effort nehmen Änderungen nur noch für Claude (oder Sessions ohne Flavor) an; `model-reasoning-effort` (Codex-Konzept) antwortet immer mit 400, Web-Client-Rest räumt 7.1 ab. Steering ist nur noch für Claude erlaubt. Die OpenCode-Drain-Route `/cli/sessions/:id/prepare-stop` und ihr Aufruf im Runner sind raus, der Runner beendet Sessions direkt.
+- **Shared:** `Flavors = { claude }`. Codex-Transkript, Cursor-SKU, AGY-Modelle und Pi-Thinking-Level sind raus, ebenso die Gemini/AGY-Presets und `autoBridgeTransientModelErrors`. `copilotModes` bleibt, weil alte Metadaten damit noch geparst werden.
+- **Web:** Die Modell- und Effort-Auswahl in `SessionChat`/`HappyComposer` gibt es nur noch für Claude, die Codex/Pi-Abschnitte im Sheet, Sync-Aktionen, Codex-Plan-Footer, Cursor-Reopen-Sperre und die Auto-Bridge-Einstellung sind raus.
+- **Android:** `AgentFlavor.CREATABLE = [Claude]`. Die New-Session-UI bietet damit nur noch Claude an, Entwürfe mit anderen Agenten werden beim Laden auf Claude umgestellt. Die Tests für das Anlegen anderer Agenten sind entfernt. Die übrigen Android-Reste (Codex-Plan-Aktionen, Codex/Grok/Copilot-Felder im New-Session-Formular, Pi/Codex-Import) räumt 6.6 mit dem UI-Umbau ab, weil sie ohne Hub-Routen ohnehin tot sind.
+
+**Alte Sessions (Grenze 4):** `isRunnableFlavor`/`isRemovedFlavor` in `shared/src/flavors.ts`. Als startbar gilt `claude` oder ein fehlender Flavor (sehr alte Sessions). Im Hub prüft `hub/src/sync/flavorGate.ts` vor Resume, Reopen, lokalem Resume, Fork, Fork-Vorschau, Rewind und Branch und liefert `flavor_removed` (HTTP 409). Liste, Nachrichten und Export funktionieren unverändert. `getFlavorLabel` kennt die alten Namen weiterhin für die Anzeige. Im Web zeigt eine inaktive Session mit entferntem Flavor den Hinweis `session.inactive.flavorRemoved`; Fortsetzen, Reopen und Fork sind ausgeblendet. Tests: `hub/src/sync/legacyFlavorGate.test.ts`, `web/src/lib/sessionResume.test.ts`.
+
+**Tests:** Tests, die nur entfernte Agenten prüften, sind mit entfernt. Tests mit gemischten Fixtures laufen jetzt mit `claude` (z. B. SessionList-Fork, Steering, Archiv). Die Peer-Tests (`pingPeer`, `spawnPeer`) sind nur so weit angepasst, dass sie grün sind; die Module selbst entfernt Stufe 4. Die Parity-Goldens (`cli/src/parity/corpus/*/golden.ts.json`) und `shared/fixtures/catalogs/modes.json` sind neu erzeugt, weil sich die Liste der RPC-Methoden bzw. der Flavors geändert hat.
+
+**Toter Rest (räumt 7.1 bzw. 6.6 ab):** Web: Listen-Fork in `SessionList` (nur Codex meldete `forkCurrent`), `setModelReasoningEffort`/`collaborationMode` in `useSessionActions`, `codexStatusLabels`/`codexSlashCommands`-Zweige für andere Flavors. Hub: `prepareOnly`/`preparationLease` in `rpcGateway.killSession` (nur für die OpenCode-Drain-Route). CLI: `prepareSessionStop` im Runner ist ein No-op, `utils/isLinkedGitWorktree`. Android: Codex-Plan-Aktionen und agentenspezifische Felder im New-Session-Formular.
+
+**Datenbank:** keine Migration. Spalten und Tabellen der entfernten Agenten (z. B. Codex-Thread-IDs in den Metadaten) bleiben unangetastet.
 
 ## Analyse 0.5: Zugriffe des Hubs außerhalb von HAPI_HOME
 
