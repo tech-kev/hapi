@@ -92,7 +92,7 @@ restart() {
     install_units
     mkdir -p "$HOME/projekte-dev"
     systemctl --user restart hapi-dev-hub.service
-    health 30
+    health "${HAPI_DEV_HEALTH_TIMEOUT:-300}"
     systemctl --user restart hapi-dev-runner.service
     sleep 2
     systemctl --user is-active --quiet hapi-dev-runner.service || die "hapi-dev-runner is not active"
