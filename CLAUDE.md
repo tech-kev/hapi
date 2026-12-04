@@ -31,6 +31,23 @@ with the next open item.
   do not change it. Do not touch Happy (`~/.happy`). The old test install
   (`hapi-hub`/`hapi-runner`, `~/.hapi`) was removed on 2026-12-04.
 
+## Jira workflow (bugs and features)
+
+Bugs and features for this fork are tracked in Jira (Atlassian MCP), project
+"Softwareideen" (key `SOF`), under **SOF-14**. This applies to hapi only, not to
+other projects on this VM.
+
+1. Items under SOF-14 in status **"Starte Entwicklung"** are ready for review:
+   read them, then tell Kevin how you would implement each one. Do not start yet.
+2. Only after Kevin's explicit go for an item: set it to **"In Entwicklung"**,
+   then implement it (normal gate, commit rules above).
+3. When the work is finished and deployed to dev: set it to **"Bereit zum Testen"**.
+4. When it runs in prod (Kevin promoted a release that contains it; agents
+   never promote): set it to **"Done"**.
+
+Never change the status of items without Kevin's go, and never transition
+items outside SOF-14.
+
 ## Secrets
 
 - Never print, log or commit: `CLI_API_TOKEN`, passwords, keystore + password,
