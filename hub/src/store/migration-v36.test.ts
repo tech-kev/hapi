@@ -23,12 +23,9 @@ it('adds passkey_credentials when upgrading a v35 database', () => {
             ])
             const internalDb = (migrated as unknown as { db: Database }).db
             expect((internalDb.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(38)
-            migrated.passkeys.add({
-                id: 'cred', namespace: 'default', rpId: 'localhost', publicKey: new Uint8Array([1, 2, 3]),
-                counter: 0, transports: ['internal'], tokenFingerprint: 'fp', name: null, createdAt: 1
-            })
-            expect(migrated.passkeys.get('cred')).toMatchObject({ rpId: 'localhost', transports: ['internal'] })
-            expect(Array.from(migrated.passkeys.get('cred')!.publicKey)).toEqual([1, 2, 3])
+            // Passkeys are gone from the fork, but the migration still creates the table.
+            const table = internalDb.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'passkey_credentials'").get()
+            expect(table).toEqual({ name: 'passkey_credentials' })
         } finally { migrated.close() }
         log.mockClear()
         new Store(path).close()

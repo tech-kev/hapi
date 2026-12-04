@@ -34,7 +34,7 @@ export const hubCommand: CommandDefinition = {
                 process.env.HAPI_LISTEN_PORT = port
             }
             const { startHub } = await import('hapi-hub/startHub')
-            const hub = await startHub({ args: context.commandArgs })
+            const hub = await startHub()
             let shuttingDown = false
             const shutdown = async () => {
                 if (shuttingDown) {

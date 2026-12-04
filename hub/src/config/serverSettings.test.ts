@@ -10,22 +10,14 @@ function makeTempDir(): string {
 
 const PUSH_ENV_KEYS = [
     'FCM_SERVICE_ACCOUNT_PATH',
-    'HAPI_IOS_PUSH',
-    'HAPI_PUSH_RELAY_URL',
-    'APNS_KEY_P8_PATH',
-    'APNS_KEY_ID',
-    'APNS_TEAM_ID',
-    'APNS_BUNDLE_ID',
-    'APNS_ENV',
+    'HAPI_ANDROID_PUSH',
 ] as const
 
 describe('loadServerSettings', () => {
     let dir: string | null = null
-    const originalBackgroundOnly = process.env.SERVERCHAN_BACKGROUND_ONLY
     const originalPushEnv: Record<string, string | undefined> = {}
 
     beforeEach(() => {
-        delete process.env.SERVERCHAN_BACKGROUND_ONLY
         for (const key of PUSH_ENV_KEYS) {
             originalPushEnv[key] = process.env[key]
             delete process.env[key]
@@ -36,11 +28,6 @@ describe('loadServerSettings', () => {
         if (dir) {
             rmSync(dir, { recursive: true, force: true })
             dir = null
-        }
-        if (originalBackgroundOnly === undefined) {
-            delete process.env.SERVERCHAN_BACKGROUND_ONLY
-        } else {
-            process.env.SERVERCHAN_BACKGROUND_ONLY = originalBackgroundOnly
         }
         for (const key of PUSH_ENV_KEYS) {
             const previous = originalPushEnv[key]
@@ -100,64 +87,21 @@ describe('loadServerSettings', () => {
         dir = makeTempDir()
         const original = process.env.HAPI_ANDROID_PUSH
         try {
-            process.env.HAPI_ANDROID_PUSH = 'relay'
-            expect((await loadServerSettings(dir)).settings.androidPushMode).toBe('relay')
-            expect(JSON.parse(readFileSync(join(dir, 'settings.json'), 'utf8')).androidPushMode).toBe('relay')
+            process.env.HAPI_ANDROID_PUSH = 'fcm'
+            expect((await loadServerSettings(dir)).settings.androidPushMode).toBe('fcm')
+            expect(JSON.parse(readFileSync(join(dir, 'settings.json'), 'utf8')).androidPushMode).toBe('fcm')
             process.env.HAPI_ANDROID_PUSH = 'off'
             const overridden = await loadServerSettings(dir)
             expect(overridden.settings.androidPushMode).toBe('off')
             expect(overridden.sources.androidPushMode).toBe('env')
             delete process.env.HAPI_ANDROID_PUSH
             const restored = await loadServerSettings(dir)
-            expect(restored.settings.androidPushMode).toBe('relay')
+            expect(restored.settings.androidPushMode).toBe('fcm')
             expect(restored.sources.androidPushMode).toBe('file')
         } finally {
             if (original === undefined) delete process.env.HAPI_ANDROID_PUSH
             else process.env.HAPI_ANDROID_PUSH = original
         }
-    })
-
-    it('defaults ServerChan background-only mode to disabled', async () => {
-        dir = makeTempDir()
-
-        const result = await loadServerSettings(dir)
-
-        expect(result.settings.serverChanBackgroundOnly).toBe(false)
-        expect(result.sources.serverChanBackgroundOnly).toBe('default')
-    })
-
-    it('loads ServerChan background-only mode from settings.json', async () => {
-        dir = makeTempDir()
-        writeFileSync(join(dir, 'settings.json'), JSON.stringify({
-            serverChanBackgroundOnly: true
-        }))
-
-        const result = await loadServerSettings(dir)
-
-        expect(result.settings.serverChanBackgroundOnly).toBe(true)
-        expect(result.sources.serverChanBackgroundOnly).toBe('file')
-    })
-
-    it('loads ServerChan background-only mode with environment precedence', async () => {
-        dir = makeTempDir()
-        writeFileSync(join(dir, 'settings.json'), JSON.stringify({
-            serverChanBackgroundOnly: false
-        }))
-        process.env.SERVERCHAN_BACKGROUND_ONLY = 'true'
-
-        const result = await loadServerSettings(dir)
-
-        expect(result.settings.serverChanBackgroundOnly).toBe(true)
-        expect(result.sources.serverChanBackgroundOnly).toBe('env')
-    })
-
-    it('rejects a non-boolean ServerChan background-only setting', async () => {
-        dir = makeTempDir()
-        writeFileSync(join(dir, 'settings.json'), JSON.stringify({
-            serverChanBackgroundOnly: 'false'
-        }))
-
-        await expect(loadServerSettings(dir)).rejects.toThrow('serverChanBackgroundOnly must be a boolean')
     })
 
     it('defaults push settings to null', async () => {
@@ -166,7 +110,7 @@ describe('loadServerSettings', () => {
         const result = await loadServerSettings(dir)
 
         expect(result.settings.fcmServiceAccountPath).toBeNull()
-        expect(result.settings.iosPushMode).toBeNull()
+        expect(result.settings.androidPushMode).toBeNull()
         expect(result.sources.fcmServiceAccountPath).toBe('default')
     })
 
@@ -191,14 +135,19 @@ describe('loadServerSettings', () => {
         dir = makeTempDir()
         writeFileSync(join(dir, 'settings.json'), JSON.stringify({
             fcmServiceAccountPath: '~/.hapi/sa.json',
-            iosPushMode: 'off'
+            androidPushMode: 'off',
+            // Removed features: ignored, left in the file.
+            iosPushMode: 'relay',
+            telegramBotToken: 'legacy'
         }))
 
         const result = await loadServerSettings(dir)
 
         expect(result.settings.fcmServiceAccountPath).toBe('~/.hapi/sa.json')
         expect(result.sources.fcmServiceAccountPath).toBe('file')
-        expect(result.settings.iosPushMode).toBe('off')
-        expect(result.sources.iosPushMode).toBe('file')
+        expect(result.settings.androidPushMode).toBe('off')
+        expect(result.sources.androidPushMode).toBe('file')
+        expect('iosPushMode' in result.settings).toBe(false)
+        expect(JSON.parse(readFileSync(join(dir, 'settings.json'), 'utf8')).telegramBotToken).toBe('legacy')
     })
 })

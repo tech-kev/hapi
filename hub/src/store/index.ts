@@ -15,8 +15,7 @@ import { ScratchlistStore } from './scratchlistStore'
 import { SessionJobsStore } from './sessionJobsStore'
 import { SessionRedirectStore } from './sessionRedirectStore'
 import { SessionStore } from './sessionStore'
-import { UserStore } from './userStore'
-import { PASSKEY_CREDENTIALS_TABLE_SQL, PasskeyStore } from './passkeyStore'
+import { PASSKEY_CREDENTIALS_TABLE_SQL } from './passkeyStore'
 import { TurnStore } from './turnStore'
 import { UsageStore } from './usageStore'
 import { WorkGraphStore } from './workGraphStore'
@@ -37,7 +36,6 @@ export type {
     StoredScratchlistEntry,
     StoredSessionJob,
     StoredSession,
-    StoredUser,
     VersionedUpdateResult
 } from './types'
 export type { CancelQueuedMessageResult, LookupQueuedMessageResult } from './messages'
@@ -48,9 +46,6 @@ export { FcmStore } from './fcmStore'
 export { ScratchlistStore } from './scratchlistStore'
 export { SessionJobsStore } from './sessionJobsStore'
 export { SessionStore } from './sessionStore'
-export { UserStore } from './userStore'
-export { PasskeyStore } from './passkeyStore'
-export type { StoredPasskeyCredential } from './passkeyStore'
 export { TurnStore } from './turnStore'
 export type { SessionTurn, SessionTurnEndReason, SessionTurnTrigger } from './turns'
 export { UsageStore } from './usageStore'
@@ -92,8 +87,6 @@ export class Store {
     readonly sessions: SessionStore
     readonly machines: MachineStore
     readonly messages: MessageStore
-    readonly users: UserStore
-    readonly passkeys: PasskeyStore
     readonly push: PushStore
     readonly fcm: FcmStore
     readonly scratchlist: ScratchlistStore
@@ -150,8 +143,6 @@ export class Store {
         this.sessions = new SessionStore(this.db)
         this.machines = new MachineStore(this.db)
         this.messages = new MessageStore(this.db)
-        this.users = new UserStore(this.db)
-        this.passkeys = new PasskeyStore(this.db)
         this.push = new PushStore(this.db)
         this.fcm = new FcmStore(this.db)
         this.scratchlist = new ScratchlistStore(this.db)

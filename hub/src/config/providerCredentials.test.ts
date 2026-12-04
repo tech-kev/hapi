@@ -354,17 +354,17 @@ describe('providerCredentials', () => {
         await Promise.all([
             updateTranscriptionCredentials(dir, { openai: 'race-openai' }),
             updateSettings(settingsFile, (settings) => ({
-                settings: { ...settings, relayAuthKey: 'race-relay' },
+                settings: { ...settings, machineIdConfirmedByServer: true },
                 result: undefined,
             })),
         ])
 
         const saved = JSON.parse(readFileSync(settingsFile, 'utf8')) as {
             providerCredentials?: Record<string, string>
-            relayAuthKey?: string
+            machineIdConfirmedByServer?: boolean
         }
         expect(saved.providerCredentials?.OPENAI_API_KEY).toBe('race-openai')
-        expect(saved.relayAuthKey).toBe('race-relay')
+        expect(saved.machineIdConfirmedByServer).toBe(true)
         expect(getProviderEnvironment().OPENAI_API_KEY).toBe('race-openai')
         expect(process.env.OPENAI_API_KEY).toBeUndefined()
     })

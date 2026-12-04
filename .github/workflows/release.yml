@@ -37,7 +37,6 @@ jobs:
                       echo "::error::tag $GITHUB_REF_NAME does not match cli/package.json version $version"; exit 1; }
             - name: Build web and binary
               run: |
-                  if [ -f hub/scripts/download-tunwg.ts ]; then bun run download:tunwg; fi
                   bun run build:web
                   (cd hub && bun run generate:embedded-web-assets)
                   (cd cli && bun run scripts/build-executable.ts --with-web-assets --target bun-linux-x64-baseline --outdir dist-exe)

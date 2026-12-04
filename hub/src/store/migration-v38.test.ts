@@ -14,7 +14,7 @@ it('adds preferences_json to fcm_devices when upgrading a v37 database', () => {
         const pushKey = Buffer.alloc(32, 7).toString('base64')
         seed.fcm.upsertDevice('default', {
             token: 'apns-existing',
-            platform: 'ios',
+            platform: 'ios' as never,
             deviceId: 'iphone-existing',
             pushKey
         })
@@ -34,7 +34,7 @@ it('adds preferences_json to fcm_devices when upgrading a v37 database', () => {
             const internalDb = (migrated as unknown as { db: Database }).db
             expect((internalDb.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(38)
 
-            const devices = migrated.fcm.getDevicesByNamespace('default', ['ios'])
+            const devices = migrated.fcm.getDevicesByNamespace('default', ['ios' as never])
             expect(devices).toHaveLength(1)
             expect(devices[0]).toMatchObject({
                 token: 'apns-existing',
@@ -45,12 +45,12 @@ it('adds preferences_json to fcm_devices when upgrading a v37 database', () => {
 
             migrated.fcm.upsertDevice('default', {
                 token: 'apns-existing',
-                platform: 'ios',
+                platform: 'ios' as never,
                 deviceId: 'iphone-existing',
                 pushKey,
                 preferences: { ready: false, modelError: true }
             })
-            expect(migrated.fcm.getDevicesByNamespace('default', ['ios'])[0].preferences).toEqual({
+            expect(migrated.fcm.getDevicesByNamespace('default', ['ios' as never])[0].preferences).toEqual({
                 ready: false,
                 permissionRequest: true,
                 inputRequest: true,

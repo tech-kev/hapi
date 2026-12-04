@@ -14,30 +14,18 @@ export interface Settings {
         privateKey: string
     }
     // Server configuration (persisted from environment variables)
-    telegramBotToken?: string
-    telegramNotification?: boolean
-    serverChanSendKey?: string
-    serverChanNotification?: boolean
-    serverChanBackgroundOnly?: boolean
     listenHost?: string
     listenPort?: number
     publicUrl?: string
     corsOrigins?: string[]
     /** Opt-in GitHub PR awareness for sessions (tiann/hapi#1162). Default off. */
     githubPrAwareness?: boolean
-    // Push delivery (FCM + iOS/APNs) — persisted from env like the rest of
-    // this section; interpreted by fcmConfig.ts / iosPushConfig.ts.
+    // Android push (direct FCM) — persisted from env like the rest of this
+    // section; interpreted by fcmConfig.ts / androidPushConfig.ts. Old
+    // settings files may still carry removed keys (telegram*, serverChan*,
+    // iosPush*, apns*, relayAuthKey); they are ignored and left in place.
     androidPushMode?: string
     fcmServiceAccountPath?: string
-    iosPushMode?: string
-    iosPushRelayUrl?: string
-    apnsKeyP8Path?: string
-    apnsKeyId?: string
-    apnsTeamId?: string
-    apnsBundleId?: string
-    apnsEnv?: string
-    /** Per-hub relay auth key issued by the relay server (/issue) */
-    relayAuthKey?: string
     /**
      * When true, CLI injects the AGENT_NOTIFY_SUMMARY trailing-line contract
      * into supported flavor system / developer instructions. Default off.

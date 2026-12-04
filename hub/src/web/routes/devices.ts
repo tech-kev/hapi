@@ -28,11 +28,11 @@ const pushPreferencesSchema = z.object({
 
 const registerSchema = z.object({
     token: z.string().min(1),
-    platform: z.enum(['phone', 'wear', 'ios']),
+    platform: z.enum(['phone', 'wear']),
     deviceId: z.string().min(1).max(128),
     /**
-     * Base64 of 32 device-generated random bytes. Required for iOS;
-     * optional for phone (old direct-FCM clients), ignored for Wear.
+     * Base64 of 32 device-generated random bytes. Optional for phone (the
+     * relay-era envelope key; direct FCM does not need it), ignored for Wear.
      */
     pushKey: z.string().optional(),
     /**
@@ -48,7 +48,7 @@ const registerSchema = z.object({
         ctx.addIssue({
             code: 'custom',
             path: ['pushKey'],
-            message: 'pushKey must be base64 of exactly 32 bytes (required for ios)'
+            message: 'pushKey must be base64 of exactly 32 bytes'
         })
     }
 })

@@ -3,15 +3,11 @@
 
 # Build output
 **/dist/
-**/.vitepress/cache/
 **/dist-exe/
 **/*.tsbuildinfo
 hub/src/web/embeddedAssets.generated.ts
 hub/src/generated/
 
-# Downloaded tools (fetched at build time)
-shared/tools/tunwg/tunwg-*
-shared/tools/tunwg/*.exe
 
 # Env files (can contain secrets)
 **/.env

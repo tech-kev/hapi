@@ -52,11 +52,11 @@ describe('schema migrations through v33', () => {
             // And the migrated DB accepts new iOS rows.
             migrated.fcm.upsertDevice('default', {
                 token: 'a1b2',
-                platform: 'ios',
+                platform: 'ios' as never,
                 deviceId: 'iphone-1',
                 pushKey: Buffer.alloc(32, 7).toString('base64')
             })
-            expect(migrated.fcm.getDevicesByNamespace('default', ['ios'])).toHaveLength(1)
+            expect(migrated.fcm.getDevicesByNamespace('default', ['ios' as never])).toHaveLength(1)
         } finally {
             columnsStatement.finalize()
             versionStatement.finalize()

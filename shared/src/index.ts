@@ -54,4 +54,3 @@ export type {
 } from './schemas'
 export type * from './types'
 
-export * from './passkey'

@@ -19,8 +19,6 @@ export function createAuthMiddleware(jwtSecret: Uint8Array): MiddlewareHandler<W
         const path = c.req.path
         if (
             path === '/api/auth'
-            || path === '/api/bind'
-            || path === '/api/passkey/login/verify'
         ) {
             await next()
             return

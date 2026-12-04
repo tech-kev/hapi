@@ -60,14 +60,6 @@ export type StoredMessage = {
     deliveryState?: MessageDeliveryState
 }
 
-export type StoredUser = {
-    id: number
-    platform: string
-    platformUserId: string
-    namespace: string
-    createdAt: number
-}
-
 export type StoredPushSubscription = {
     id: number
     namespace: string
@@ -77,7 +69,8 @@ export type StoredPushSubscription = {
     createdAt: number
 }
 
-export type NativeDevicePlatform = 'phone' | 'wear' | 'ios'
+// Legacy rows may still say 'ios'; delivery only selects phone/wear.
+export type NativeDevicePlatform = 'phone' | 'wear'
 
 export type NativePushPreferences = {
     ready: boolean

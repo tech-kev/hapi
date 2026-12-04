@@ -46,7 +46,7 @@ describe('sessionSummaryContract setting', () => {
         await writeSettings(settingsFile, {
             cliApiToken: 'keep-me',
             machineId: 'machine-1',
-            relayAuthKey: 'relay-keep',
+            machineIdConfirmedByServer: true,
             listenPort: 3006
         })
 
@@ -68,14 +68,14 @@ describe('sessionSummaryContract setting', () => {
         const raw = JSON.parse(await readFile(settingsFile, 'utf8')) as {
             cliApiToken?: string
             machineId?: string
-            relayAuthKey?: string
+            machineIdConfirmedByServer?: boolean
             listenPort?: number
             publicUrl?: string
             sessionSummaryContract?: boolean
         }
         expect(raw.cliApiToken).toBe('keep-me')
         expect(raw.machineId).toBe('machine-1')
-        expect(raw.relayAuthKey).toBe('relay-keep')
+        expect(raw.machineIdConfirmedByServer).toBe(true)
         expect(raw.listenPort).toBe(3006)
         expect(raw.publicUrl).toBe('https://example.test')
         expect(raw.sessionSummaryContract).toBe(true)

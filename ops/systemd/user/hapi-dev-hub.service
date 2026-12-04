@@ -6,7 +6,7 @@ After=network-online.target
 Type=simple
 EnvironmentFile=/etc/hapi/dev.env
 Environment=PATH=%h/.npm-global/bin:%h/.bun/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin
-ExecStart=/opt/hapi/dev/current/hapi hub --no-relay
+ExecStart=/opt/hapi/dev/current/hapi hub
 Restart=always
 RestartSec=5
 

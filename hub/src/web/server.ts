@@ -15,13 +15,6 @@ import { decodeVoiceSystemPromptParam } from '../voiceSystemPromptParam'
 import type { SyncEngine } from '../sync/syncEngine'
 import { createAuthMiddleware, type WebAppEnv } from './middleware/auth'
 import { createAuthRoutes } from './routes/auth'
-import { createBindRoutes } from './routes/bind'
-import {
-    createPasskeyLoginRoutes,
-    createPasskeyManagementRoutes,
-    nativePasskeyConfigFromEnv,
-    PasskeyChallengeStore
-} from './routes/passkey'
 import { createEventsRoutes } from './routes/events'
 import { createFeaturesRoutes } from './routes/features'
 import { createSessionsRoutes } from './routes/sessions'
@@ -319,8 +312,6 @@ export function createWebApp(options: {
     corsOrigins?: string[]
     embeddedAssetMap: Map<string, EmbeddedWebAsset> | null
     distDir?: string
-    relayMode?: boolean
-    officialWebUrl?: string
     hubId?: string
 }): Hono<WebAppEnv> {
     const app = new Hono<WebAppEnv>()
@@ -382,21 +373,10 @@ export function createWebApp(options: {
 
     app.route('/cli', createCliRoutes(options.getSyncEngine))
 
-    app.route('/api', createAuthRoutes(options.jwtSecret, options.store))
-    app.route('/api', createBindRoutes(options.jwtSecret, options.store))
-    const passkeyDeps = {
-        jwtSecret: options.jwtSecret,
-        store: options.store,
-        corsOrigins: () => corsOrigins,
-        hubUrl: () => configuration.publicUrl,
-        challenges: new PasskeyChallengeStore(),
-        native: nativePasskeyConfigFromEnv()
-    }
-    app.route('/api', createPasskeyLoginRoutes(passkeyDeps))
+    app.route('/api', createAuthRoutes(options.jwtSecret))
 
     app.use('/api/*', createAuthMiddleware(options.jwtSecret))
     app.route('/api', createFeaturesRoutes())
-    app.route('/api', createPasskeyManagementRoutes(passkeyDeps))
     app.route('/api', createEventsRoutes(options.getSseManager, options.getSyncEngine, options.getVisibilityTracker))
     app.route('/api', createSessionsRoutes(options.getSyncEngine))
     app.route('/api', createMessagesRoutes(options.getSyncEngine))
@@ -433,30 +413,6 @@ export function createWebApp(options: {
     // Path is intentionally NOT `/api/events` — that route is the SSE stream.
     app.route('/api', createWorkGraphRoutes(options.store))
 
-    // Skip static serving in relay mode, show helpful message on root
-    if (options.relayMode) {
-        const officialUrl = options.officialWebUrl || 'https://app.hapi.run'
-        app.get('/', (c) => {
-            return c.html(`<!DOCTYPE html>
-<html>
-<head><meta charset="utf-8"><title>HAPI Hub</title></head>
-<body style="font-family: system-ui; padding: 2rem; max-width: 600px;">
-<h1>HAPI Hub</h1>
-<p>This hub is running in relay mode. Please use the official web app:</p>
-<p><a href="${officialUrl}">${officialUrl}</a></p>
-<details>
-<summary>Why am I seeing this?</summary>
-<p style="margin-top: 0.5rem; color: #666;">
-When relay mode is enabled, all traffic flows through our relay infrastructure with end-to-end encryption.
-To reduce bandwidth and improve performance, the frontend is served separately
-from GitHub Pages instead of through the relay tunnel.
-</p>
-</details>
-</body>
-</html>`)
-        })
-        return app
-    }
 
     if (options.embeddedAssetMap) {
         const embeddedAssetMap = options.embeddedAssetMap
@@ -585,8 +541,6 @@ export async function startWebServer(options: {
     vapidPublicKey: string
     socketEngine: SocketEngine
     corsOrigins?: string[]
-    relayMode?: boolean
-    officialWebUrl?: string
     hubId?: string
 }): Promise<BunServer<WebSocketData>> {
     const isCompiled = isBunCompiled()
@@ -600,8 +554,6 @@ export async function startWebServer(options: {
         vapidPublicKey: options.vapidPublicKey,
         corsOrigins: options.corsOrigins,
         embeddedAssetMap,
-        relayMode: options.relayMode,
-        officialWebUrl: options.officialWebUrl,
         hubId: options.hubId
     })
 
