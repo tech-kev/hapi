@@ -25,6 +25,9 @@ jobs:
             - run: bun install --frozen-lockfile
             - name: Typecheck
               run: bun run typecheck
+            # windowsProcessTree.pwsh.test.ts refuses to skip silently on CI.
+            - name: Pull PowerShell image
+              run: docker pull mcr.microsoft.com/powershell:latest
             # Suites share /tmp/hapi-test-config.json: run them one after another.
             - name: Test cli
               run: bun run test:cli
