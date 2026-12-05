@@ -1,9 +1,11 @@
 package app.hapi.companion.fcm
 
 import android.app.Notification
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.Bundle
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.RemoteInput
@@ -12,6 +14,7 @@ import app.hapi.companion.R
 import app.hapi.data.push.PushPayload
 import app.hapi.data.push.PushSeverity
 import app.hapi.data.push.PushType
+import app.hapi.data.push.notificationBelongsToSession
 
 /**
  * Builds and updates the OS notifications behind FCM pushes (B-M4a).
@@ -28,6 +31,11 @@ import app.hapi.data.push.PushType
  *    [SendMessageWorker]; plus a mark-as-read style Dismiss.
  *
  * Unknown types / contract versions render title+body with tap-to-open only.
+ *
+ * Withdrawal (SOF-80): every notification carries its session id in the
+ * extras, so [cancelSession] can clear a session's notifications regardless
+ * of type or hub-supplied tag — on a hub `dismiss` push (read elsewhere) and
+ * when the session's chat is shown in this app.
  */
 object PushNotifications {
 
@@ -63,7 +71,7 @@ object PushNotifications {
             when (payload.type) {
                 PushType.PERMISSION_REQUEST -> addPermissionActions(context, builder, payload)
                 PushType.READY -> addReplyActions(context, builder, payload)
-                PushType.INPUT_REQUEST, PushType.MODEL_ERROR, null -> Unit
+                PushType.INPUT_REQUEST, PushType.MODEL_ERROR, PushType.DISMISS, null -> Unit
             }
         }
 
@@ -117,12 +125,39 @@ object PushNotifications {
         NotificationManagerCompat.from(context).cancel(tag, NOTIFICATION_ID)
     }
 
+    /**
+     * SOF-80: cancels every notification of [sessionId] (ready, permission,
+     * question, model error). In-progress action states (ongoing, a worker is
+     * still sending Allow/Deny/Reply) are left alone: the worker replaces them
+     * with its result anyway.
+     */
+    fun cancelSession(context: Context, sessionId: String) {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        val active = try {
+            manager.activeNotifications
+        } catch (_: RuntimeException) {
+            return
+        }
+        for (posted in active) {
+            if (posted.id != NOTIFICATION_ID || posted.isOngoing) continue
+            val extraSessionId = posted.notification.extras?.getString(EXTRA_SESSION_ID)
+            if (notificationBelongsToSession(posted.tag, extraSessionId, sessionId)) {
+                manager.cancel(posted.tag, posted.id)
+            }
+        }
+    }
+
     // ------------------------------------------------------------- helpers --
 
     private fun baseBuilder(context: Context, channelId: String, sessionId: String?) =
         NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.drawable.ic_stat_hapi)
-            .apply { sessionId?.let { setContentIntent(openSessionIntent(context, it)) } }
+            .apply {
+                sessionId?.let {
+                    setContentIntent(openSessionIntent(context, it))
+                    addExtras(Bundle().apply { putString(EXTRA_SESSION_ID, it) })
+                }
+            }
 
     private fun notify(context: Context, tag: String, notification: Notification) {
         val manager = NotificationManagerCompat.from(context)

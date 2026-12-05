@@ -258,4 +258,40 @@ class PushPayloadTest {
         assertFalse(shouldSuppressPush(appForeground = true, openChatSessionId = "s2", payloadSessionId = "s1"))
         assertFalse(shouldSuppressPush(appForeground = true, openChatSessionId = null, payloadSessionId = "s1"))
     }
+
+    // ------------------------------------------------------ dismiss (SOF-80) --
+
+    @Test
+    fun `dismiss parses as a silent withdrawal without actions`() {
+        val payload = PushPayload.parse(
+            mapOf(
+                "type" to "dismiss",
+                "sessionId" to "11111111-2222-3333-4444-555555555555",
+                "sessionName" to "",
+                "url" to "/sessions/11111111-2222-3333-4444-555555555555",
+                "title" to "",
+                "body" to "",
+                "contractVersion" to "1",
+            ),
+        )!!
+
+        assertEquals(PushType.DISMISS, payload.type)
+        assertTrue(payload.isDismiss)
+        assertFalse(payload.supportsActions)
+        assertEquals("11111111-2222-3333-4444-555555555555", payload.sessionId)
+        assertFalse(PushPayload.parse(permissionData())!!.isDismiss)
+    }
+
+    @Test
+    fun `notification ownership prefers the session extra and falls back to the tag`() {
+        val id = "11111111-2222-3333-4444-555555555555"
+        assertTrue(notificationBelongsToSession(tag = "ready-$id", extraSessionId = id, sessionId = id))
+        assertTrue(notificationBelongsToSession(tag = "custom", extraSessionId = id, sessionId = id))
+        assertFalse(notificationBelongsToSession(tag = "ready-$id", extraSessionId = "other", sessionId = id))
+        // Posted by an older app version: no extra, tag carries the session id.
+        assertTrue(notificationBelongsToSession(tag = "model-error-$id-evt-1", extraSessionId = null, sessionId = id))
+        assertFalse(notificationBelongsToSession(tag = "ready-other", extraSessionId = null, sessionId = id))
+        assertFalse(notificationBelongsToSession(tag = null, extraSessionId = null, sessionId = id))
+        assertFalse(notificationBelongsToSession(tag = "ready-", extraSessionId = null, sessionId = ""))
+    }
 }

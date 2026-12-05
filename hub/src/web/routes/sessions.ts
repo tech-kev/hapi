@@ -485,6 +485,19 @@ export function createSessionsRoutes(
         return c.json(result, result.status === 'invalid' ? 400 : result.status === 'conflict' ? 409 : 200)
     })
 
+    // SOF-80: a client shows this session's transcript including its tail.
+    // Unlike read-state this also fires when nothing new arrived since the
+    // last read (e.g. a pending permission request), so the hub can withdraw
+    // phone notifications. Pure signal: no state is stored.
+    app.post('/sessions/:id/viewed', (c) => {
+        const engine = requireSyncEngine(c, getSyncEngine)
+        if (engine instanceof Response) return engine
+        const access = requireSessionFromParam(c, engine)
+        if (access instanceof Response) return access
+        engine.markSessionViewed(access.sessionId)
+        return c.json({ ok: true })
+    })
+
     app.get('/sessions/:id/export', (c) => {
         const engine = requireSyncEngine(c, getSyncEngine)
         if (engine instanceof Response) {

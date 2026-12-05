@@ -34,6 +34,11 @@ class HapiFirebaseMessagingService : FirebaseMessagingService() {
     override fun onMessageReceived(message: RemoteMessage) {
         val graph = appGraph
         val payload = graph.pushMessageDecoder.decode(message.data) ?: return
+        // SOF-80: the session was read on another client — withdraw, never post.
+        if (payload.isDismiss) {
+            PushNotifications.cancelSession(this, payload.sessionId)
+            return
+        }
         if (shouldSuppressPush(graph.foreground, graph.openChatSessionId.value, payload.sessionId)) {
             return
         }

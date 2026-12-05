@@ -67,6 +67,7 @@ import { getDraftAttachments } from '@/lib/composer-attachment-drafts'
 import { refreshSessionDetailPreservingActive } from '@/lib/session-detail-optimistic'
 import { inactiveSessionCanResume } from '@/lib/sessionResume'
 import { configureSessionReadState, observeSessionReadStates } from '@/lib/sessionLastSeen'
+import { configureSessionViewedReporter } from '@/lib/sessionNotifications'
 import { useSessionBrowserTitle } from '@/hooks/useSessionBrowserTitle'
 import { getMergedSessionRedirectId, getSupersedingSessionId, prepareFollowSupersedingSession, shouldFollowSupersedingSession } from '@/routes/sessions/followSupersedingSession'
 import { migrateSuppressedSendError } from '@/lib/suppressed-send-error'
@@ -250,6 +251,10 @@ function SessionsPage() {
             return api.updateSessionReadState(id, request)
         })
     }, [api, readStateScope])
+    useEffect(() => {
+        if (!api) return
+        return configureSessionViewedReporter((id) => api.markSessionViewed(id))
+    }, [api])
     useEffect(() => {
         if (isLoading || error) {
             return

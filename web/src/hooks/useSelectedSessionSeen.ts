@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, type RefObject } from 'react'
 import { followSessionTail, markRenderedSessionSeen, pendingUnreadId } from '@/lib/sessionLastSeen'
+import { reportSessionViewed } from '@/lib/sessionNotifications'
 import { useDocumentVisibility } from './useDocumentVisibility'
 
 function tailIsVisible(viewport: HTMLElement, messages: HTMLElement): boolean {
@@ -38,6 +39,8 @@ export function useSelectedSessionSeen(
         type Receipt = { revision: number; version: number | undefined; localUnread: string | undefined }
         let scheduledRevision: number | undefined
         let ready: Receipt | undefined
+        // SOF-80: once per opening/return to the tab, even with nothing new to read.
+        let viewedReported = false
         const frames = new Set<number>()
         const nextFrame = (callback: () => void) => {
             const frame = requestAnimationFrame(() => { frames.delete(frame); callback() })
@@ -50,6 +53,10 @@ export function useSelectedSessionSeen(
                 return
             }
             stopFollowing ??= followSessionTail(sessionId)
+            if (!viewedReported) {
+                viewedReported = true
+                reportSessionViewed(sessionId)
+            }
             const revision = latest.current.renderedRevision
             if (revision === undefined) return
             if (ready) {

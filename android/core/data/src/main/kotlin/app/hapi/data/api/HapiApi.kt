@@ -352,6 +352,14 @@ class HapiApi internal constructor(
         request<Unit>("POST", url("api", "sessions", sessionId, "abort").build(), EMPTY_JSON)
     }
 
+    /**
+     * `POST /api/sessions/:id/viewed` (SOF-80) — the chat is on screen; the hub
+     * withdraws this session's notifications on other devices. No state change.
+     */
+    suspend fun markSessionViewed(sessionId: String) {
+        request<Unit>("POST", url("api", "sessions", sessionId, "viewed").build(), EMPTY_JSON)
+    }
+
     /** `POST /api/sessions/:id/switch` — hand a terminal-controlled session to remote control. */
     suspend fun switchSession(sessionId: String) {
         request<Unit>("POST", url("api", "sessions", sessionId, "switch").build(), EMPTY_JSON)

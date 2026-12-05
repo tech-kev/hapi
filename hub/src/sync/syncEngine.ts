@@ -203,6 +203,8 @@ export class SyncEngine {
     private inactivityTimer: NodeJS.Timeout | null = null
     /** Sessions that emitted `session-ready`. */
     private readonly sessionReadyIds = new Set<string>()
+    /** SOF-80: listeners for "a client has read this session" (see `onSessionRead`). */
+    private readonly sessionReadListeners = new Set<(sessionId: string) => void>()
     /** Same-ID PTY rows with a resume currently in flight. */
     private readonly ptyResumeInFlightIds = new Set<string>()
     /** PTY rows kept fail-closed after a metadata write/clear failure. */
@@ -353,6 +355,31 @@ export class SyncEngine {
 
     subscribe(listener: SyncEventListener): () => void {
         return this.eventPublisher.subscribe(listener)
+    }
+
+    /**
+     * SOF-80: fires when a client has read a session up to its latest content
+     * - a `read` read-state update that leaves nothing unread, or an explicit
+     * `markSessionViewed` (open transcript showing its tail). Hub-internal
+     * only: not a SyncEvent, never forwarded to SSE clients.
+     */
+    onSessionRead(listener: (sessionId: string) => void): () => void {
+        this.sessionReadListeners.add(listener)
+        return () => { this.sessionReadListeners.delete(listener) }
+    }
+
+    markSessionViewed(sessionId: string): void {
+        this.emitSessionRead(sessionId)
+    }
+
+    private emitSessionRead(sessionId: string): void {
+        for (const listener of this.sessionReadListeners) {
+            try {
+                listener(sessionId)
+            } catch (error) {
+                console.error('[SyncEngine] session-read listener failed:', error)
+            }
+        }
     }
 
     private resolveNamespace(event: SyncEvent): string | undefined {
@@ -870,7 +897,13 @@ export class SyncEngine {
 
     updateReadState(sessionId: string, namespace: string, request: SessionReadStateRequest) {
         const result = this.store.sessions.updateReadState(sessionId, namespace, request)
-        if (result?.status === 'ok') this.sessionCache.syncReadState(sessionId)
+        if (result?.status === 'ok') {
+            this.sessionCache.syncReadState(sessionId)
+            if (request.type === 'read' && !result.readState.manualUnread
+                && result.readState.readRevision >= result.contentRevision) {
+                this.emitSessionRead(sessionId)
+            }
+        }
         return result
     }
 

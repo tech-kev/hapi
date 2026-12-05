@@ -127,6 +127,15 @@ class HapiApiTest {
         assertEquals("""{"planId":"plan:thread:turn:item"}""", request.body.readUtf8())
     }
 
+    @Test fun `viewed signal posts an empty body to the session route`() = runBlocking {
+        server.enqueue(ok("""{"ok":true}"""))
+        session.api.markSessionViewed("session/1")
+        val request = server.takeRequest()
+        assertEquals("POST", request.method)
+        assertEquals("/api/sessions/session%2F1/viewed", request.path)
+        assertEquals("{}", request.body.readUtf8())
+    }
+
     @Test fun `uncertain plan implementation reports its error without automatic resubmission`() = runBlocking {
         for ((status, code) in listOf(409 to "stale_plan", 409 to "unavailable", 500 to "failed", 503 to "indeterminate")) {
             server.enqueue(MockResponse().setResponseCode(status).setBody("""{"ok":false,"code":"$code","error":"Not confirmed"}"""))

@@ -662,4 +662,88 @@ describe('FcmNotificationChannel', () => {
 
         expect(gate.sent).toBe(false)
     })
+
+    describe('dismissSession (SOF-80)', () => {
+        function createRecordingChannel(results: Array<{ sent: number; failed: number }> = []) {
+            const sent: FcmSendPayload[] = []
+            const channel = new FcmNotificationChannel(
+                {
+                    sendToNamespace: async (_namespace: string, payload: FcmSendPayload) => {
+                        sent.push(payload)
+                        const next = results.shift() ?? { sent: 1, failed: 0 }
+                        return { ...next, invalidTokens: [] }
+                    }
+                } as never,
+                { sendToast: async () => 0 } as never,
+                { hasVisibleConnection: () => false } as never,
+                undefined,
+                'hub-1'
+            )
+            return { channel, sent }
+        }
+
+        it('sends one silent dismiss after a delivered notification is read', async () => {
+            const { channel, sent } = createRecordingChannel()
+            const session = createSession()
+
+            await channel.sendReady(session)
+            await channel.dismissSession(session)
+            await channel.dismissSession(session)
+
+            expect(sent).toHaveLength(2)
+            const dismiss = sent[1]
+            expect(dismiss.data.type).toBe('dismiss')
+            expect(dismiss.data.sessionId).toBe('session-ready')
+            expect(dismiss.data.contractVersion).toBe('1')
+            expect(dismiss.data.hubId).toBe('hub-1')
+            expect(dismiss.priority).toBe('normal')
+        })
+
+        it('sends nothing when no notification was delivered since the last read', async () => {
+            const { channel, sent } = createRecordingChannel([{ sent: 0, failed: 0 }])
+            const session = createSession()
+
+            await channel.dismissSession(session)
+            // A notification that reached no device leaves nothing to withdraw.
+            await channel.sendReady(session)
+            await channel.dismissSession(session)
+
+            expect(sent.map((payload) => payload.data.type)).toEqual(['ready'])
+        })
+
+        it('re-arms after the next notification and only for that session', async () => {
+            const { channel, sent } = createRecordingChannel()
+            const first = createSession()
+            const other = createSession({ id: 'session-other' })
+
+            await channel.sendReady(first)
+            await channel.dismissSession(other)
+            await channel.dismissSession(first)
+            await channel.sendPermissionRequest(first)
+            await channel.dismissSession(first)
+
+            expect(sent.map((payload) => `${payload.data.type}:${payload.data.sessionId}`)).toEqual([
+                'ready:session-ready',
+                'dismiss:session-ready',
+                'permission-request:session-ready',
+                'dismiss:session-ready'
+            ])
+        })
+
+        it('keeps the session pending when the dismiss reached no device', async () => {
+            const { channel, sent } = createRecordingChannel([
+                { sent: 1, failed: 0 },
+                { sent: 0, failed: 1 },
+                { sent: 1, failed: 0 }
+            ])
+            const session = createSession()
+
+            await channel.sendReady(session)
+            await channel.dismissSession(session)
+            await channel.dismissSession(session)
+            await channel.dismissSession(session)
+
+            expect(sent.map((payload) => payload.data.type)).toEqual(['ready', 'dismiss', 'dismiss'])
+        })
+    })
 })

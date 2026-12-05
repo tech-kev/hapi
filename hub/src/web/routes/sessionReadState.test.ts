@@ -39,3 +39,43 @@ it('shares monotonic read state over REST and namespace-scoped SSE without touch
         expect(store.sessions.getSession(session.id)?.updatedAt).toBe(at)
     } finally { engine.stop(); store.close() }
 })
+
+it('signals a session read only when nothing stays unread, plus explicit views (SOF-80)', async () => {
+    const store = new Store(':memory:')
+    const engine = new SyncEngine(store, {} as never, new RpcRegistry(), { broadcast: () => {} } as never)
+    try {
+        const session = engine.getOrCreateSession('tag', { path: '/tmp', host: 'mac' }, null, 'alice')
+        for (const localId of ['one', 'two']) {
+            const message = store.messages.addMessage(session.id, { role: 'agent', content: { type: 'codex', data: { type: 'message', message: `answer ${localId}` } } }, localId)
+            engine.handleRealtimeEvent({ type: 'message-received', sessionId: session.id, message })
+        }
+        expect(engine.getSession(session.id)?.contentRevision).toBe(2)
+        const reads: string[] = []
+        const unsubscribe = engine.onSessionRead((id) => reads.push(id))
+        const app = new Hono<WebAppEnv>()
+        app.use('*', async (c, next) => { c.set('namespace', c.req.header('test-namespace') ?? 'alice'); await next() })
+        app.route('/api', createSessionsRoutes(() => engine))
+        const send = (body: unknown) => app.request(`/api/sessions/${session.id}/read-state`, {
+            method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body)
+        })
+        const view = (namespace = 'alice') => app.request(`/api/sessions/${session.id}/viewed`, {
+            method: 'POST', headers: { 'test-namespace': namespace }
+        })
+
+        // Partial read: newer output is still unread, nothing to withdraw yet.
+        expect((await send({ type: 'read', readRevision: 1, expectedVersion: 0 })).status).toBe(200)
+        expect(reads).toEqual([])
+        expect((await send({ type: 'read', readRevision: 2, expectedVersion: 1 })).status).toBe(200)
+        expect(reads).toEqual([session.id])
+        expect((await send({ type: 'unread', expectedVersion: 2 })).status).toBe(200)
+        expect(reads).toEqual([session.id])
+
+        expect((await view('bob')).status).toBe(403)
+        expect((await view()).status).toBe(200)
+        expect(reads).toEqual([session.id, session.id])
+
+        unsubscribe()
+        expect((await view()).status).toBe(200)
+        expect(reads).toHaveLength(2)
+    } finally { engine.stop(); store.close() }
+})

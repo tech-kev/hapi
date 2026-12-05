@@ -50,6 +50,13 @@ export type NotificationChannel = {
         notification: ModelErrorNotification,
         ctx?: NotificationSendContext
     ) => Promise<ModelErrorSendOutcome>
+    /**
+     * Optional (SOF-80). A client read the session (read-state reached the
+     * latest content, or the open transcript showed its tail). Channels that
+     * can withdraw notifications they delivered for this session do so here;
+     * they must stay silent when they delivered nothing since the last read.
+     */
+    dismissSession?: (session: Session) => Promise<void>
 }
 
 export type NotificationHubOptions = {

@@ -41,6 +41,7 @@ export class NotificationHub {
     /** In-flight notifiedAt persistence tasks (delivery already succeeded). */
     private readonly modelErrorWatermarkTasks: Map<string, Promise<void>> = new Map()
     private unsubscribeSyncEvents: (() => void) | null = null
+    private unsubscribeSessionRead: (() => void) | null = null
     private stopped = false
 
     constructor(
@@ -57,6 +58,9 @@ export class NotificationHub {
             ?? [5_000, 15_000, 45_000, 120_000]
         this.unsubscribeSyncEvents = this.syncEngine.subscribe((event) => {
             this.handleSyncEvent(event)
+        })
+        this.unsubscribeSessionRead = this.syncEngine.onSessionRead((sessionId) => {
+            this.handleSessionRead(sessionId)
         })
         // SyncEngine.reloadAll() emits session-added before NotificationHub
         // exists. Rehydrate any undelivered model-error alerts (including
@@ -83,6 +87,10 @@ export class NotificationHub {
         if (this.unsubscribeSyncEvents) {
             this.unsubscribeSyncEvents()
             this.unsubscribeSyncEvents = null
+        }
+        if (this.unsubscribeSessionRead) {
+            this.unsubscribeSessionRead()
+            this.unsubscribeSessionRead = null
         }
 
         for (const timer of this.notificationDebounce.values()) {
@@ -151,6 +159,24 @@ export class NotificationHub {
                     console.error('[NotificationHub] Failed to send ready notification:', error)
                 })
             }
+        }
+    }
+
+    /**
+     * SOF-80: a client read the session, so notifications already shown for
+     * it are stale. Each channel decides whether it has anything to withdraw
+     * (no traffic when nothing was notified since the last read). Muting does
+     * not apply: withdrawing is never noisy.
+     */
+    private handleSessionRead(sessionId: string): void {
+        if (this.stopped) return
+        const session = this.syncEngine.getSession(sessionId)
+        if (!session) return
+        for (const channel of this.channels) {
+            if (typeof channel.dismissSession !== 'function') continue
+            channel.dismissSession(session).catch((error) => {
+                console.error('[NotificationHub] Failed to dismiss notifications:', error)
+            })
         }
     }
 

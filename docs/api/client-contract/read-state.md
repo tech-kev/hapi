@@ -73,6 +73,20 @@ the receipt with the corresponding message window; they can advance it with
 rendered incoming message revisions after initial tail synchronization. Never
 substitute the summary’s head revision for a rendered window receipt.
 
+## Notification withdrawal
+
+A read that leaves nothing unread (`type: "read"` reaching `contentRevision`,
+no manual unread) tells the hub the session was read. Because a pending
+approval or question does not advance `contentRevision`, clients also call
+`POST /api/sessions/:id/viewed` (best effort, no retry) when the visible chat
+first lays out its tail after opening or returning to the foreground, and on an
+explicit “mark as read”. If the hub delivered a native notification for the
+session since the last read, it sends one silent `dismiss` push (see the
+[native push contract](../native-companion-contract.md#withdrawal-dismiss));
+otherwise nothing is sent. The web client also closes its own Web Push
+notifications for the session; the Android app cancels its notifications
+locally as soon as the chat is on screen.
+
 ## Offline and lifecycle
 
 Persist the exact observed revision and expected version in a durable outbox

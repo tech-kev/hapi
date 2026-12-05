@@ -411,8 +411,10 @@ fun HapiNavigation() {
             // screen, its session's pushes stay silent (SSE already shows
             // them). The guard on dispose handles enter-before-exit ordering
             // during supersede navigation (chat B composes before A leaves).
+            // Opening the chat also withdraws its notifications (SOF-80).
             DisposableEffect(sessionId) {
                 graph.openChatSessionId.value = sessionId
+                graph.clearOpenChatNotifications()
                 onDispose {
                     if (graph.openChatSessionId.value == sessionId) {
                         graph.openChatSessionId.value = null

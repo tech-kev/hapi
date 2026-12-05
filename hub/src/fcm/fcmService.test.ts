@@ -96,6 +96,24 @@ describe('FcmService.sendToNamespace', () => {
         expect(message?.data?.tag).toBe('model-error-sess-1-1710000000000')
     })
 
+    it('sends HIGH priority by default and NORMAL when requested (SOF-80 dismiss)', async () => {
+        const store = makeStore([
+            { namespace: 'default', token: 'tok-1', platform: 'phone', deviceId: 'p1' }
+        ])
+        const priorities: unknown[] = []
+        globalThis.fetch = mock(async (_url: string, init?: RequestInit) => {
+            const body = JSON.parse(String(init?.body ?? '{}')) as { message?: { android?: { priority?: string } } }
+            priorities.push(body.message?.android?.priority)
+            return new Response('{}', { status: 200 })
+        }) as unknown as typeof fetch
+
+        const svc = makeService(store)
+        await svc.sendToNamespace('default', makePayload())
+        await svc.sendToNamespace('default', { ...makePayload({ type: 'dismiss' }), priority: 'normal' })
+
+        expect(priorities).toEqual(['HIGH', 'NORMAL'])
+    })
+
     it('removes the device row when FCM returns 404 UNREGISTERED (token rotated)', async () => {
         const store = makeStore([
             { namespace: 'default', token: 'rotated-token', platform: 'phone', deviceId: 'p1' }

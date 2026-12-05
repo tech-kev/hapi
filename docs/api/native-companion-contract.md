@@ -89,7 +89,7 @@ receipt.
 
 | Key | Example | Purpose |
 |-----|---------|---------|
-| `type` | `ready` | `ready`, `permission-request`, `input-request`, `model-error` |
+| `type` | `ready` | `ready`, `permission-request`, `input-request`, `model-error`, `dismiss` (see [Withdrawal](#withdrawal-dismiss)) |
 | `sessionId` | uuid | Target session |
 | `sessionName` | string | Display name (`agent - project`) |
 | `url` | `/sessions/{id}` | Deep link path |
@@ -133,6 +133,18 @@ This is an additive type in contract version 1. Existing unknown-type handling
 already renders title/body without type-specific actions. The hub retains the
 current first-pending selection and debounce behavior; this does not change
 request scheduling, answer APIs or notification withdrawal.
+
+### Withdrawal (`dismiss`)
+
+When a client reads a session (see [Read state](./client-contract/read-state.md#notification-withdrawal))
+and the hub delivered at least one notification for it since the last read,
+the hub sends one data-only message with `type: "dismiss"`, `sessionId`,
+`url`, `contractVersion` and `hubId` (`title`, `body`, `sessionName` empty) at
+Android priority `NORMAL`. Clients cancel every notification of that session
+and never render the message. Without a prior notification nothing is sent;
+the per-session marker lives in hub memory, so a notification from before a
+hub restart is not withdrawn. App versions without `dismiss` support render it
+as an unknown type, so update the app together with the hub.
 
 ### Client actions (native - not hub)
 

@@ -433,6 +433,11 @@ export class ApiClient {
         })
     }
 
+    /** SOF-80: the transcript tail is on screen; lets the hub withdraw phone notifications. */
+    async markSessionViewed(sessionId: string): Promise<void> {
+        await this.request(`/api/sessions/${encodeURIComponent(sessionId)}/viewed`, { method: 'POST' })
+    }
+
     async getSessions(): Promise<SessionsResponse> {
         const sample = this.hubClock.beginSample()
         const response = await this.request<SessionsResponse>('/api/sessions')

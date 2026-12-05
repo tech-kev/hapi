@@ -34,6 +34,19 @@ class FakeSyncEngine {
         return () => this.listeners.delete(listener)
     }
 
+    private readonly readListeners: Set<(sessionId: string) => void> = new Set()
+
+    onSessionRead(listener: (sessionId: string) => void): () => void {
+        this.readListeners.add(listener)
+        return () => this.readListeners.delete(listener)
+    }
+
+    emitSessionRead(sessionId: string): void {
+        for (const listener of this.readListeners) {
+            listener(sessionId)
+        }
+    }
+
     getSession(sessionId: string): Session | undefined {
         return this.sessions.get(sessionId)
     }
@@ -946,5 +959,26 @@ describe('NotificationHub', () => {
         )
 
         hub.stop()
+    })
+
+    it('forwards a session read to channels that can dismiss (SOF-80)', async () => {
+        const engine = new FakeSyncEngine()
+        const dismissed: string[] = []
+        const dismissing = new StubChannel() as StubChannel & { dismissSession: (session: Session) => Promise<void> }
+        dismissing.dismissSession = async (session) => { dismissed.push(session.id) }
+        // A channel without dismissSession must simply be skipped.
+        const plain = new StubChannel()
+        const hub = new NotificationHub(engine as unknown as SyncEngine, [plain, dismissing])
+
+        engine.setSession(createSession())
+        engine.emitSessionRead('session-1')
+        engine.emitSessionRead('unknown-session')
+        await sleep(SETTLE_MS)
+        expect(dismissed).toEqual(['session-1'])
+
+        hub.stop()
+        engine.emitSessionRead('session-1')
+        await sleep(SETTLE_MS)
+        expect(dismissed).toEqual(['session-1'])
     })
 })

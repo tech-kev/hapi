@@ -9,6 +9,7 @@ import { useAnchoredMenu } from '@/hooks/useAnchoredMenu'
 import { ArchiveIcon, CheckIcon, CopyIcon, ForkIcon } from '@/components/icons'
 import { buildSessionWindowPath } from '@/lib/sessionNavigation'
 import { getSessionManualUnreadAt, sessionNeedsReadAction, markListedSessionSeen, markSessionUnread, useSessionLastSeenVersion } from '@/lib/sessionLastSeen'
+import { reportSessionViewed } from '@/lib/sessionNotifications'
 import type { SessionSummary } from '@/types/api'
 
 // Keep recovery instructions in the scrolling menu, including on touch screens.
@@ -40,7 +41,7 @@ function ReadAction({ session, className, onClose }: { session: ReadTarget; clas
         restoreFocus.current = false
     }, [unread, manual])
     const markUnread = () => { onClose(); markSessionUnread(session.id, session.readState) }
-    const markRead = () => { onClose(); markListedSessionSeen(session) }
+    const markRead = () => { onClose(); markListedSessionSeen(session); reportSessionViewed(session.id) }
     return (
         <>
             {unread && <button ref={actionRef} type="button" role="menuitem" className={className} onClick={markRead}>

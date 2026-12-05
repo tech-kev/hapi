@@ -141,6 +141,7 @@ describe('SessionCache.markModelErrorNotified', () => {
                 return () => this.listeners.delete(listener)
             },
             async markModelErrorNotified() {},
+            onSessionRead: () => () => {},
             emit(sessionId: string) {
                 for (const listener of this.listeners) {
                     listener({ type: 'session-updated', sessionId })

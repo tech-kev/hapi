@@ -232,6 +232,11 @@ copy or snapshot files during archive.
 Native Android/iOS registration uses `POST`/`DELETE /api/devices/register`
 (`src/web/routes/devices.ts`); see the [native push contract](../docs/api/native-companion-contract.md).
 
+Reading a session withdraws its phone notifications: a `read-state` update
+that leaves nothing unread, or `POST /api/sessions/:id/viewed`, makes
+`NotificationHub` ask the FCM channel to send one silent `dismiss` push, but
+only if it delivered a notification for that session since the last read.
+
 ### CLI (`src/web/routes/cli.ts`)
 
 - `POST /cli/sessions` - Create/load session.

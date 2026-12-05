@@ -13,7 +13,13 @@ enum class PushType(val wire: String) {
     READY("ready"),
     PERMISSION_REQUEST("permission-request"),
     INPUT_REQUEST("input-request"),
-    MODEL_ERROR("model-error");
+    MODEL_ERROR("model-error"),
+
+    /**
+     * SOF-80: silent withdrawal — the session was read on some client, so its
+     * notifications on this device are stale. Never rendered ([PushPayload.isDismiss]).
+     */
+    DISMISS("dismiss");
 
     companion object {
         fun fromWire(value: String): PushType? = entries.firstOrNull { it.wire == value }
@@ -98,8 +104,12 @@ data class PushPayload(
             PushType.PERMISSION_REQUEST -> requestId != null
             PushType.INPUT_REQUEST -> false // Answer in the session, not via approval or message Reply.
             PushType.READY -> true
-            PushType.MODEL_ERROR, null -> false
+            PushType.MODEL_ERROR, PushType.DISMISS, null -> false
         }
+
+    /** SOF-80: cancel this session's notifications instead of posting one. */
+    val isDismiss: Boolean
+        get() = type == PushType.DISMISS
 
     /**
      * Notification channel routing: `permission_requests` / `input_requests` /
@@ -213,3 +223,15 @@ fun shouldSuppressPush(
     openChatSessionId: String?,
     payloadSessionId: String,
 ): Boolean = appForeground && openChatSessionId != null && openChatSessionId == payloadSessionId
+
+/**
+ * SOF-80: whether a posted notification belongs to [sessionId]. Notifications
+ * carry the session id in their extras; ones posted by older app versions
+ * lack it, so the tag (`<type>-<sessionId>[-<eventId>]`, session ids are
+ * UUIDs) is the fallback.
+ */
+fun notificationBelongsToSession(tag: String?, extraSessionId: String?, sessionId: String): Boolean {
+    if (sessionId.isBlank()) return false
+    if (extraSessionId != null) return extraSessionId == sessionId
+    return tag != null && tag.contains(sessionId)
+}

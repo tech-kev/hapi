@@ -28,6 +28,7 @@ import app.hapi.protocol.wire.SyncEvent
 import coil.ImageLoader
 import java.io.Closeable
 import java.io.File
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -180,6 +181,23 @@ class HubGraph(
         visibilityReporter.setForeground(foreground)
         lastSeenStore.setForeground(foreground)
         if (foreground) configureReadState()
+    }
+
+    /**
+     * SOF-80: the chat of [sessionId] is on screen. Best effort, no retry: the
+     * hub withdraws the session's notifications on other devices; a lost
+     * signal only leaves a stale notification there.
+     */
+    fun reportSessionViewed(sessionId: String) {
+        scope.launch {
+            try {
+                session.api.markSessionViewed(sessionId)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Offline or older hub without the route: nothing to do.
+            }
+        }
     }
 
     /**

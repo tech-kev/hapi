@@ -2,6 +2,7 @@ package app.hapi.companion.di
 
 import android.content.Context
 import androidx.datastore.preferences.preferencesDataStore
+import app.hapi.companion.fcm.PushNotifications
 import app.hapi.companion.fcm.RegisterDeviceWorker
 import app.hapi.companion.feature.newsession.DataStoreNewSessionPrefs
 import app.hapi.companion.feature.newsession.NewSessionPrefs
@@ -329,6 +330,20 @@ class AppGraph(context: Context) {
     fun setForeground(foreground: Boolean) {
         isForeground = foreground
         mutableActiveHubGraph.value?.setLifecycleForeground(foreground)
+        if (foreground) clearOpenChatNotifications()
+    }
+
+    /**
+     * SOF-80: the chat of [openChatSessionId] is on screen in the foreground,
+     * so its notifications are read — withdraw them here right away and tell
+     * the hub, which withdraws them on other devices. Called when a chat
+     * opens and when the app returns to the foreground.
+     */
+    fun clearOpenChatNotifications() {
+        if (!isForeground) return
+        val sessionId = openChatSessionId.value ?: return
+        PushNotifications.cancelSession(appContext, sessionId)
+        mutableActiveHubGraph.value?.reportSessionViewed(sessionId)
     }
 
     private companion object {

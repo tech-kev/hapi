@@ -11,6 +11,13 @@ import type { FcmSendPayload, AndroidPushSender } from './fcmService'
 
 export class FcmNotificationChannel implements NotificationChannel {
     private readonly composer: NativeNotificationComposer
+    /**
+     * SOF-80: sessions with at least one delivered notification since their
+     * last read. Only these get a `dismiss` message, so reading a session
+     * that never notified costs no FCM traffic. In memory only: after a hub
+     * restart an older notification is not withdrawn automatically.
+     */
+    private readonly undismissedSessions: Set<string> = new Set()
 
     constructor(
         private readonly fcmService: AndroidPushSender,
@@ -80,6 +87,37 @@ export class FcmNotificationChannel implements NotificationChannel {
         return 'failed'
     }
 
+    /**
+     * SOF-80: the session was read on some client, so the phone's
+     * notifications for it are stale. A silent data message (`type:
+     * dismiss`, normal priority) lets the app cancel them. Sent at most once
+     * per delivered batch; a send that reached no device is retried on the
+     * next read.
+     */
+    async dismissSession(session: Session): Promise<void> {
+        if (!this.undismissedSessions.delete(session.id)) {
+            return
+        }
+        const result = await this.fcmService.sendToNamespace(session.namespace, {
+            title: '',
+            body: '',
+            priority: 'normal',
+            data: {
+                type: 'dismiss',
+                sessionId: session.id,
+                sessionName: '',
+                url: `/sessions/${session.id}`,
+                title: '',
+                body: '',
+                contractVersion: NATIVE_CONTRACT_VERSION,
+                ...(this.hubId ? { hubId: this.hubId } : {})
+            }
+        })
+        if ((result?.sent ?? 0) === 0 && (result?.failed ?? 0) > 0) {
+            this.undismissedSessions.add(session.id)
+        }
+    }
+
     private toFcmPayload(composed: ComposedNativeNotification): FcmSendPayload {
         return {
             title: composed.title,
@@ -112,8 +150,11 @@ export class FcmNotificationChannel implements NotificationChannel {
         // SyncEngine event stream for users who want them; this channel's
         // job is to reach the wrist, period.
         const result = await this.fcmService.sendToNamespace(session.namespace, payload)
-        if ((result?.sent ?? 0) > 0 && ctx?.nativeGate) {
-            ctx.nativeGate.sent = true
+        if ((result?.sent ?? 0) > 0) {
+            this.undismissedSessions.add(session.id)
+            if (ctx?.nativeGate) {
+                ctx.nativeGate.sent = true
+            }
         }
         return result
     }

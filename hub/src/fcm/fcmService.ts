@@ -41,6 +41,11 @@ export type FcmSendPayload = {
     title: string
     body: string
     tag?: string
+    /**
+     * Android delivery priority; default `high`. Silent housekeeping messages
+     * (SOF-80 `dismiss`) use `normal`: they may wait for the next wake-up.
+     */
+    priority?: 'high' | 'normal'
     data: FcmDataPayload
 }
 
@@ -207,7 +212,7 @@ export class FcmService {
             token,
             data: dataRecord,
             android: {
-                priority: 'HIGH'
+                priority: payload.priority === 'normal' ? 'NORMAL' : 'HIGH'
             }
         }
 

@@ -2,6 +2,7 @@ import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SessionReadState, SessionReadStateRequest } from '@hapi/protocol'
 import { configureSessionReadState, markSessionUnread, getSessionLastSeenAt, getSessionManualUnreadAt, getUnreadSessionCount, observeSessionReadStates } from '@/lib/sessionLastSeen'
+import { configureSessionViewedReporter } from '@/lib/sessionNotifications'
 import { useSelectedSessionSeen } from './useSelectedSessionSeen'
 
 function setVisibility(state: DocumentVisibilityState): void {
@@ -232,5 +233,25 @@ describe('rendered read receipt', () => {
         act(() => view.current.dispatchEvent(new Event('scroll')))
         await settle()
         expect(getSessionManualUnreadAt('s')).toBe(0)
+    })
+
+    it('reports a view once per visible opening, even with nothing new to read (SOF-80)', async () => {
+        const viewed: string[] = []
+        const stop = configureSessionViewedReporter(async (id) => { viewed.push(id) })
+        try {
+            const view = viewport(false)
+            renderHook(() => useSelectedSessionSeen('v', 3, 0, view, content))
+            await settle()
+            expect(viewed).toEqual([])
+            view.current.scrollTop = 100
+            act(() => view.current.dispatchEvent(new Event('scroll')))
+            act(() => view.current.dispatchEvent(new Event('scroll')))
+            await settle()
+            expect(viewed).toEqual(['v'])
+            act(() => setVisibility('hidden'))
+            act(() => setVisibility('visible'))
+            await settle()
+            expect(viewed).toEqual(['v', 'v'])
+        } finally { stop() }
     })
 })
