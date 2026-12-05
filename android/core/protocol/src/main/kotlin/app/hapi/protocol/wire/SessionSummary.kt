@@ -47,7 +47,24 @@ data class SessionSummary(
     val readState: SessionReadState? = null,
     /** Start of the running turn (epoch ms), null when idle; drives the working timer (SOF-55). */
     val activeTurnStartedAt: Long? = null,
-)
+    /**
+     * Start of the current uninterrupted work stretch (turn, background tasks,
+     * open tool work), null at rest. Keeps the timer going after the turn
+     * while background work runs (SOF-82).
+     */
+    val workStartedAt: Long? = null,
+) {
+    /**
+     * Start of the work shown as running, or null when nothing runs: the
+     * turn while thinking, otherwise background work that outlived it.
+     * Mirrors `getWorkingSince` in `shared/src/sessionSummary.ts`.
+     */
+    val workingSince: Long?
+        get() {
+            if (!active || !(thinking || backgroundTaskCount > 0)) return null
+            return (if (thinking) activeTurnStartedAt else null) ?: workStartedAt
+        }
+}
 
 /** `SessionSummaryMetadata` — list-sized metadata projection. */
 @Serializable

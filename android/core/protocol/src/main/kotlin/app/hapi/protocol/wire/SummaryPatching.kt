@@ -191,6 +191,7 @@ object SummaryPatching {
         modelReasoningEffort = session.modelReasoningEffort,
         effort = session.effort,
         activeTurnStartedAt = session.activeTurnStartedAt,
+        workStartedAt = session.workStartedAt,
     )
 
     // ------------------------------------------------------- patch rules --
@@ -214,8 +215,9 @@ object SummaryPatching {
      * - `attachedJob` gates strictly (`>`) on `attachedJobUpdatedAt`, like
      *   the reference: a lagged heartbeat must not resurrect a clear.
      * - `teamState` is a summary no-op (not rendered on the list).
-     * - `activeTurnStartedAt`: replaced when present, like the web list
-     *   cache (`useSSE`, SOF-33/55); the detail patch still ignores it.
+     * - `activeTurnStartedAt` / `workStartedAt`: replaced when present, like
+     *   the web list cache (`useSSE`, SOF-33/55/82); the detail patch still
+     *   ignores them.
      * - `scratchlistUpdatedAt` / `serviceTier` / `permissionMode` /
      *   `collaborationMode` / `copilotAgentMode` have no summary
      *   counterpart — ignored, like the reference.
@@ -233,6 +235,10 @@ object SummaryPatching {
             activeTurnStartedAt = when (val started = patch.activeTurnStartedAt) {
                 is OptionalField.Present -> started.value
                 OptionalField.Absent -> current.activeTurnStartedAt
+            },
+            workStartedAt = when (val started = patch.workStartedAt) {
+                is OptionalField.Present -> started.value
+                OptionalField.Absent -> current.workStartedAt
             },
             model = when (val model = patch.model) {
                 is OptionalField.Present -> model.value
@@ -335,6 +341,7 @@ object SummaryPatching {
             && current.updatedAt == next.updatedAt
             && current.lastUserMessageAt == next.lastUserMessageAt
             && current.backgroundTaskCount == next.backgroundTaskCount
+            && current.workStartedAt == next.workStartedAt
             && current.model == next.model
             && current.modelReasoningEffort == next.modelReasoningEffort
             && current.effort == next.effort

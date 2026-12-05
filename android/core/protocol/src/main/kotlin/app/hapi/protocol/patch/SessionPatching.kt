@@ -48,6 +48,11 @@ fun isRenderIrrelevantSessionPatch(session: Session, patch: SessionPatch): Boole
     ) {
         return false
     }
+    if (patch.workStartedAt is OptionalField.Present
+        && session.workStartedAt != patch.workStartedAt.value
+    ) {
+        return false
+    }
     patch.activeAt?.let { if (abs(it - session.activeAt) >= 60_000) return false }
     patch.contentRevision?.let { if (session.contentRevision != it) return false }
     patch.readState?.let { if (session.readState != it) return false }
@@ -88,10 +93,10 @@ fun isRenderIrrelevantSessionPatch(session: Session, patch: SessionPatch): Boole
  * - `updatedAt` is max-monotonic (a rejected stale replay must not rewind it);
  * - versioned sub-patches apply only when strictly newer than the cached
  *   watermark (`todosUpdatedAt` / `teamStateUpdatedAt` treat absent as 0);
- * - **`activeTurnStartedAt` and `scratchlistUpdatedAt` are deliberately NOT
- *   applied** — the TS reference never assigns them (`scratchlistUpdatedAt`
- *   is a bare refetch trigger; `activeTurnStartedAt` only arrives with full
- *   session payloads). They still participate in the render-irrelevance
+ * - **`activeTurnStartedAt`, `workStartedAt` and `scratchlistUpdatedAt` are
+ *   deliberately NOT applied** — the TS reference never assigns them
+ *   (`scratchlistUpdatedAt` is a bare refetch trigger; the two start times
+ *   only arrive with full session payloads). They still participate in the render-irrelevance
  *   check, matching `Object.entries` semantics.
  */
 fun applySessionDetailPatch(session: Session, patch: SessionPatch): Session? {

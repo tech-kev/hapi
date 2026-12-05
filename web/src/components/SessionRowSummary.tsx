@@ -17,7 +17,7 @@ import { getSessionTitle } from '@/lib/sessionTitle'
 import { useTranslation } from '@/lib/use-translation'
 import { getWorktreeSessionLabel } from '@/lib/sessionWorktreeLabel'
 import { SessionPrChip } from '@/components/SessionPrChip'
-import { getPrimaryGithubPrRef, type PrChipDisplayProfile } from '@hapi/protocol'
+import { getPrimaryGithubPrRef, getWorkingSince, type PrChipDisplayProfile } from '@hapi/protocol'
 import {
     attachedJobFraction,
     formatAttachedJobProgress,
@@ -194,6 +194,9 @@ export function SessionRowSummary(props: {
     const hasForegroundWork = s.active && (s.thinking || s.derivedToolWork === true)
     const isBackgroundOnly = s.active && !hasForegroundWork && (s.backgroundTaskCount ?? 0) > 0
     const hasRunningWork = hasForegroundWork || isBackgroundOnly
+    // Every spinner carries its duration: the turn while thinking, otherwise
+    // the work stretch that outlived it (background tasks, open tools; SOF-82).
+    const workingSince = hasRunningWork ? getWorkingSince(s) : null
     const presence = hasRunningWork ? 'working' : s.active ? 'waiting' : 'stopped'
     const isUnread = sessionIsUnread(s, {
         lastSeenAt: getSessionLastSeenAt(s.id),
@@ -271,8 +274,8 @@ export function SessionRowSummary(props: {
                         {hasRunningWork ? (
                             <span data-testid="session-activity" data-activity={hasForegroundWork ? 'foreground' : 'background'} role="img" aria-label={activityLabel} title={activityLabel} className="inline-flex shrink-0 items-center gap-1">
                                 <LoaderIcon ref={activityRef} className={`h-3.5 w-3.5 ${isUnread ? 'text-blue-500' : 'text-[var(--app-hint)]'}`} />
-                                {s.thinking && s.activeTurnStartedAt ? (
-                                    <WorkingDuration startedAt={s.activeTurnStartedAt} className="text-[11px] text-[var(--app-hint)]" />
+                                {workingSince ? (
+                                    <WorkingDuration startedAt={workingSince} className="text-[11px] text-[var(--app-hint)]" />
                                 ) : null}
                             </span>
                         ) : isUnread && !requestKind ? (

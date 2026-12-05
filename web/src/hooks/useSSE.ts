@@ -138,6 +138,7 @@ export function isRenderIrrelevantPatch(current: SessionSummary, next: SessionSu
         && current.lastUserMessageAt === next.lastUserMessageAt
         && current.backgroundTaskCount === next.backgroundTaskCount
         && current.derivedToolWork === next.derivedToolWork
+        && (current.workStartedAt ?? null) === (next.workStartedAt ?? null)
         && current.attachedJob?.key === next.attachedJob?.key
         && current.attachedJob?.label === next.attachedJob?.label
         && current.attachedJob?.status === next.attachedJob?.status
@@ -540,6 +541,9 @@ export function useSSE(options: {
                     activeTurnStartedAt: Object.prototype.hasOwnProperty.call(patch, 'activeTurnStartedAt')
                         ? patch.activeTurnStartedAt ?? null
                         : current.activeTurnStartedAt,
+                    workStartedAt: Object.prototype.hasOwnProperty.call(patch, 'workStartedAt')
+                        ? patch.workStartedAt ?? null
+                        : current.workStartedAt,
                     activeAt: patch.activeAt ?? current.activeAt,
                     // Monotonic: stale versioned-patch replays can carry an
                     // older updatedAt; never move the list clock backward.

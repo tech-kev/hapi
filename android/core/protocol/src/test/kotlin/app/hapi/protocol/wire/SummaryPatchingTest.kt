@@ -241,6 +241,34 @@ class SummaryPatchingTest {
     }
 
     @Test
+    fun `background work after the turn keeps a running time (SOF-82)`() {
+        val working = makeSummary(thinking = true, backgroundTaskCount = 1).copy(activeTurnStartedAt = 5_000, workStartedAt = 5_000)
+        assertEquals(5_000L, working.workingSince)
+
+        // The turn ends, the background agent runs on: the work stretch carries the timer.
+        val background = SummaryPatching.applySessionSummaryPatch(
+            working,
+            SessionPatch(thinking = false, activeTurnStartedAt = OptionalField.Present(null), workStartedAt = OptionalField.Present(5_000L)),
+        )
+        assertNull(background.activeTurnStartedAt)
+        assertEquals(5_000L, background.workingSince)
+
+        // A new turn shows its own start; the stretch stays for afterwards.
+        val nextTurn = background.copy(thinking = true, activeTurnStartedAt = 9_000)
+        assertEquals(9_000L, nextTurn.workingSince)
+
+        val done = SummaryPatching.applySessionSummaryPatch(
+            background,
+            SessionPatch(backgroundTaskCount = 0, workStartedAt = OptionalField.Present(null)),
+        )
+        assertNull(done.workStartedAt)
+        assertNull(done.workingSince)
+        assertFalse(SummaryPatching.isRenderIrrelevantPatch(background, background.copy(workStartedAt = 6_000)))
+        // Disconnected rows never time anything.
+        assertNull(background.copy(active = false).workingSince)
+    }
+
+    @Test
     fun `flat fields are last-write-wins and updatedAt is max-monotonic`() {
         val current = makeSummary(updatedAt = 2_000, model = "opus", backgroundTaskCount = 1)
         val next = SummaryPatching.applySessionSummaryPatch(

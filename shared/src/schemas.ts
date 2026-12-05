@@ -653,6 +653,10 @@ export const SessionSchema = z.object({
     thinking: z.boolean(),
     thinkingAt: z.number(),
     activeTurnStartedAt: z.number().nullable().optional(),
+    // Start of the current uninterrupted stretch of agent work (turn,
+    // background tasks or derived tool work); null at rest. Transient,
+    // hub-derived. Drives the working timer when no turn runs (SOF-82).
+    workStartedAt: z.number().nullable().optional(),
     backgroundTaskCount: z.number().optional(),
     backgroundTasks: z.array(BackgroundTaskSchema).optional(),
     // Hub-derived "open tool work exists in the transcript tail" signal
@@ -804,6 +808,9 @@ export const SessionPatchSchema = z.object({
     active: z.boolean().optional(),
     thinking: z.boolean().optional(),
     activeTurnStartedAt: z.number().nullable().optional(),
+    // See SessionSchema. Like activeTurnStartedAt, list caches apply it and
+    // the detail patch does not.
+    workStartedAt: z.number().nullable().optional(),
     activeAt: z.number().optional(),
     updatedAt: z.number().optional(),
     // Structured-patch fields for the second half of #884. Letting the four

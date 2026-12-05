@@ -215,7 +215,8 @@ Behavior deliberately pinned (see the individual descriptions):
 - flat fields are last-write-wins; a `serviceTier` key explicitly present as
   `null` clears it
 - `activeTurnStartedAt` is **not applied** by the patch path (web behavior:
-  no assignment branch) — a patch carrying only it is `unchanged`
+  no assignment branch) — a patch carrying only it is `unchanged`; the same
+  holds for `workStartedAt`
 - a patch whose only effective change is an `activeAt` delta < 60s is
   `unchanged` and the cached `activeAt` does **not** move
 - `scratchlistUpdatedAt` is a refetch trigger only: `unchanged`, no session

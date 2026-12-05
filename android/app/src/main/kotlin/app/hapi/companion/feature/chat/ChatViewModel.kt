@@ -128,7 +128,10 @@ data class ChatHeaderUi(
     val name: String? = null,
     val active: Boolean,
     val thinking: Boolean,
-    /** Start of the running turn while [thinking], for the working timer (SOF-55). */
+    /**
+     * Start of the running work for the working timer: the turn while
+     * [thinking] (SOF-55), background tasks that outlived it otherwise (SOF-82).
+     */
     val thinkingSince: Long? = null,
     /** Hub-owned `metadata.translateInput` from the detail (the list summary does not carry it). */
     val translateInput: Boolean = false,
@@ -2421,12 +2424,23 @@ class ChatViewModel(
             name = detail?.metadata?.name ?: summary?.metadata?.name,
             active = detail?.active ?: summary?.active ?: false,
             thinking = detail?.thinking ?: summary?.thinking ?: false,
-            // The list patch keeps the turn start current; the detail patch
-            // ignores it by contract, so the summary goes first (web parity).
-            thinkingSince = (summary?.activeTurnStartedAt ?: detail?.activeTurnStartedAt)
-                ?.takeIf { detail?.thinking ?: summary?.thinking ?: false },
+            thinkingSince = workingSince(detail, summary),
             translateInput = effectiveTranslateInput(detail?.metadata?.translateInput, inputs.translateInputByDefault),
         )
+    }
+
+    /**
+     * Start of the work the header shows as running, or null at rest. The
+     * list patch keeps both starts current; the detail patch ignores them by
+     * contract, so the summary goes first (web parity, `resolveWorkingSince`).
+     */
+    private fun workingSince(detail: Session?, summary: SessionSummary?): Long? {
+        val active = detail?.active ?: summary?.active ?: false
+        val thinking = detail?.thinking ?: summary?.thinking ?: false
+        val background = (detail?.backgroundTaskCount ?: summary?.backgroundTaskCount ?: 0) > 0
+        if (!active || !(thinking || background)) return null
+        val turnStartedAt = if (thinking) summary?.activeTurnStartedAt ?: detail?.activeTurnStartedAt else null
+        return turnStartedAt ?: if (summary != null) summary.workStartedAt else detail?.workStartedAt
     }
 
     /** Detail title cascade; null when the metadata carries nothing usable. */

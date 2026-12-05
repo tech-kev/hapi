@@ -63,7 +63,7 @@ import {
     type ComposerSendIntent,
 } from '@/lib/messageDelivery'
 import type { MessageDeliveryMode } from '@hapi/protocol'
-import { getFlavorLabel, hasActiveSteeringTurn } from '@hapi/protocol'
+import { getFlavorLabel, getWorkingSince, hasActiveSteeringTurn } from '@hapi/protocol'
 import { getClaudeDefaultEffortForModel, getClaudeEffortLevelsForModel, resolveClaudeEffortForModel } from '@hapi/protocol'
 import { getClaudeCatalogOptions } from '@/components/AssistantChat/modelOptions'
 import { createAttachmentAdapter } from '@/lib/attachmentAdapter'
@@ -489,6 +489,23 @@ export function resolveActiveTurnStartedAt(
         ?? null
 }
 
+/**
+ * SOF-82: start of the work the status line shows as running. A running turn
+ * shows its own start; background work that outlived the turn shows the hub's
+ * work stretch. Like the turn start, that one follows SSE in the list only.
+ */
+export function resolveWorkingSince(
+    summaries: readonly { id: string; activeTurnStartedAt?: number | null; workStartedAt?: number | null }[],
+    session: { id: string; thinking: boolean; activeTurnStartedAt?: number | null; workStartedAt?: number | null }
+): number | null {
+    const summary = summaries.find((item) => item.id === session.id)
+    return getWorkingSince({
+        thinking: session.thinking,
+        activeTurnStartedAt: resolveActiveTurnStartedAt(summaries, session),
+        workStartedAt: summary?.workStartedAt !== undefined ? summary.workStartedAt : session.workStartedAt
+    })
+}
+
 export function resolveLatestCompletedBoundaryIdForView(
     viewMode: 'tail' | 'history',
     currentTailBoundaryId: string | null,
@@ -837,6 +854,7 @@ function SessionChatInner(props: SessionChatProps) {
     const queryClient = useQueryClient()
     const { sessions: allSessions } = useSessions(props.api)
     const turnStartedAt = resolveActiveTurnStartedAt(allSessions, props.session)
+    const workingSince = resolveWorkingSince(allSessions, props.session)
     const resolveSessionMentionTooltip = useCallback((id: string, title: string) => {
         const hit = allSessions.find((s) => s.id === id) ?? null
         if (!hit) {
@@ -1878,7 +1896,7 @@ function SessionChatInner(props: SessionChatProps) {
                         allowSendWhenInactive
                         onResumeStoredDraft={() => handleSend('', undefined, null)}
                         thinking={props.session.thinking}
-                        thinkingSince={turnStartedAt}
+                        workingSince={workingSince}
                         agentState={props.session.agentState}
                         onPendingRequestClick={locatePendingRequest}
                         backgroundTaskCount={props.session.backgroundTaskCount}

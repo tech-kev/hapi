@@ -320,6 +320,39 @@ describe('SessionRowSummary background status', () => {
         expect(idle.querySelector('[data-testid="session-activity"]')).toBeNull()
     })
 
+    it('puts a duration next to every spinner, also for work that outlived the turn (SOF-82)', () => {
+        const now = Date.now()
+        const duration = (session: SessionSummary) => {
+            cleanup()
+            render(<I18nProvider><SessionRowSummary session={session} /></I18nProvider>)
+            return screen.queryByTestId('working-duration')?.textContent ?? null
+        }
+
+        // A running turn shows the turn time, even when an earlier stretch began sooner.
+        expect(duration(makeSummary({
+            thinking: true, activeTurnStartedAt: now - 42_000, workStartedAt: now - 600_000
+        }))).toBe('42s')
+        // Background agents still running after the turn ended: the work stretch.
+        expect(duration(makeSummary({
+            thinking: false, backgroundTaskCount: 1, activeTurnStartedAt: null, workStartedAt: now - 45_000
+        }))).toBe('45s')
+        // An agent-started turn has no turn start; the stretch fills in.
+        expect(duration(makeSummary({
+            thinking: true, backgroundTaskCount: 0, activeTurnStartedAt: null, workStartedAt: now - 5_000
+        }))).toBe('5s')
+        // Open tool work without a turn.
+        expect(duration(makeSummary({
+            thinking: false, backgroundTaskCount: 0, derivedToolWork: true, workStartedAt: now - 65_000
+        }))).toBe('1m 05s')
+        // No spinner, no duration, whatever the timestamps say.
+        expect(duration(makeSummary({
+            thinking: false, backgroundTaskCount: 0, workStartedAt: now - 5_000
+        }))).toBeNull()
+        expect(duration(makeSummary({
+            active: false, thinking: false, backgroundTaskCount: 1, workStartedAt: now - 5_000
+        }))).toBeNull()
+    })
+
     it('shows and clears the unread dot in standard session rows', () => {
         const session = makeSummary({ id: 'standard-unread', backgroundTaskCount: 0, contentRevision: 5 })
         const view = render(<I18nProvider><SessionRowSummary session={session} showDetailedStatus={false} lastSeenVersion={0} /></I18nProvider>)

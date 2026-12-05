@@ -486,6 +486,7 @@ export class SessionCache {
             thinking: existing?.thinking ?? false,
             thinkingAt: existing?.thinkingAt ?? 0,
             activeTurnStartedAt: existing?.activeTurnStartedAt ?? null,
+            workStartedAt: existing?.workStartedAt ?? null,
             backgroundTaskCount: existing?.backgroundTaskCount ?? 0,
             backgroundTasks: existing?.backgroundTasks ?? [],
             // Transient derived flag: survive a cache refresh, never persist.
@@ -647,6 +648,15 @@ export class SessionCache {
         }
         if (patch.thinking === false) this.forgetInterruptedTurn(session.id)
         this.recordTurn(session, wasThinking, Date.now(), 'patch', 'idle')
+        // The caller forwards the patch as-is; publish the derived start separately.
+        if (this.syncWorkStartedAt(session, Date.now())) {
+            this.publisher.emit({
+                type: 'session-updated',
+                sessionId: session.id,
+                namespace: session.namespace,
+                data: { workStartedAt: session.workStartedAt ?? null } satisfies SessionPatch
+            })
+        }
 
         return true
     }
@@ -702,6 +712,7 @@ export class SessionCache {
         // The agent says it's idle: whatever it does next is a new turn.
         if (!requestedThinking) this.forgetInterruptedTurn(session.id)
         this.recordTurn(session, wasThinking, hubNow, 'agent', 'idle')
+        const workBoundaryChanged = this.syncWorkStartedAt(session, hubNow)
         if (payload.permissionMode !== undefined && !this.isStaleRuntimeKeepAlive(session.id, 'permissionMode', t)) {
             session.permissionMode = payload.permissionMode
             this.persistPreferredPermissionMode(session, payload.permissionMode)
@@ -759,6 +770,7 @@ export class SessionCache {
         const shouldBroadcast = (!wasActive && session.active)
             || (wasThinking !== session.thinking)
             || turnBoundaryChanged
+            || workBoundaryChanged
             || modeChanged
             || (now - lastBroadcastAt > 60_000)
 
@@ -772,6 +784,7 @@ export class SessionCache {
                     activeAt: session.activeAt,
                     thinking: session.thinking,
                     activeTurnStartedAt: session.activeTurnStartedAt,
+                    workStartedAt: session.workStartedAt ?? null,
                     permissionMode: session.permissionMode,
                     model: session.model,
                     modelReasoningEffort: session.modelReasoningEffort,
@@ -817,11 +830,12 @@ export class SessionCache {
         session.thinkingAt = nextTime
         if (!wasThinking) session.activeTurnStartedAt = activeTurnStartedAt
         this.recordTurn(session, wasThinking, session.activeTurnStartedAt ?? nextTime, 'hub_prompt', 'idle')
+        const workBoundaryChanged = this.syncWorkStartedAt(session, nextTime)
         session.updatedAt = Math.max(session.updatedAt, nextTime)
         this.pendingThinkingUntilBySessionId.set(session.id, nextTime + QUEUED_MESSAGE_THINKING_GRACE_MS)
         this.recordAgentProgress(session.id, nextTime)
 
-        if (!wasThinking || session.updatedAt !== previousUpdatedAt) {
+        if (!wasThinking || workBoundaryChanged || session.updatedAt !== previousUpdatedAt) {
             this.lastBroadcastAtBySessionId.set(session.id, Date.now())
             this.publisher.emit({
                 type: 'session-updated',
@@ -829,6 +843,7 @@ export class SessionCache {
                 data: {
                     thinking: true,
                     activeTurnStartedAt: session.activeTurnStartedAt,
+                    workStartedAt: session.workStartedAt ?? null,
                     updatedAt: session.updatedAt
                 } satisfies SessionPatch
             })
@@ -877,6 +892,27 @@ export class SessionCache {
         }
     }
 
+    /**
+     * Keep `workStartedAt` at the start of the current uninterrupted stretch
+     * of work: a turn, background tasks, or open tool work (SOF-82). A stretch
+     * that begins with a prompt starts at the turn start; one the agent starts
+     * by itself starts now. It survives the turn ending while background work
+     * goes on, so clients can keep showing how long the spinner has run.
+     * Returns whether the value changed (callers publish it).
+     */
+    private syncWorkStartedAt(session: Session, now: number): boolean {
+        const working = session.active && (
+            session.thinking
+            || (session.backgroundTaskCount ?? 0) > 0
+            || session.derivedToolWork === true
+        )
+        const previous = session.workStartedAt ?? null
+        const next = working ? (previous ?? session.activeTurnStartedAt ?? now) : null
+        if (next === previous) return false
+        session.workStartedAt = next
+        return true
+    }
+
     setBackgroundTasks(sessionId: string, tasks: BackgroundTask[]): void {
         const session = this.sessions.get(sessionId)
         if (!session) return
@@ -887,11 +923,16 @@ export class SessionCache {
 
         session.backgroundTasks = tasks
         session.backgroundTaskCount = tasks.length
+        this.syncWorkStartedAt(session, Date.now())
         this.recordAgentProgress(sessionId)
         this.publisher.emit({
             type: 'session-updated',
             sessionId,
-            data: { backgroundTaskCount: tasks.length, backgroundTasks: tasks } satisfies SessionPatch
+            data: {
+                backgroundTaskCount: tasks.length,
+                backgroundTasks: tasks,
+                workStartedAt: session.workStartedAt ?? null
+            } satisfies SessionPatch
         })
     }
 
@@ -912,10 +953,11 @@ export class SessionCache {
         if (!session) return
         if ((session.derivedToolWork ?? false) === open) return
         session.derivedToolWork = open
+        this.syncWorkStartedAt(session, Date.now())
         this.publisher.emit({
             type: 'session-updated',
             sessionId,
-            data: { derivedToolWork: open } satisfies SessionPatch
+            data: { derivedToolWork: open, workStartedAt: session.workStartedAt ?? null } satisfies SessionPatch
         })
     }
 
@@ -1178,6 +1220,7 @@ export class SessionCache {
         session.backgroundTaskCount = 0
         session.backgroundTasks = []
         session.derivedToolWork = false
+        session.workStartedAt = null
         this.pendingThinkingUntilBySessionId.delete(session.id)
 
         this.publisher.emit({
@@ -1188,6 +1231,7 @@ export class SessionCache {
                 activeAt: session.activeAt,
                 thinking: false,
                 activeTurnStartedAt: null,
+                workStartedAt: null,
                 backgroundTaskCount: 0,
                 backgroundTasks: [],
                 derivedToolWork: false
@@ -1225,6 +1269,7 @@ export class SessionCache {
             session.backgroundTaskCount = 0
             session.backgroundTasks = []
             session.derivedToolWork = false
+            session.workStartedAt = null
             // The last keepalive is the last time the agent was known to be working.
             this.recordTurn(session, wasThinking, session.activeAt, 'agent', 'expired')
             this.pendingThinkingUntilBySessionId.delete(session.id)
@@ -1236,6 +1281,7 @@ export class SessionCache {
                     active: false,
                     thinking: false,
                     activeTurnStartedAt: null,
+                    workStartedAt: null,
                     // The last keepalive: when the session stopped, for clients
                     // that only saw an older activeAt.
                     activeAt: session.activeAt,

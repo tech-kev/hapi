@@ -385,6 +385,20 @@ class SessionPatchingTest {
     }
 
     @Test
+    fun `parse accepts the work start without falling back to a refetch (SOF-82)`() {
+        val patch = assertNotNull(
+            SessionPatches.parse(
+                HapiJson.parseToJsonElement("""{"backgroundTaskCount":0,"workStartedAt":null}""")
+            )
+        )
+        assertEquals(OptionalField.Present<Long?>(null), patch.workStartedAt)
+        val started = assertNotNull(SessionPatches.parse(HapiJson.parseToJsonElement("""{"workStartedAt":5000}""")))
+        assertEquals(OptionalField.Present<Long?>(5_000L), started.workStartedAt)
+        // Like the turn start, the detail patch never assigns it.
+        assertNull(applySessionDetailPatch(makeSession(), started))
+    }
+
+    @Test
     fun `parse rejects an empty patch`() {
         assertNull(SessionPatches.parse(HapiJson.parseToJsonElement("{}")))
         assertNull(SessionPatches.parse(null))

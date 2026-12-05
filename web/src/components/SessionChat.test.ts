@@ -9,6 +9,7 @@ import {
     resolveEffortForModelChange,
     resolveActiveTurnStartedAt,
     resolveLatestCompletedBoundaryIdForView,
+    resolveWorkingSince,
     shouldAutoClearPendingSchedule,
     shouldRouteToScratchlist,
 } from './SessionChat'
@@ -47,6 +48,30 @@ describe('resolveLatestCompletedBoundaryIdForView', () => {
 
     it('does not invent a boundary before the tail has been observed', () => {
         expect(resolveLatestCompletedBoundaryIdForView('history', null, null, 0)).toBeNull()
+    })
+})
+
+describe('resolveWorkingSince (SOF-82)', () => {
+    it('shows the turn start while thinking', () => {
+        expect(resolveWorkingSince(
+            [{ id: 's1', activeTurnStartedAt: 20_000, workStartedAt: 5_000 }],
+            { id: 's1', thinking: true, activeTurnStartedAt: null }
+        )).toBe(20_000)
+    })
+
+    it('shows the work stretch once the turn ended but background work runs', () => {
+        expect(resolveWorkingSince(
+            [{ id: 's1', activeTurnStartedAt: null, workStartedAt: 5_000 }],
+            { id: 's1', thinking: false, activeTurnStartedAt: null, workStartedAt: null }
+        )).toBe(5_000)
+    })
+
+    it('trusts the list over a stale detail value, and falls back to detail without a list row', () => {
+        expect(resolveWorkingSince(
+            [{ id: 's1', workStartedAt: null }],
+            { id: 's1', thinking: false, workStartedAt: 5_000 }
+        )).toBeNull()
+        expect(resolveWorkingSince([], { id: 's1', thinking: false, workStartedAt: 5_000 })).toBe(5_000)
     })
 })
 

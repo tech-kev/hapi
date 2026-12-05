@@ -337,6 +337,7 @@ describe('isRenderIrrelevantPatch', () => {
         ['thinking', { thinking: true }],
         ['updatedAt', { updatedAt: 9_999 }],
         ['backgroundTaskCount', { backgroundTaskCount: 3 }],
+        ['workStartedAt', { workStartedAt: 5_000 }],
         ['model', { model: 'opus' }],
         ['modelReasoningEffort', { modelReasoningEffort: 'high' }],
         ['effort', { effort: 'medium' }],

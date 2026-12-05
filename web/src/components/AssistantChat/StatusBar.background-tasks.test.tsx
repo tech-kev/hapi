@@ -9,16 +9,23 @@ const TASKS: SessionStatusTerminal[] = [
     { id: 'agent-1', type: 'local_agent', command: 'Review the diff', cwd: null, startedAt: null },
 ]
 
-function renderStatus(props: { thinking?: boolean; onStop?: (taskId: string) => Promise<void> } = {}) {
+function renderStatus(props: {
+    thinking?: boolean
+    onStop?: (taskId: string) => Promise<void>
+    workingSince?: number | null
+    tasks?: SessionStatusTerminal[]
+    taskCount?: number
+} = {}) {
     render(
         <I18nProvider>
             <StatusBar
                 active
                 thinking={props.thinking ?? false}
                 agentState={null}
-                backgroundTaskCount={TASKS.length}
-                backgroundTasks={TASKS}
+                backgroundTaskCount={props.taskCount ?? TASKS.length}
+                backgroundTasks={props.tasks ?? TASKS}
                 onStopBackgroundTask={props.onStop}
+                workingSince={props.workingSince}
             />
         </I18nProvider>
     )
@@ -53,5 +60,21 @@ describe('StatusBar background tasks (SOF-49)', () => {
     it('keeps the working status while a turn runs', () => {
         renderStatus({ thinking: true })
         expect(screen.queryByRole('button', { name: /background tasks running/ })).not.toBeInTheDocument()
+    })
+
+    it('shows how long the background work has been running (SOF-82)', () => {
+        renderStatus({ workingSince: Date.now() - 45_000 })
+        const status = screen.getByRole('button', { name: '2 background tasks running' })
+        expect(status).toHaveTextContent('45s')
+    })
+
+    it('shows the duration also before the task list arrives', () => {
+        renderStatus({ workingSince: Date.now() - 45_000, tasks: [], taskCount: 1 })
+        expect(screen.getByTestId('working-duration')).toHaveTextContent('45s')
+    })
+
+    it('shows no duration once nothing runs', () => {
+        renderStatus({ workingSince: Date.now() - 45_000, tasks: [], taskCount: 0 })
+        expect(screen.queryByTestId('working-duration')).not.toBeInTheDocument()
     })
 })

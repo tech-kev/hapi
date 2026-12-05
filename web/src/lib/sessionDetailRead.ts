@@ -3,7 +3,7 @@ import type { Session, SessionPatch } from '@/types/api'
 
 // A fetch may begin with no detail cache, or with exactly the value a later
 // expiry reaffirms. Observe the wire event, not a change of cache identity.
-const keys = ['active', 'activeAt', 'thinking', 'thinkingAt', 'activeTurnStartedAt',
+const keys = ['active', 'activeAt', 'thinking', 'thinkingAt', 'activeTurnStartedAt', 'workStartedAt',
     'backgroundTaskCount', 'backgroundTasks', 'derivedToolWork'] as const
 type LivePatch = Partial<Pick<Session, typeof keys[number]>>
 type Observer = (patch: LivePatch) => void
@@ -62,6 +62,7 @@ export async function readSessionWithLiveUpdates<T extends { session: Session }>
         if (!session.active) {
             session.thinking = false
             session.activeTurnStartedAt = null
+            session.workStartedAt = null
             session.backgroundTaskCount = 0
             session.backgroundTasks = []
             session.derivedToolWork = false

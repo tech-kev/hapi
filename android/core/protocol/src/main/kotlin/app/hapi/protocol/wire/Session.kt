@@ -47,6 +47,8 @@ data class Session(
     val thinking: Boolean,
     val thinkingAt: Long,
     val activeTurnStartedAt: Long? = null,
+    /** Start of the current work stretch (turn, background tasks), null at rest (SOF-82). */
+    val workStartedAt: Long? = null,
     val backgroundTaskCount: Int? = null,
     val todos: List<TodoItem>? = null,
     val teamState: JsonElement? = null,

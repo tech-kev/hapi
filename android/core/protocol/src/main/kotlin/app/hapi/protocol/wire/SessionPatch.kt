@@ -29,12 +29,12 @@ data class VersionedValue<T>(
  *
  * Field encoding of zod optionality:
  * - optional non-nullable fields → plain `T?` where `null` means absent;
- * - `nullable().optional()` fields ([activeTurnStartedAt], [model],
+ * - `nullable().optional()` fields ([activeTurnStartedAt], [workStartedAt], [model],
  *   [modelReasoningEffort], [effort], [serviceTier]) → [OptionalField], because
  *   an explicit wire `null` clears the target field while absence leaves it
  *   untouched.
  *
- * Note `activeTurnStartedAt` and `scratchlistUpdatedAt` are carried but never
+ * Note `activeTurnStartedAt`, `workStartedAt` and `scratchlistUpdatedAt` are carried but never
  * assigned by `applySessionDetailPatch` — replicating the reference client
  * (see `app.hapi.protocol.patch.SessionPatching`).
  */
@@ -42,6 +42,8 @@ data class SessionPatch(
     val active: Boolean? = null,
     val thinking: Boolean? = null,
     val activeTurnStartedAt: OptionalField<Long?> = OptionalField.Absent,
+    /** Start of the current work stretch (turn, background tasks; SOF-82). List-only, like the turn start. */
+    val workStartedAt: OptionalField<Long?> = OptionalField.Absent,
     val activeAt: Long? = null,
     val updatedAt: Long? = null,
     val lastUserMessageAt: Long? = null,
@@ -71,7 +73,7 @@ data class SessionPatch(
 object SessionPatches {
     private val KNOWN_KEYS = setOf(
         "contentRevision", "readState",
-        "active", "thinking", "activeTurnStartedAt", "activeAt", "updatedAt", "lastUserMessageAt",
+        "active", "thinking", "activeTurnStartedAt", "workStartedAt", "activeAt", "updatedAt", "lastUserMessageAt",
         "metadata", "agentState", "todos", "teamState",
         "model", "modelReasoningEffort", "effort", "serviceTier",
         "permissionMode", "collaborationMode", "copilotAgentMode",
@@ -106,6 +108,7 @@ object SessionPatches {
                 active = obj["active"]?.let { it.boolOrNull ?: return null },
                 thinking = obj["thinking"]?.let { it.boolOrNull ?: return null },
                 activeTurnStartedAt = optionalNullableLong(obj, "activeTurnStartedAt") ?: return null,
+                workStartedAt = optionalNullableLong(obj, "workStartedAt") ?: return null,
                 activeAt = obj["activeAt"]?.let { it.longOrNull ?: return null },
                 updatedAt = obj["updatedAt"]?.let { it.longOrNull ?: return null },
                 lastUserMessageAt = obj["lastUserMessageAt"]?.let { it.longOrNull ?: return null },

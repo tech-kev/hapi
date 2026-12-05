@@ -722,10 +722,11 @@ private fun TitleLine(row: SessionRowUi) {
             modifier = Modifier.weight(1f),
         )
         Spacer(modifier = Modifier.width(8.dp))
-        // While Claude works, the age gives way to the running turn time (SOF-55).
-        val turnStartedAt = row.summary.activeTurnStartedAt?.takeIf { row.summary.active && row.summary.thinking }
+        // While Claude works, the age gives way to the running time: the turn
+        // (SOF-55), or background tasks that outlived it (SOF-82).
+        val workingSince = row.summary.workingSince
         Text(
-            text = if (turnStartedAt != null) rememberWorkingDuration(turnStartedAt) else localizedRelativeAge(row.summary.updatedAt),
+            text = if (workingSince != null) rememberWorkingDuration(workingSince) else localizedRelativeAge(row.summary.updatedAt),
             style = MaterialTheme.typography.bodySmall,
             fontWeight = if (row.unread) FontWeight.SemiBold else FontWeight.Normal,
             color = if (row.unread) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,

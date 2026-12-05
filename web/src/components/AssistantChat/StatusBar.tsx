@@ -266,8 +266,11 @@ export function StatusBar(props: {
     model?: string | null
     modelReasoningEffort?: string | null
     effort?: string | null
-    /** Start of the running turn; shown as a live timer while thinking (SOF-33). */
-    thinkingSince?: number | null
+    /**
+     * Start of the running work; a live timer while thinking (SOF-33) or while
+     * background tasks run after the turn (SOF-82).
+     */
+    workingSince?: number | null
     /** What "default" resolves to for the current Claude model, when known. */
     defaultEffort?: string | null
     serviceTier?: string | null
@@ -288,6 +291,13 @@ export function StatusBar(props: {
         () => getConnectionStatus(props.active, props.thinking, pendingRequests, props.backgroundTaskCount ?? 0, t),
         [props.active, props.thinking, pendingRequests, props.backgroundTaskCount, t]
     )
+
+    // The timer goes with every working status: a turn or background tasks.
+    const workingDuration = props.active
+        && (props.thinking || (props.backgroundTaskCount ?? 0) > 0)
+        && props.workingSince
+        ? <WorkingDuration startedAt={props.workingSince} className={`text-xs ${connectionStatus.color}`} />
+        : null
 
     const contextHeuristicModel = props.contextModel ?? props.model
     const contextWarning = useMemo(
@@ -466,6 +476,7 @@ export function StatusBar(props: {
                             <span className={`whitespace-nowrap text-xs underline decoration-dotted underline-offset-2 ${connectionStatus.color}`}>
                                 {connectionStatus.text}
                             </span>
+                            {workingDuration}
                         </button>
                     </BackgroundTasksPopover>
                 ) : (
@@ -476,9 +487,7 @@ export function StatusBar(props: {
                         <span className={`whitespace-nowrap text-xs ${connectionStatus.color}`}>
                             {connectionStatus.text}
                         </span>
-                        {props.thinking && props.thinkingSince ? (
-                            <WorkingDuration startedAt={props.thinkingSince} className={`text-xs ${connectionStatus.color}`} />
-                        ) : null}
+                        {workingDuration}
                     </div>
                 )}
                 {contextUsageLabel ? (

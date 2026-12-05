@@ -275,6 +275,15 @@ export const sseFixtureCases: SseFixtureCase[] = [
         ]
     },
     {
+        name: 'work-started-at-not-applied',
+        description: 'Like activeTurnStartedAt, the hub-derived workStartedAt (start of the current work stretch, SOF-82) is list-cache only: applySessionDetailPatch never assigns it, so a patch carrying only it is a no-op and a mixed patch applies the other fields while workStartedAt keeps its cached value.',
+        initialSession: baseSession(),
+        patches: [
+            { workStartedAt: T0 + 5_000 },
+            { workStartedAt: T0 + 5_000, backgroundTaskCount: 1 }
+        ]
+    },
+    {
         name: 'keepalive-subminute-active-at-dropped',
         description: 'Keep-alive noise gate: a patch whose only effective change is an activeAt delta below 60s is render-irrelevant and returns unchanged (the cached activeAt does NOT move); a delta of at least 60s applies.',
         initialSession: baseSession(),

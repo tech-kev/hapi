@@ -100,6 +100,10 @@ export type SessionSummary = {
     thinking: boolean
     /** When the running turn started (null when idle); drives the working timer. */
     activeTurnStartedAt?: number | null
+    /** Start of the current uninterrupted stretch of agent work (turn,
+     *  background tasks, open tool work); null at rest. Drives the working
+     *  timer while background work runs without a turn (SOF-82). */
+    workStartedAt?: number | null
     activeAt: number
     updatedAt: number
     /** Creation time is the stable order key before the first user message. */
@@ -258,6 +262,22 @@ function getSummaryAgentSessionId(metadata: Metadata): string | undefined {
         ?? undefined
 }
 
+/**
+ * When the work a client shows as running began (SOF-82): the running turn
+ * while thinking, otherwise the uninterrupted work stretch the hub tracks
+ * (background tasks or open tool work after the turn ended). Callers decide
+ * whether work runs at all; this only picks the start.
+ */
+export function getWorkingSince(state: {
+    thinking: boolean
+    activeTurnStartedAt?: number | null
+    workStartedAt?: number | null
+}): number | null {
+    return (state.thinking ? state.activeTurnStartedAt : null)
+        ?? state.workStartedAt
+        ?? null
+}
+
 export function toSessionSummaryMetadata(metadata: Metadata | null | undefined): SessionSummaryMetadata | null {
     if (!metadata) {
         return null
@@ -308,6 +328,7 @@ export function toSessionSummary(
         active: session.active,
         thinking: session.thinking,
         activeTurnStartedAt: session.activeTurnStartedAt ?? null,
+        workStartedAt: session.workStartedAt ?? null,
         activeAt: session.activeAt,
         updatedAt: session.updatedAt,
         contentRevision: session.contentRevision,
