@@ -270,6 +270,14 @@ Source: `hub/src/web/routes/git.ts`. Git endpoints return the **raw command outp
 
 When the session has no `metadata.path` yet, these return HTTP 200 `{success: false, error: 'Session path not available'}`.
 
+**Files panel writes** (same file). They always go to the session's recorded machine via its runner (capability `workspace-file-write`), active session or not; an offline/other machine answers `{success: false, code: 'workspace_unavailable'}`, an older runner `code: 'runner_outdated'`. A merged-session redirect is not followed (`409 code: 'session_moved'`). Paths are workspace-relative with `/` separators; absolute paths, `.`/`..`/empty segments and NUL are `400`; the runner additionally refuses symlinks in any component and on the target.
+
+| Method & path | Request | Response |
+|---|---|---|
+| `POST /api/sessions/:id/workspace/upload` | Query: `dir` (`''` = root), `name` (plain file name), `uploadId` (`[A-Za-z0-9_-]{8,64}`), `offset`, `final?`, `overwrite?`; body: raw chunk bytes (`application/octet-stream`, ≤ 8 MiB, may be empty) | `{success, size?, path?, error?, code?}`; `code: 'exists'` → ask, then restart at offset 0 with `overwrite=true`; `code: 'not_regular'` → target is a folder/symlink/special file (never replaced); `413 upload_too_large` past `HAPI_MAX_UPLOAD_BYTES` |
+| `POST /api/sessions/:id/workspace/upload/abort` | `{dir, name, uploadId}` | `{success}` (discards the hidden staging file) |
+| `POST /api/sessions/:id/workspace/delete` | `{path}` | `{success, error?, code?}`; regular files only (`code: 'not_regular'` for folders/symlinks, `'not_found'`) |
+
 ### Generated images
 
 Source: `hub/src/web/routes/git.ts` (same file).

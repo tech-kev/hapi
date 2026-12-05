@@ -7,6 +7,8 @@ import type {
     FileReadResponse,
     ListDirectoryResponse,
     StatFilesResponse,
+    WorkspaceDeletePathResponse,
+    WorkspaceWriteFileResponse,
 } from '@hapi/protocol/apiTypes'
 import { RPC_METHODS } from '@hapi/protocol/rpcMethods'
 import type { RpcHandlerManager } from '@/api/rpc/RpcHandlerManager'
@@ -14,6 +16,13 @@ import { runGitCommand } from './handlers/git'
 import { run as runRipgrep, runFileSearch, type FileSearchOptions } from '@/modules/ripgrep/index'
 import { MAX_GENERATED_IMAGE_BYTES, readBoundedRegularFile } from './generatedImages'
 import { getErrorMessage, rpcError } from './rpcResponses'
+import {
+    handleWorkspaceDeletePath,
+    handleWorkspaceWriteFile,
+    type WorkspaceDeletePathRequest,
+    type WorkspaceUploads,
+    type WorkspaceWriteFileRequest,
+} from './workspaceFileWrite'
 
 /**
  * The runner is the authority for resolving and enforcing workspace paths.
@@ -160,8 +169,9 @@ async function listDirectory(path: string): Promise<ListDirectoryResponse> {
 }
 
 /**
- * Register read-only workspace operations on the machine-scoped runner
- * socket. These are deliberately separate from session-scoped RPCs so an
+ * Register workspace operations on the machine-scoped runner socket: the
+ * read-only file/Git/search RPCs plus file upload/delete for the files
+ * panel. These are deliberately separate from session-scoped RPCs so an
  * inactive session can still inspect its current workspace while its CLI is
  * no longer connected.
  */
@@ -348,6 +358,31 @@ export function registerWorkspaceFileHandlers(
                 }
             } catch (error) {
                 return rpcError(getErrorMessage(error, 'Failed to run ripgrep'))
+            }
+        },
+    )
+
+    // Files panel (SOF-64): upload into / delete files from the session
+    // workspace. Path rules live in workspaceFileWrite.ts.
+    const uploads: WorkspaceUploads = new Map()
+    rpcHandlerManager.registerHandler<WorkspaceWriteFileRequest, WorkspaceWriteFileResponse>(
+        RPC_METHODS.WorkspaceWriteFile,
+        async (data) => {
+            try {
+                return await handleWorkspaceWriteFile(pathPolicy, uploads, data ?? {})
+            } catch (error) {
+                return rpcError(getErrorMessage(error, 'Failed to write file'))
+            }
+        },
+    )
+
+    rpcHandlerManager.registerHandler<WorkspaceDeletePathRequest, WorkspaceDeletePathResponse>(
+        RPC_METHODS.WorkspaceDeletePath,
+        async (data) => {
+            try {
+                return await handleWorkspaceDeletePath(pathPolicy, data ?? {})
+            } catch (error) {
+                return rpcError(getErrorMessage(error, 'Failed to delete'))
             }
         },
     )

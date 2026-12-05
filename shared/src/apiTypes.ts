@@ -1388,6 +1388,54 @@ export type WorkspaceGitDiffFileRequest = {
     timeout?: number
 }
 
+/**
+ * One chunk of a files-panel upload into the session workspace (SOF-64).
+ * The runner writes into a hidden staging file next to the target and
+ * publishes it on the final chunk.
+ */
+export type WorkspaceWriteFileRequest = {
+    cwd: string
+    /** Target directory relative to `cwd` ('' = workspace root); no `..`, no symlinks. */
+    dir: string
+    /** Plain file name; no path separators. */
+    name: string
+    /** Client-generated id naming the temporary part file. */
+    uploadId: string
+    /** Base64 chunk content (may be empty). */
+    content?: string
+    /** Byte offset of this chunk; 0 starts the upload. */
+    offset?: number
+    /** Move the part file onto the target after this chunk. */
+    final?: boolean
+    /** Replace an existing regular file (only after the user confirmed). */
+    overwrite?: boolean
+    /** Discard the part file instead of writing. */
+    abort?: boolean
+}
+
+export type WorkspaceWriteFileResponse = {
+    success: boolean
+    error?: string
+    /** `exists`: a regular file is present and `overwrite` was not set. */
+    code?: string
+    size?: number
+    /** Workspace-relative path of the written file (final chunk only). */
+    path?: string
+}
+
+/** Delete one regular file from the session workspace; folders and symlinks are refused. */
+export type WorkspaceDeletePathRequest = {
+    cwd: string
+    /** File path relative to `cwd`; no `..`, no symlinks. */
+    path: string
+}
+
+export type WorkspaceDeletePathResponse = {
+    success: boolean
+    error?: string
+    code?: string
+}
+
 export type WorkspaceRipgrepRequest = {
     cwd: string
     args: string[]

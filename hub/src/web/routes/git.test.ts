@@ -481,3 +481,281 @@ describe('file search route', () => {
         })
     })
 })
+
+describe('workspace upload/delete routes', () => {
+    const session = { id: 'session-1', namespace: 'default', active: false } as unknown as Session
+
+    it('forwards an upload chunk as base64 with parsed flags', async () => {
+        const calls: unknown[] = []
+        const engine = {
+            resolveSessionAccess: () => ({ ok: true as const, sessionId: 'session-1', session }),
+            writeWorkspaceFile: async (_sessionId: string, request: unknown) => {
+                calls.push(request)
+                return { success: true, size: 5, path: 'src/a.txt' }
+            }
+        } as unknown as Partial<SyncEngine>
+
+        const response = await buildApp(engine).request(
+            '/api/sessions/session-1/workspace/upload?dir=src&name=a.txt&uploadId=upload-0001&offset=0&final=true&overwrite=false',
+            { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: 'hello' }
+        )
+
+        expect(response.status).toBe(200)
+        expect(await response.json()).toEqual({ success: true, size: 5, path: 'src/a.txt' })
+        expect(calls).toEqual([{
+            dir: 'src',
+            name: 'a.txt',
+            uploadId: 'upload-0001',
+            offset: 0,
+            content: Buffer.from('hello').toString('base64'),
+            final: true,
+            overwrite: false,
+        }])
+    })
+
+    it('accepts an empty body for zero-byte files', async () => {
+        let content: string | undefined
+        const engine = {
+            resolveSessionAccess: () => ({ ok: true as const, sessionId: 'session-1', session }),
+            writeWorkspaceFile: async (_sessionId: string, request: { content?: string }) => {
+                content = request.content
+                return { success: true, size: 0 }
+            }
+        } as unknown as Partial<SyncEngine>
+
+        const response = await buildApp(engine).request(
+            '/api/sessions/session-1/workspace/upload?name=empty.txt&uploadId=upload-0001&offset=0&final=true',
+            { method: 'POST', headers: { 'content-length': '0' } }
+        )
+        expect(response.status).toBe(200)
+        expect(content).toBe('')
+    })
+
+    it('forwards a chunk ending at the configured file limit and rejects one that crosses it', async () => {
+        let calls = 0
+        const app = buildApp({
+            resolveSessionAccess: () => ({ ok: true, sessionId: session.id, session }),
+            writeWorkspaceFile: async () => {
+                calls++
+                return { success: true }
+            },
+        })
+        const previous = process.env.HAPI_MAX_UPLOAD_BYTES
+        process.env.HAPI_MAX_UPLOAD_BYTES = '5'
+        try {
+            const url = '/api/sessions/session-1/workspace/upload?name=a.txt&uploadId=upload-0001&offset=3'
+            const accepted = await app.request(url, { method: 'POST', body: 'ab' })
+            expect(accepted.status).toBe(200)
+            const rejected = await app.request(url, { method: 'POST', body: 'abc' })
+            expect(rejected.status).toBe(413)
+            expect(await rejected.json()).toMatchObject({ success: false, code: 'upload_too_large' })
+            expect(calls).toBe(1)
+        } finally {
+            if (previous === undefined) delete process.env.HAPI_MAX_UPLOAD_BYTES
+            else process.env.HAPI_MAX_UPLOAD_BYTES = previous
+        }
+    })
+
+    it('rejects malformed upload parameters before reaching the runner', async () => {
+        let called = false
+        const engine = {
+            resolveSessionAccess: () => ({ ok: true as const, sessionId: 'session-1', session }),
+            writeWorkspaceFile: async () => {
+                called = true
+                return { success: true }
+            }
+        } as unknown as Partial<SyncEngine>
+
+        const response = await buildApp(engine).request(
+            '/api/sessions/session-1/workspace/upload?name=a.txt&uploadId=bad&offset=0',
+            { method: 'POST', body: 'x' }
+        )
+        expect(response.status).toBe(400)
+        expect(called).toBe(false)
+    })
+
+    it('forwards deletes and surfaces runner errors as success:false', async () => {
+        const requests: unknown[] = []
+        const app = buildApp({
+            resolveSessionAccess: () => ({ ok: true as const, sessionId: 'session-1', session }),
+            deleteWorkspacePath: async (_sessionId, request) => {
+                requests.push(request)
+                return request.path === 'src/a.txt' ? { success: true } : { success: false, error: 'Invalid path' }
+            },
+        })
+
+        const ok = await app.request('/api/sessions/session-1/workspace/delete', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ path: 'src/a.txt' })
+        })
+        expect(await ok.json()).toEqual({ success: true })
+
+        const refused = await app.request('/api/sessions/session-1/workspace/delete', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ path: 'src/link.txt' })
+        })
+        expect(await refused.json()).toEqual({ success: false, error: 'Invalid path' })
+        expect(requests).toEqual([{ path: 'src/a.txt' }, { path: 'src/link.txt' }])
+    })
+
+    it.each([
+        ['an empty path', ''],
+        ['dot-dot', '..'],
+        ['a dot-dot segment', 'src/../a.txt'],
+        ['a dot segment', './a.txt'],
+        ['an absolute path', '/etc/passwd'],
+        ['a trailing slash', 'src/'],
+        ['a double slash', 'src//a.txt'],
+        ['a backslash', '..\\a.txt'],
+        ['a NUL byte', 'a\0b'],
+        ['a non-string', 42],
+    ])('rejects a delete with %s before routing', async (_label, path) => {
+        let calls = 0
+        const app = buildApp({
+            resolveSessionAccess: () => ({ ok: true as const, sessionId: 'session-1', session }),
+            deleteWorkspacePath: async () => {
+                calls++
+                return { success: true }
+            },
+        })
+        const response = await app.request('/api/sessions/session-1/workspace/delete', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ path }),
+        })
+        expect(response.status).toBe(400)
+        expect(calls).toBe(0)
+    })
+
+    it.each([
+        ['a dot-dot folder', 'dir=..&name=a.txt'],
+        ['an absolute folder', 'dir=%2Fetc&name=a.txt'],
+        ['a dot-dot segment in the folder', 'dir=src%2F..%2F..&name=a.txt'],
+        ['a name with a slash', 'name=..%2Fa.txt'],
+        ['a dot-dot name', 'name=..'],
+        ['a name with a backslash', 'name=a%5Cb'],
+        ['an over-long name', `name=${'x'.repeat(256)}`],
+    ])('rejects an upload with %s before routing', async (_label, query) => {
+        let calls = 0
+        const app = buildApp({
+            resolveSessionAccess: () => ({ ok: true as const, sessionId: 'session-1', session }),
+            writeWorkspaceFile: async () => {
+                calls++
+                return { success: true }
+            },
+        })
+        const response = await app.request(
+            `/api/sessions/session-1/workspace/upload?${query}&uploadId=upload-0001&offset=0&final=true`,
+            { method: 'POST', body: 'x' }
+        )
+        expect(response.status).toBe(400)
+        expect(calls).toBe(0)
+    })
+
+    it('rejects an upload chunk above the chunk limit', async () => {
+        let calls = 0
+        const app = buildApp({
+            resolveSessionAccess: () => ({ ok: true as const, sessionId: 'session-1', session }),
+            writeWorkspaceFile: async () => {
+                calls++
+                return { success: true }
+            },
+        })
+        const response = await app.request(
+            '/api/sessions/session-1/workspace/upload?name=a.bin&uploadId=upload-0001&offset=0',
+            { method: 'POST', body: new Uint8Array(8 * 1024 * 1024 + 1) }
+        )
+        expect(response.status).toBe(413)
+        expect(calls).toBe(0)
+    })
+
+    it('limits the delete and abort request bodies', async () => {
+        let calls = 0
+        const app = buildApp({
+            resolveSessionAccess: () => ({ ok: true as const, sessionId: 'session-1', session }),
+            deleteWorkspacePath: async () => {
+                calls++
+                return { success: true }
+            },
+            writeWorkspaceFile: async () => {
+                calls++
+                return { success: true }
+            },
+        })
+        const big = JSON.stringify({ path: 'a.txt', padding: 'x'.repeat(32 * 1024) })
+        for (const url of ['/api/sessions/session-1/workspace/delete', '/api/sessions/session-1/workspace/upload/abort']) {
+            const response = await app.request(url, {
+                method: 'POST',
+                headers: { 'content-type': 'application/json', 'content-length': String(big.length) },
+                body: big,
+            })
+            expect(response.status).toBe(413)
+        }
+        expect(calls).toBe(0)
+    })
+
+    it('forwards an abort to the runner', async () => {
+        const requests: unknown[] = []
+        const app = buildApp({
+            resolveSessionAccess: () => ({ ok: true as const, sessionId: 'session-1', session }),
+            writeWorkspaceFile: async (_sessionId, request) => {
+                requests.push(request)
+                return { success: true }
+            },
+        })
+        const response = await app.request('/api/sessions/session-1/workspace/upload/abort', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ dir: 'src', name: 'a.txt', uploadId: 'upload-0001' }),
+        })
+        expect(await response.json()).toEqual({ success: true })
+        expect(requests).toEqual([{ dir: 'src', name: 'a.txt', uploadId: 'upload-0001', abort: true }])
+    })
+
+    it('reports a runner failure as success:false', async () => {
+        const app = buildApp({
+            resolveSessionAccess: () => ({ ok: true as const, sessionId: 'session-1', session }),
+            writeWorkspaceFile: async () => {
+                throw new Error('RPC timeout')
+            },
+        })
+        const response = await app.request(
+            '/api/sessions/session-1/workspace/upload?name=a.txt&uploadId=upload-0001&offset=0&final=true',
+            { method: 'POST', body: 'x' }
+        )
+        expect(response.status).toBe(200)
+        expect(await response.json()).toEqual({ success: false, error: 'RPC timeout' })
+    })
+
+    it('refuses uploads and deletes that a merged-session redirect would move to another session', async () => {
+        let calls = 0
+        const app = buildApp({
+            resolveSessionAccess: () => ({ ok: true as const, sessionId: 'survivor', session }),
+            deleteWorkspacePath: async () => {
+                calls++
+                return { success: true }
+            },
+            writeWorkspaceFile: async () => {
+                calls++
+                return { success: true }
+            },
+        })
+        const deleted = await app.request('/api/sessions/session-1/workspace/delete', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ path: 'src/a.txt' }),
+        })
+        expect(deleted.status).toBe(409)
+        expect(await deleted.json()).toMatchObject({ success: false, code: 'session_moved' })
+
+        const uploaded = await app.request('/api/sessions/session-1/workspace/upload?dir=&name=a.txt&uploadId=abcdefgh12&offset=0&final=true', {
+            method: 'POST',
+            headers: { 'content-length': '0' },
+        })
+        expect(uploaded.status).toBe(409)
+        expect(calls).toBe(0)
+    })
+
+})

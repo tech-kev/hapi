@@ -1,6 +1,12 @@
 import { HubClock } from '@/lib/hubClock'
 import type { AttachedJob } from '@hapi/protocol'
-import type { BranchConversationRequest, BranchConversationResponse } from '@hapi/protocol/apiTypes'
+import type {
+    BranchConversationRequest,
+    BranchConversationResponse,
+    WorkspaceDeletePathRequest,
+    WorkspaceDeletePathResponse,
+    WorkspaceWriteFileResponse,
+} from '@hapi/protocol/apiTypes'
 import { isAuthRejectionStatus } from '@/lib/authConnection'
 import { describeWebClient } from '@/lib/clientLabel'
 import type {
@@ -898,6 +904,53 @@ export class ApiClient {
         const qs = params.toString()
         return await this.request<ListDirectoryResponse>(
             `/api/sessions/${encodeURIComponent(sessionId)}/directory${qs ? `?${qs}` : ''}`
+        )
+    }
+
+    /** Write one chunk of a files-panel upload into the session workspace on the runner (SOF-64). */
+    async uploadWorkspaceFileChunk(
+        sessionId: string,
+        params: { dir: string; name: string; uploadId: string; offset: number; final: boolean; overwrite: boolean },
+        chunk: Blob,
+        options?: { signal?: AbortSignal }
+    ): Promise<WorkspaceWriteFileResponse> {
+        const query = new URLSearchParams({
+            dir: params.dir,
+            name: params.name,
+            uploadId: params.uploadId,
+            offset: String(params.offset),
+            final: String(params.final),
+            overwrite: String(params.overwrite),
+        })
+        return await this.request<WorkspaceWriteFileResponse>(
+            `/api/sessions/${encodeURIComponent(sessionId)}/workspace/upload?${query.toString()}`,
+            {
+                method: 'POST',
+                headers: { 'content-type': 'application/octet-stream' },
+                body: chunk,
+                signal: options?.signal,
+            }
+        )
+    }
+
+    async abortWorkspaceUpload(
+        sessionId: string,
+        params: { dir: string; name: string; uploadId: string }
+    ): Promise<WorkspaceWriteFileResponse> {
+        return await this.request<WorkspaceWriteFileResponse>(
+            `/api/sessions/${encodeURIComponent(sessionId)}/workspace/upload/abort`,
+            { method: 'POST', body: JSON.stringify(params) }
+        )
+    }
+
+    /** Delete one file (never a folder) from the session workspace on the runner (SOF-64). */
+    async deleteWorkspacePath(
+        sessionId: string,
+        request: Omit<WorkspaceDeletePathRequest, 'cwd'>
+    ): Promise<WorkspaceDeletePathResponse> {
+        return await this.request<WorkspaceDeletePathResponse>(
+            `/api/sessions/${encodeURIComponent(sessionId)}/workspace/delete`,
+            { method: 'POST', body: JSON.stringify(request) }
         )
     }
 
