@@ -392,12 +392,20 @@ export async function claudeRemote(opts: {
 
         specialCommand = parseSpecialCommand(next.message);
         if (specialCommand.type === 'clear') {
+            // Handled here without a Claude turn. Still report the dequeue as
+            // busy and the reset as idle: the hub keeps a just-sent prompt
+            // thinking for its queued grace window until the CLI reports
+            // thinking=true, and ignores thinking=false keepalives meanwhile,
+            // so without the pair the spinner kept running for ~20 s after
+            // "Context was reset" (SOF-92).
+            updateThinking(true);
             if (opts.onCompletionEvent) {
                 opts.onCompletionEvent(CONTEXT_RESET_MESSAGE);
             }
             if (opts.onSessionReset) {
                 opts.onSessionReset();
             }
+            updateThinking(false);
             messages.end();
             return null;
         }

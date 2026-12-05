@@ -962,7 +962,12 @@ export async function runClaude(options: StartOptions = {}): Promise<void> {
 
             if (!specialCommand.prompt) {
                 if (localId) {
-                    session.emitMessagesConsumed([localId]);
+                    // No turn follows: let the hub drop the queued-prompt
+                    // thinking grace and report the current state right
+                    // away, else the spinner runs until the grace expires
+                    // (SOF-92).
+                    session.emitMessagesConsumed([localId], { clearQueuedThinkingGrace: true });
+                    currentSessionRef.current?.pushKeepAlive();
                 }
                 logger.debugLargeJson('[start] /plan command applied without prompt:', message);
                 return;

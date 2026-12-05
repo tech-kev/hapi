@@ -168,6 +168,42 @@ describe('claudeRemote async message handling', () => {
         }
     });
 
+    // SOF-92: the hub keeps a sent prompt thinking until the CLI reports
+    // thinking=true, so a /clear handled without a Claude turn must still
+    // report busy and then idle, or the spinner runs for the grace window.
+    it('reports a locally handled initial /clear as busy and then idle', async () => {
+        const querySpy = vi.spyOn(claudeSdk, 'query').mockImplementation(queryMock as typeof claudeSdk.query);
+        const { claudeRemote } = await import('./claudeRemote');
+
+        const order: string[] = [];
+        try {
+            await claudeRemote({
+                sessionId: 'session-1',
+                path: process.cwd(),
+                mcpServers: {},
+                claudeEnvVars: {},
+                claudeArgs: [],
+                allowedTools: [],
+                hookSettingsPath: '/tmp/hook.json',
+                canCallTool: async () => ({ behavior: 'allow', updatedInput: {} }),
+                nextMessage: async () => ({ message: '/clear', mode: { permissionMode: 'default' } }),
+                onReady: () => { order.push('ready'); },
+                isAborted: () => false,
+                onSessionFound: () => {},
+                onMessage: () => {},
+                onCompletionEvent: (message) => order.push(message),
+                onSessionReset: () => order.push('reset'),
+                onThinkingChange: (value) => order.push(`thinking:${value}`)
+            });
+
+            expect(queryMock).not.toHaveBeenCalled();
+            expect(order).toEqual(['thinking:true', 'Context was reset', 'reset', 'thinking:false']);
+        } finally {
+            queryMock.mockReset();
+            querySpy.mockRestore();
+        }
+    });
+
     it('resets thinking when query() throws synchronously after initial turn delivery', async () => {
         const querySpy = vi.spyOn(claudeSdk, 'query').mockImplementation(queryMock as typeof claudeSdk.query);
         const { claudeRemote } = await import('./claudeRemote');

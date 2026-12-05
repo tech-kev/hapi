@@ -448,6 +448,60 @@ describe('alive incremental events', () => {
         expect(update.data).toEqual(expect.objectContaining({ thinking: false }))
     })
 
+    // SOF-92: a command the CLI handles without a Claude turn (/clear on a
+    // fresh process, /plan without prompt) must end the queued grace right
+    // away instead of leaving the spinner running for the whole window.
+    it('ends queued thinking at once when the CLI reports busy and then idle', () => {
+        const store = new Store(':memory:')
+        const events: SyncEvent[] = []
+        const cache = new SessionCache(store, createPublisher(events))
+        const now = Date.now()
+
+        const session = cache.getOrCreateSession(
+            'session-queued-thinking-local-command',
+            { path: '/tmp/project', host: 'localhost', flavor: 'claude' },
+            { requests: {}, completedRequests: {} },
+            'default'
+        )
+
+        cache.handleSessionAlive({ sid: session.id, time: now, thinking: false })
+        cache.markMessageQueued(session.id, now + 10)
+        expect(cache.getSession(session.id)?.thinking).toBe(true)
+
+        cache.handleSessionAlive({ sid: session.id, time: now + 20, thinking: true })
+        cache.handleSessionAlive({ sid: session.id, time: now + 30, thinking: false })
+
+        expect(cache.getSession(session.id)?.thinking).toBe(false)
+        expect(cache.getSession(session.id)?.activeTurnStartedAt).toBeNull()
+    })
+
+    it('ends queued thinking at once after an explicit grace drop and an idle keepalive', () => {
+        const store = new Store(':memory:')
+        const events: SyncEvent[] = []
+        const cache = new SessionCache(store, createPublisher(events))
+        const now = Date.now()
+
+        const session = cache.getOrCreateSession(
+            'session-queued-thinking-grace-drop',
+            { path: '/tmp/project', host: 'localhost', flavor: 'claude' },
+            { requests: {}, completedRequests: {} },
+            'default'
+        )
+
+        cache.handleSessionAlive({ sid: session.id, time: now, thinking: false })
+        cache.markMessageQueued(session.id, now + 10)
+
+        // Without the drop an idle keepalive inside the window keeps thinking.
+        cache.handleSessionAlive({ sid: session.id, time: now + 20, thinking: false })
+        expect(cache.getSession(session.id)?.thinking).toBe(true)
+
+        cache.clearQueuedThinkingGrace(session.id)
+        cache.handleSessionAlive({ sid: session.id, time: now + 30, thinking: false })
+
+        expect(cache.getSession(session.id)?.thinking).toBe(false)
+        expect(cache.getSession(session.id)?.activeTurnStartedAt).toBeNull()
+    })
+
     it('expires queued thinking against hub time instead of client heartbeat time', () => {
         const store = new Store(':memory:')
         const events: SyncEvent[] = []
