@@ -31,19 +31,18 @@ describe('BranchConversationDialog', () => {
         expect(onSubmit.mock.calls[0][0]).toMatchObject({ messageId: 'stored-turn', boundary: 'after' })
         expect(onSubmit.mock.calls[0][0].messageLocalId).toBeUndefined()
     })
-    it('selects another harness, its discovered model, boundary and workspace', async () => {
+    it('branches into Claude with a discovered model, boundary and workspace (no harness choice)', async () => {
         const { onSubmit } = mount()
         await screen.findByRole('option', { name: 'Opus test' })
-        fireEvent.change(screen.getByLabelText('Harness'), { target: { value: 'codex' } })
-        await screen.findByRole('option', { name: 'Codex test' })
-        expect(screen.queryByRole('option', { name: 'Opus test' })).toBeNull()
-        fireEvent.change(screen.getByLabelText('Model'), { target: { value: 'codex-test' } })
+        expect(screen.queryByLabelText('Harness')).toBeNull()
+        expect(screen.getByRole('option', { name: 'Default model' })).toBeInTheDocument()
+        fireEvent.change(screen.getByLabelText('Model'), { target: { value: 'claude-opus-test' } })
         fireEvent.change(screen.getByLabelText('Keep history'), { target: { value: 'after' } })
         fireEvent.change(screen.getByLabelText('Workspace'), { target: { value: 'worktree' } })
         fireEvent.change(screen.getByLabelText('First instruction in the new branch'), { target: { value: 'Try another approach' } })
         fireEvent.click(screen.getByRole('button', { name: 'Create branch' }))
         await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce())
-        expect(onSubmit.mock.calls[0][0]).toMatchObject({ agent: 'codex', model: 'codex-test', boundary: 'after',
+        expect(onSubmit.mock.calls[0][0]).toMatchObject({ agent: 'claude', model: 'claude-opus-test', boundary: 'after',
             workspace: 'worktree', messageLocalId: 'turn-two', instruction: 'Try another approach' })
         expect(screen.getByText(/Files are not rolled back/)).toBeInTheDocument()
     })

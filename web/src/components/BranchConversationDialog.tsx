@@ -18,7 +18,8 @@ export function BranchConversationDialog(props: {
     onSubmit: (options: BranchConversationRequest) => Promise<void>
 }) {
     const { t } = useTranslation()
-    const [agent, setAgent] = useState<'claude' | 'codex'>(props.sourceAgent === 'codex' ? 'codex' : 'claude')
+    // This fork runs Claude Code only, so a branch always starts a Claude session.
+    const agent = 'claude' as const
     const [model, setModel] = useState('')
     const [boundary, setBoundary] = useState<'before' | 'after'>('before')
     const [workspace, setWorkspace] = useState<'current' | 'worktree'>('current')
@@ -31,14 +32,12 @@ export function BranchConversationDialog(props: {
     const models = useQuery({
         queryKey: ['branch-models', props.machineId, agent],
         queryFn: async () => {
-            if (agent === 'claude') {
-                const result = await props.api.getMachineClaudeModels(props.machineId)
-                if (!result.success) throw new Error(result.error ?? t('branch.modelsError'))
-                return (result.availableModels ?? []).map(item => ({ value: item.value, label: item.displayName ?? item.value }))
-            }
-            const result = await props.api.getMachineCodexModels(props.machineId)
+            const result = await props.api.getMachineClaudeModels(props.machineId)
             if (!result.success) throw new Error(result.error ?? t('branch.modelsError'))
-            return (result.models ?? []).map(item => ({ value: item.id, label: item.displayName }))
+            // The CLI's own "default" row is what the empty choice above already means.
+            return (result.availableModels ?? [])
+                .filter(item => item.value !== 'default')
+                .map(item => ({ value: item.value, label: item.displayName ?? item.value }))
         },
         retry: false,
         staleTime: 30_000
@@ -70,12 +69,6 @@ export function BranchConversationDialog(props: {
                         <option value="after">{t('branch.after')}</option>
                     </SelectControl>
                 </label> : <p className="text-sm">{t('branch.current')}</p>}
-                <label className="text-sm">Harness
-                    <SelectControl aria-label="Harness" className={control} value={agent} disabled={pending}
-                        onChange={event => { setAgent(event.target.value as 'claude' | 'codex'); setModel('') }}>
-                        <option value="claude">Claude Code</option><option value="codex">Codex</option>
-                    </SelectControl>
-                </label>
                 <label className="text-sm">{t('newSession.model')}
                     <SelectControl aria-label={t('newSession.model')} className={control} value={model} disabled={pending || models.isFetching}
                         onChange={event => setModel(event.target.value)}>
