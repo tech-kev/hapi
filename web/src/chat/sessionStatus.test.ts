@@ -136,9 +136,9 @@ describe('buildSessionStatusData', () => {
                 { id: 'm-1', type: 'monitor_mcp', description: 'Watch deploy' }
             ]
         })?.terminals).toEqual([
-            { id: 'bg-2', command: 'bun test --watch', cwd: null, startedAt: 100 },
-            { id: 'bg-3', command: 'Start server', cwd: null, startedAt: null },
-            { id: 'm-1', command: 'Watch deploy', cwd: null, startedAt: null }
+            { id: 'bg-2', type: 'local_bash', command: 'bun test --watch', cwd: null, startedAt: 100 },
+            { id: 'bg-3', type: 'local_bash', command: 'Start server', cwd: null, startedAt: null },
+            { id: 'm-1', type: 'monitor_mcp', command: 'Watch deploy', cwd: null, startedAt: null }
         ])
         expect(buildSessionStatusData({ goal: null, tasks: [], blocks, backgroundTasks: [] })).toBeNull()
     })

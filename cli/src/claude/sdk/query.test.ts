@@ -93,6 +93,29 @@ describe('Query', () => {
         stdout.end()
     })
 
+    it('stops a background task through stop_task and surfaces a refusal', async () => {
+        const { Query } = await import('./query')
+        const stdin = new PassThrough()
+        const stdout = new PassThrough()
+        const query = new Query(stdin, stdout, Promise.resolve())
+
+        const stopped = query.stopTask('bg-1')
+        const request = JSON.parse(stdin.read().toString())
+        expect(request.request).toEqual({ subtype: 'stop_task', task_id: 'bg-1' })
+        stdout.write(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: request.request_id } }) + '\n')
+        await expect(stopped).resolves.toBeUndefined()
+
+        const refused = query.stopTask('gone')
+        const second = JSON.parse(stdin.read().toString())
+        const rejected = expect(refused).rejects.toThrow('No task found')
+        stdout.write(JSON.stringify({
+            type: 'control_response',
+            response: { subtype: 'error', request_id: second.request_id, error: 'No task found' }
+        }) + '\n')
+        await rejected
+        stdout.end()
+    })
+
     it('rejects unsupported context usage requests without ending the message stream', async () => {
         const { Query } = await import('./query')
         const stdin = new PassThrough()

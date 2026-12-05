@@ -60,6 +60,8 @@ class ClaudeRemoteLauncher extends RemoteLauncherBase {
     // attempt so the main loop relaunches Claude with the fresh flags.
     private restartRequested = false;
     private steerTarget: { target: ClaudeSteerTarget; modeHash: string | null; signal: AbortSignal } | null = null;
+    /** Stops one background task of the running Claude process (SOF-49). */
+    private stopTask: ((taskId: string) => Promise<void>) | null = null;
 
     constructor(session: Session) {
         super(process.env.DEBUG ? session.logPath : undefined);
@@ -185,6 +187,28 @@ class ClaudeRemoteLauncher extends RemoteLauncherBase {
             }));
             session.onNativeInputSubmitted?.(nativePromptUuid);
         };
+
+        session.client.rpcHandlerManager.registerHandler(
+            RPC_METHODS.StopBackgroundTask,
+            async (payload: unknown) => {
+                const taskId = typeof (payload as { taskId?: unknown } | null)?.taskId === 'string'
+                    ? (payload as { taskId: string }).taskId
+                    : '';
+                if (!taskId) {
+                    return { stopped: false, error: 'Missing taskId' };
+                }
+                const stopTask = this.stopTask;
+                if (!stopTask) {
+                    return { stopped: false, error: 'Claude is not running' };
+                }
+                try {
+                    await stopTask(taskId);
+                    return { stopped: true };
+                } catch (e) {
+                    return { stopped: false, error: e instanceof Error ? e.message : String(e) };
+                }
+            }
+        );
 
         // Per-message steer from the waiting queue (web "Steer" button), the
         // same as Ctrl+X Ctrl+S in the Claude TUI: the row is written to the
@@ -635,6 +659,9 @@ class ClaudeRemoteLauncher extends RemoteLauncherBase {
                         setPermissionModeListener: session.setPermissionModeListener,
                         setEffortApplier: (applier) => {
                             applyEffort = applier;
+                        },
+                        setTaskStopper: (stopper) => {
+                            this.stopTask = stopper;
                         },
                         onPermissionModeRejected: (mode, reason) => {
                             session.setPermissionMode(mode);

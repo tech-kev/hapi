@@ -978,6 +978,30 @@ export function createSessionsRoutes(
         return c.json({ ok: true })
     })
 
+    // Stop one running background task (shell, subagent) of the session (SOF-49).
+    app.post('/sessions/:id/background-tasks/:taskId/stop', async (c) => {
+        const engine = requireSyncEngine(c, getSyncEngine)
+        if (engine instanceof Response) {
+            return engine
+        }
+
+        const sessionResult = requireSessionFromParam(c, engine, { requireActive: true })
+        if (sessionResult instanceof Response) {
+            return sessionResult
+        }
+
+        const taskId = c.req.param('taskId')
+        try {
+            const result = await engine.stopBackgroundTask(sessionResult.sessionId, taskId)
+            if (!result.stopped) {
+                return c.json({ error: result.error ?? 'Task could not be stopped' }, 409)
+            }
+            return c.json({ ok: true })
+        } catch (error) {
+            return c.json({ error: error instanceof Error ? error.message : 'Task could not be stopped' }, 502)
+        }
+    })
+
     app.post('/sessions/:id/branch', async (c) => {
         const engine = requireSyncEngine(c, getSyncEngine)
         if (engine instanceof Response) return engine

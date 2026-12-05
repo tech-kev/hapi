@@ -1316,6 +1316,15 @@ function SessionChatInner(props: SessionChatProps) {
         props.onRefresh()
     }, [abortSession, props.onRefresh])
 
+    // Stop one background task; the hub then gets a new task snapshot (SOF-49).
+    const handleStopBackgroundTask = useCallback(async (taskId: string) => {
+        try {
+            await props.api.stopBackgroundTask(props.session.id, taskId)
+        } catch (e) {
+            throw new Error(apiErrorMessage(e, String(e)))
+        }
+    }, [props.api, props.session.id])
+
     // Switch to remote handler
     const handleSwitchToRemote = useCallback(async () => {
         await switchSession()
@@ -1823,6 +1832,8 @@ function SessionChatInner(props: SessionChatProps) {
                         agentState={props.session.agentState}
                         onPendingRequestClick={locatePendingRequest}
                         backgroundTaskCount={props.session.backgroundTaskCount}
+                        backgroundTasks={sessionStatus?.terminals}
+                        onStopBackgroundTask={handleStopBackgroundTask}
                         contextSize={reduced.latestUsage?.contextSize}
                         contextCacheRead={reduced.latestUsage?.cacheRead}
                         contextWindow={reduced.latestUsage?.contextWindow}

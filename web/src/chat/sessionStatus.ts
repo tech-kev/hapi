@@ -16,6 +16,8 @@ export type SessionStatusSubagent = {
 
 export type SessionStatusTerminal = {
     id: string
+    /** Claude's task type, e.g. local_bash or local_agent. */
+    type: string
     command: string
     cwd: string | null
     startedAt: number | null
@@ -70,6 +72,7 @@ function buildBackgroundTerminals(
             : undefined
         return {
             id: task.id,
+            type: task.type,
             command: (block && commandFromInput(block.tool.input)) || task.description || task.type,
             cwd: block ? getInputStringAny(block.tool.input, ['cwd', 'workdir', 'path']) : null,
             startedAt: block ? block.tool.startedAt ?? block.createdAt : null

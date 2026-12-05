@@ -1899,6 +1899,10 @@ export class SyncEngine {
         await this.rpcGateway.abortSession(sessionId)
     }
 
+    async stopBackgroundTask(sessionId: string, taskId: string): Promise<{ stopped: boolean; error?: string }> {
+        return await this.rpcGateway.stopBackgroundTask(sessionId, taskId)
+    }
+
     private assertConversationHistoryIdle(session: Session, allowRunningHistoricalFork = false, requireActive = true): void {
         if (requireActive && !session.active) {
             throw new Error('Session must be active')

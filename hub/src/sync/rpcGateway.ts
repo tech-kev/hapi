@@ -156,6 +156,17 @@ export class RpcGateway {
         await this.sessionRpc(sessionId, RPC_METHODS.Abort, { reason: 'User aborted via Telegram Bot' })
     }
 
+    async stopBackgroundTask(sessionId: string, taskId: string): Promise<{ stopped: boolean; error?: string }> {
+        const response = await this.sessionRpc(sessionId, RPC_METHODS.StopBackgroundTask, { taskId }) as {
+            stopped?: unknown
+            error?: unknown
+        } | null
+        return {
+            stopped: response?.stopped === true,
+            ...(typeof response?.error === 'string' ? { error: response.error } : {})
+        }
+    }
+
     async switchSession(sessionId: string, to: 'remote' | 'local'): Promise<void> {
         await this.sessionRpc(sessionId, RPC_METHODS.Switch, { to })
     }

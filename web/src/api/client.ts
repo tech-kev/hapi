@@ -864,6 +864,13 @@ export class ApiClient {
         })
     }
 
+    async stopBackgroundTask(sessionId: string, taskId: string): Promise<void> {
+        await this.request(
+            `/api/sessions/${encodeURIComponent(sessionId)}/background-tasks/${encodeURIComponent(taskId)}/stop`,
+            { method: 'POST', body: JSON.stringify({}) }
+        )
+    }
+
     async clearConversation(sessionId: string): Promise<{ sessionId: string }> {
         return await this.request(`/api/sessions/${encodeURIComponent(sessionId)}/clear`, { method: 'POST' })
     }

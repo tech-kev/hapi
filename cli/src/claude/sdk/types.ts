@@ -159,6 +159,11 @@ export interface ApplyFlagSettingsRequest extends ControlRequest {
     settings: Record<string, unknown>
 }
 
+export interface StopTaskRequest extends ControlRequest {
+    subtype: 'stop_task'
+    task_id: string
+}
+
 export interface CanUseToolRequest extends ControlRequest {
     subtype: 'can_use_tool'
     tool_name: string

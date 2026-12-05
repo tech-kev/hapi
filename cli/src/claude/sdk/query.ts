@@ -16,6 +16,7 @@ import {
     type ControlRequest,
     type SetPermissionModeRequest,
     type ApplyFlagSettingsRequest,
+    type StopTaskRequest,
     type SDKControlResponse,
     type CanCallToolCallback,
     type CanUseToolControlRequest,
@@ -253,6 +254,20 @@ export class Query implements AsyncIterableIterator<SDKMessage> {
             subtype: 'apply_flag_settings',
             settings: { effortLevel: effort }
         } as ApplyFlagSettingsRequest, this.childStdin)
+    }
+
+    /**
+     * Stop one background task (shell, subagent, ...) of the running process
+     */
+    async stopTask(taskId: string): Promise<void> {
+        if (!this.childStdin) {
+            throw new Error('stopTask requires --input-format stream-json')
+        }
+
+        await this.request({
+            subtype: 'stop_task',
+            task_id: taskId
+        } as StopTaskRequest, this.childStdin)
     }
 
     /**

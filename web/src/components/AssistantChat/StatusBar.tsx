@@ -19,6 +19,8 @@ import {
 } from '@/lib/codexStatusLabels'
 import { isFastServiceTier } from '@/lib/serviceTier'
 import { AgentQuotaStatus } from './AgentQuotaStatus'
+import { BackgroundTasksPopover } from './BackgroundTasksPopover'
+import type { SessionStatusTerminal } from '@/chat/sessionStatus'
 import { useTranslation } from '@/lib/use-translation'
 import { useSessionHeaderMetadata } from '@/hooks/useSessionHeaderMetadata'
 import {
@@ -62,7 +64,7 @@ function getConnectionStatus(
     thinking: boolean,
     pendingRequests: readonly PendingRequestEntry[],
     backgroundTaskCount: number,
-    t: (key: string) => string
+    t: (key: string, params?: Record<string, string | number>) => string
 ): { text: string; color: string; dotColor: string; isPulsing: boolean; hasPendingRequests: boolean } {
     if (!active) {
         return {
@@ -98,7 +100,9 @@ function getConnectionStatus(
 
     if (backgroundTaskCount > 0) {
         return {
-            text: `${backgroundTaskCount} background task${backgroundTaskCount > 1 ? 's' : ''} running`,
+            text: backgroundTaskCount === 1
+                ? t('misc.backgroundTasksRunning.one')
+                : t('misc.backgroundTasksRunning.other', { count: backgroundTaskCount }),
             color: 'text-[#007AFF]',
             dotColor: 'bg-[#007AFF]',
             isPulsing: true,
@@ -246,6 +250,9 @@ export function StatusBar(props: {
     thinking: boolean
     agentState: AgentState | null | undefined
     backgroundTaskCount?: number
+    /** The running background tasks; makes the status open a list with stop buttons (SOF-49). */
+    backgroundTasks?: readonly SessionStatusTerminal[]
+    onStopBackgroundTask?: (taskId: string) => Promise<void>
     contextSize?: number
     contextCacheRead?: number
     contextWindow?: number | null
@@ -443,6 +450,24 @@ export function StatusBar(props: {
                             </Popover.Portal>
                         </Popover.Root>
                     )
+                ) : !props.thinking && props.active && props.backgroundTasks && props.backgroundTasks.length > 0 && (props.backgroundTaskCount ?? 0) > 0 ? (
+                    <BackgroundTasksPopover tasks={props.backgroundTasks} onStop={props.onStopBackgroundTask}>
+                        <button
+                            type="button"
+                            data-testid="background-tasks-status"
+                            className="relative top-px flex shrink-0 cursor-pointer items-center gap-1.5 rounded-sm bg-transparent p-0 text-left outline-none focus-visible:ring-1 focus-visible:ring-[var(--app-link)] sm:top-0.5"
+                            aria-label={connectionStatus.text}
+                            title={connectionStatus.text}
+                        >
+                            <span
+                                aria-hidden="true"
+                                className={`h-2 w-2 rounded-full ${connectionStatus.dotColor} ${connectionStatus.isPulsing ? 'animate-pulse' : ''}`}
+                            />
+                            <span className={`whitespace-nowrap text-xs underline decoration-dotted underline-offset-2 ${connectionStatus.color}`}>
+                                {connectionStatus.text}
+                            </span>
+                        </button>
+                    </BackgroundTasksPopover>
                 ) : (
                     <div className="relative top-px sm:top-0.5 flex shrink-0 items-center gap-1.5">
                         <span

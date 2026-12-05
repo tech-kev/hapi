@@ -84,6 +84,7 @@ function unidentifiedCommandResult(command: 'compact' | 'clear'): string {
 // mid-session. Launching Claude natively in them skips canCallTool, so a later
 // downgrade (e.g. Yolo -> Default) would never take effect.
 const EFFORT_APPLY_TIMEOUT_MS = 5_000;
+const STOP_TASK_TIMEOUT_MS = 10_000;
 const UNIDENTIFIED_COMMAND_RESULT_TIMEOUT_MS = 30_000;
 const COMPACT_PROGRESS_TIMEOUT_MS = 5 * 60_000;
 
@@ -107,6 +108,8 @@ export async function claudeRemote(opts: {
     setPermissionModeListener?: (listener: ((mode: PermissionMode) => void) | null) => void,
     /** Receives a live effort applier; it resolves false when Claude must restart instead. */
     setEffortApplier?: (applier: ((effort: string | null) => Promise<boolean>) | null) => void,
+    /** Receives a stopper for one background task of the running process (SOF-49). */
+    setTaskStopper?: (stopper: ((taskId: string) => Promise<void>) | null) => void,
     /** Claude refused or fell back from a requested mode; `mode` is the one it actually runs. */
     onPermissionModeRejected?: (mode: PermissionMode, reason: string) => void,
     /** Session modes used to spawn Claude before the first fork child prompt. */
@@ -578,6 +581,25 @@ export async function claudeRemote(opts: {
         } catch (e) {
             logger.debug(`[claudeRemote] apply_flag_settings effortLevel=${effort ?? 'default'} failed`, e);
             return false;
+        } finally {
+            clearTimeout(timer);
+        }
+    });
+
+    // Background tasks (shells, subagents) are stopped through Claude itself,
+    // which then sends a new background_tasks_changed snapshot.
+    opts.setTaskStopper?.(async (taskId) => {
+        if (responseClosed || inputEnded) {
+            throw new Error('Claude is not running');
+        }
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try {
+            await Promise.race([
+                response.stopTask(taskId),
+                new Promise<never>((_, reject) => {
+                    timer = setTimeout(() => reject(new Error('timed out')), STOP_TASK_TIMEOUT_MS);
+                })
+            ]);
         } finally {
             clearTimeout(timer);
         }
@@ -1227,6 +1249,7 @@ export async function claudeRemote(opts: {
         );
         opts.setPermissionModeListener?.(null);
         opts.setEffortApplier?.(null);
+        opts.setTaskStopper?.(null);
         updateThinking(false);
     }
 }

@@ -79,6 +79,7 @@ function createApp(session: Session, opts?: {
     allocateAttachedJobVersion?: SyncEngine['allocateAttachedJobVersion']
     setSessionPinned?: (sessionId: string, pinned: boolean) => void
     setSessionPinMode?: (sessionId: string, mode: 'none' | 'project' | 'global') => void
+    stopBackgroundTask?: SyncEngine['stopBackgroundTask']
     namespace?: string
 }) {
     const applySessionConfigCalls: Array<[string, Record<string, unknown>]> = []
@@ -187,7 +188,8 @@ function createApp(session: Session, opts?: {
         renameSession: opts?.renameSession ?? (async () => {}),
         updateSessionSummary: opts?.updateSessionSummary ?? (async () => {}),
         getPrimaryAttachedJobsBySessionIds: opts?.getPrimaryAttachedJobsBySessionIds ?? (() => new Map()),
-        allocateAttachedJobVersion: opts?.allocateAttachedJobVersion ?? (() => Date.now())
+        allocateAttachedJobVersion: opts?.allocateAttachedJobVersion ?? (() => Date.now()),
+        stopBackgroundTask: opts?.stopBackgroundTask ?? (async () => ({ stopped: true }))
     } as Partial<SyncEngine>
 
     const app = new Hono<WebAppEnv>()
@@ -203,6 +205,25 @@ function createApp(session: Session, opts?: {
 }
 
 describe('sessions routes', () => {
+    it('stops one background task through the session (SOF-49)', async () => {
+        const calls: Array<[string, string]> = []
+        const { app } = createApp(createSession(), {
+            stopBackgroundTask: async (sessionId, taskId) => {
+                calls.push([sessionId, taskId])
+                return taskId === 'bg-1' ? { stopped: true } : { stopped: false, error: 'No such task' }
+            }
+        })
+
+        const ok = await app.request('/api/sessions/session-1/background-tasks/bg-1/stop', { method: 'POST' })
+        expect(ok.status).toBe(200)
+        expect(await ok.json()).toEqual({ ok: true })
+
+        const refused = await app.request('/api/sessions/session-1/background-tasks/bg%2F2/stop', { method: 'POST' })
+        expect(refused.status).toBe(409)
+        expect(await refused.json()).toEqual({ error: 'No such task' })
+        expect(calls).toEqual([['session-1', 'bg-1'], ['session-1', 'bg/2']])
+    })
+
     it('returns structured externalRefs for a session', async () => {
         const externalRefs = [{
             kind: 'github_pr' as const,
