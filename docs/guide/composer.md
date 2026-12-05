@@ -98,8 +98,8 @@ The hub owner can enable one automatic retry after a transient Cursor model erro
 
 | Shortcut | Action |
 |----------|--------|
-| Enter | Send (or insert a newline, if **Settings → Chat → Enter Key** is set to *Insert newline*) |
-| Ctrl/Cmd+Enter | Send, when Enter is set to insert a newline |
+| Enter | Send (or insert a newline, if **Settings → Chat → Enter Key** is set to *Insert newline*). In the expanded editor, Enter always inserts a newline. |
+| Ctrl/Cmd+Enter | Send, when Enter inserts a newline (setting or expanded editor) |
 | Shift+Enter | New line |
 | Alt+S | Send, regardless of the Enter Key setting |
 | Esc | Close the settings panel or suggestions; otherwise stop the running turn; otherwise collapse the expanded editor |
