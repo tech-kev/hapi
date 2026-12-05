@@ -1,4 +1,7 @@
+import { createPortal } from 'react-dom'
 import { ComposerPrimitive, useAui } from '@assistant-ui/react'
+import { useAnchoredMenu, type AnchoredMenuPoint } from '@/hooks/useAnchoredMenu'
+import { useLongPress } from '@/hooks/useLongPress'
 import { useTranslation } from '@/lib/use-translation'
 import { ScheduleIcon } from '@/components/icons'
 import { AttachmentPicker } from './AttachmentPicker'
@@ -6,7 +9,7 @@ import { ScheduleTimePicker } from './ScheduleTimePicker'
 import type { PendingSchedule } from './ScheduleTimePicker'
 import { useFue } from '@/lib/use-fue'
 import { FueCallout, FueDot } from '@/components/Fue'
-import { Children, isValidElement, useCallback, useRef, useState, type ReactElement, type ReactNode, type Ref } from 'react'
+import { Children, isValidElement, useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactElement, type ReactNode, type Ref } from 'react'
 import { useComposerToolbarLayout, type ComposerToolbarItemId, type ComposerToolbarLayout } from '@/hooks/useComposerToolbarLayout'
 import { useNarrowViewport } from '@/hooks/useNarrowViewport'
 import type { ComposerSendIntent } from '@/lib/messageDelivery'
@@ -459,6 +462,11 @@ export function UnifiedButton(props: {
     controlsDisabled: boolean
     onSend: (intent?: ComposerSendIntent) => void
     /**
+     * Offer Steer / Queue for this one message on right-click, long-press or
+     * the context-menu key. Callers set it while a turn is running.
+     */
+    sendMenu?: boolean
+    /**
      * When true, stretch to the composer card height (beside input + toolbar).
      * Default true — Quest / touch need a full-height primary control.
      */
@@ -498,21 +506,116 @@ export function UnifiedButton(props: {
         ariaLabel = t('composer.send')
     }
 
+    const isDisabled = props.controlsDisabled || !hasText
+    const handleClick = useCallback(() => {
+        if (hasText) props.onSend('default')
+    }, [hasText, props.onSend])
+
+    const menuEnabled = Boolean(props.sendMenu) && !routesToScratchlist && !isDisabled
+    const buttonRef = useRef<HTMLButtonElement | null>(null)
+    const [menuPoint, setMenuPoint] = useState<AnchoredMenuPoint | null>(null)
+    const menuOpen = menuEnabled && menuPoint !== null
+    const closeMenu = useCallback(() => setMenuPoint(null), [])
+    // Forget the anchor once the menu stops applying (e.g. the turn ended),
+    // or it would reopen by itself the next time a turn runs.
+    useEffect(() => {
+        if (!menuEnabled) setMenuPoint(null)
+    }, [menuEnabled])
+    const openMenu = useCallback(() => {
+        const rect = buttonRef.current?.getBoundingClientRect()
+        if (rect) setMenuPoint({ x: rect.left + rect.width / 2, y: rect.top })
+    }, [])
+    const { menuRef, menuStyle } = useAnchoredMenu({
+        isOpen: menuOpen,
+        onClose: closeMenu,
+        anchorPoint: menuPoint ?? NO_MENU_POINT,
+    })
+    const longPress = useLongPress({
+        interaction: 'touch-only-native-click',
+        longPressEnabled: menuEnabled,
+        disabled: isDisabled,
+        onLongPress: openMenu,
+        onClick: handleClick,
+    })
+
+    const handleMenuKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+        if (event.key === 'Escape') {
+            buttonRef.current?.focus()
+            return
+        }
+        if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+        const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]'))
+        if (items.length === 0) return
+        event.preventDefault()
+        const current = items.indexOf(document.activeElement as HTMLElement)
+        const step = event.key === 'ArrowDown' ? 1 : -1
+        const next = current < 0 ? 0 : (current + step + items.length) % items.length
+        items[next]?.focus()
+    }
+
     return (
-        <button
-            type="button"
-            onClick={() => { if (hasText) props.onSend('default') }}
-            disabled={props.controlsDisabled || !hasText}
-            aria-label={ariaLabel}
-            title={ariaLabel}
-            data-testid="composer-unified-button"
-            data-size={fillHeight ? 'fill' : 'compact'}
-            className={`flex ${unifiedButtonSizeClass(fillHeight)} items-center justify-center transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${className}`}
-        >
-            <SendIcon />
-        </button>
+        <>
+            <button
+                ref={buttonRef}
+                type="button"
+                onClick={longPress.onClick}
+                onTouchStart={longPress.onTouchStart}
+                onTouchMove={longPress.onTouchMove}
+                onTouchEnd={longPress.onTouchEnd}
+                onTouchCancel={longPress.onTouchCancel}
+                onContextMenu={menuEnabled ? (event) => {
+                    event.preventDefault()
+                    openMenu()
+                } : undefined}
+                onKeyDown={menuEnabled ? (event) => {
+                    if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+                        event.preventDefault()
+                        openMenu()
+                    }
+                } : undefined}
+                aria-haspopup={menuEnabled ? 'menu' : undefined}
+                aria-expanded={menuEnabled ? menuOpen : undefined}
+                style={menuEnabled ? { WebkitTouchCallout: 'none' } : undefined}
+                disabled={isDisabled}
+                aria-label={ariaLabel}
+                title={ariaLabel}
+                data-testid="composer-unified-button"
+                data-size={fillHeight ? 'fill' : 'compact'}
+                className={`flex ${unifiedButtonSizeClass(fillHeight)} items-center justify-center transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${className}`}
+            >
+                <SendIcon />
+            </button>
+            {menuOpen ? createPortal(
+                <div
+                    ref={menuRef}
+                    role="menu"
+                    aria-label={t('composer.sendOptions')}
+                    className="fixed z-[61] box-border w-max max-w-[calc(100vw-16px)] rounded-lg border border-[var(--app-border)] bg-[var(--app-bg)] p-1 shadow-lg animate-menu-pop"
+                    style={menuStyle}
+                    onKeyDown={handleMenuKeyDown}
+                >
+                    {(['steer', 'queue'] as const).map((intent) => (
+                        <button
+                            key={intent}
+                            type="button"
+                            role="menuitem"
+                            className="flex min-h-11 w-full items-center rounded-md px-3 text-left text-sm hover:bg-[var(--app-subtle-bg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-link)]"
+                            onClick={() => {
+                                closeMenu()
+                                props.onSend(intent)
+                            }}
+                        >
+                            {t(intent === 'steer' ? 'composer.sendMenu.steer' : 'composer.sendMenu.queue')}
+                        </button>
+                    ))}
+                </div>,
+                document.body,
+            ) : null}
+        </>
     )
 }
+
+const NO_MENU_POINT: AnchoredMenuPoint = { x: 0, y: 0 }
 
 /**
  * Start every selected file immediately so inactive-session attachment handoff
@@ -533,6 +636,8 @@ export async function addSelectedAttachments(
 
 export function ComposerButtons(props: {
     canSend: boolean
+    /** Offer Steer / Queue on the send button (a turn is running). */
+    sendMenu?: boolean
     controlsDisabled: boolean
     showSettingsButton: boolean
     settingsButtonRef?: Ref<HTMLButtonElement>
@@ -846,6 +951,7 @@ export function ComposerButtons(props: {
                     canSend={props.canSend}
                     controlsDisabled={props.controlsDisabled}
                     onSend={props.onSend}
+                    sendMenu={props.sendMenu}
                     fillHeight={false}
                     /*
                      * Derived, NOT raw scratchlistMode. Mirror SessionChat's

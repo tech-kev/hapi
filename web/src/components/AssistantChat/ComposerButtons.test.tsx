@@ -144,6 +144,11 @@ describe('UnifiedButton — routesToScratchlist visual state', () => {
 })
 
 describe('UnifiedButton — default send intent', () => {
+    afterEach(() => {
+        cleanup()
+        vi.useRealTimers()
+    })
+
     function renderSendButton(overrides: Partial<ComponentProps<typeof UnifiedButton>> = {}) {
         const onSend = vi.fn()
         renderInProviders(
@@ -187,6 +192,108 @@ describe('UnifiedButton — default send intent', () => {
         expect(onSend).toHaveBeenNthCalledWith(1, 'default')
         expect(onSend).toHaveBeenNthCalledWith(2, 'default')
         expect(contextMenuWasNotPrevented).toBe(true)
+    })
+})
+
+describe('UnifiedButton — Steer / Queue send menu', () => {
+    afterEach(() => {
+        cleanup()
+        vi.useRealTimers()
+    })
+
+    function renderSendButton(overrides: Partial<ComponentProps<typeof UnifiedButton>> = {}) {
+        const onSend = vi.fn()
+        renderInProviders(
+            <UnifiedButton
+                canSend
+                controlsDisabled={false}
+                onSend={onSend}
+                sendMenu
+                {...overrides}
+            />,
+        )
+        return { onSend, button: getButton('Send') }
+    }
+
+    it.each([
+        ['steer', 'Steer into current turn'],
+        ['queue', 'Queue until turn ends'],
+    ] as const)('sends with an explicit %s from the right-click menu', (intent, label) => {
+        const { onSend, button } = renderSendButton()
+
+        expect(fireEvent.contextMenu(button)).toBe(false)
+        expect(button.getAttribute('aria-expanded')).toBe('true')
+        fireEvent.click(screen.getByRole('menuitem', { name: label }))
+
+        expect(onSend).toHaveBeenCalledExactlyOnceWith(intent)
+        expect(screen.queryByRole('menu')).toBeNull()
+    })
+
+    it('keeps a plain click on the default intent while the menu is available', () => {
+        const { onSend, button } = renderSendButton()
+
+        fireEvent.click(button, { detail: 1 })
+
+        expect(onSend).toHaveBeenCalledExactlyOnceWith('default')
+        expect(screen.queryByRole('menu')).toBeNull()
+    })
+
+    it('opens the menu from the keyboard and moves between items with the arrow keys', () => {
+        const { button } = renderSendButton()
+
+        fireEvent.keyDown(button, { key: 'F10', shiftKey: true })
+        const menu = screen.getByRole('menu', { name: 'Send options' })
+        const [steer, queue] = screen.getAllByRole('menuitem')
+        steer!.focus()
+
+        fireEvent.keyDown(menu, { key: 'ArrowDown' })
+        expect(document.activeElement).toBe(queue)
+        fireEvent.keyDown(menu, { key: 'ArrowDown' })
+        expect(document.activeElement).toBe(steer)
+        fireEvent.keyDown(menu, { key: 'ArrowUp' })
+        expect(document.activeElement).toBe(queue)
+    })
+
+    it('closes an open menu when the turn ends and does not reopen it on the next turn', () => {
+        const onSend = vi.fn()
+        const props = { canSend: true, controlsDisabled: false, onSend }
+        const { rerender } = renderInProviders(<UnifiedButton {...props} sendMenu />)
+
+        fireEvent.contextMenu(getButton('Send'))
+        expect(screen.getByRole('menu')).toBeInTheDocument()
+
+        rerender(<I18nProvider><UnifiedButton {...props} sendMenu={false} /></I18nProvider>)
+        expect(screen.queryByRole('menu')).toBeNull()
+        rerender(<I18nProvider><UnifiedButton {...props} sendMenu /></I18nProvider>)
+        expect(screen.queryByRole('menu')).toBeNull()
+        expect(onSend).not.toHaveBeenCalled()
+    })
+
+    it('opens the same menu on a touch long-press without sending', () => {
+        vi.useFakeTimers()
+        const { onSend, button } = renderSendButton()
+
+        fireEvent.touchStart(button, { touches: [{ clientX: 10, clientY: 10 }] })
+        act(() => vi.advanceTimersByTime(500))
+        fireEvent.touchEnd(button, { changedTouches: [{ clientX: 10, clientY: 10 }] })
+        fireEvent.click(button, { detail: 1 })
+
+        expect(screen.getByRole('menu')).toBeInTheDocument()
+        expect(onSend).not.toHaveBeenCalled()
+    })
+
+    it('offers no menu without text or when sending to the scratchlist', () => {
+        const empty = renderSendButton({ canSend: false })
+        expect(fireEvent.contextMenu(empty.button)).toBe(true)
+        expect(screen.queryByRole('menu')).toBeNull()
+        cleanup()
+
+        const onSend = vi.fn()
+        renderInProviders(
+            <UnifiedButton canSend controlsDisabled={false} onSend={onSend} sendMenu routesToScratchlist />,
+        )
+        expect(fireEvent.contextMenu(getButton(/scratchlist/i))).toBe(true)
+        expect(screen.queryByRole('menu')).toBeNull()
     })
 })
 

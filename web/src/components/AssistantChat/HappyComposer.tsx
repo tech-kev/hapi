@@ -1219,6 +1219,9 @@ export function HappyComposer(props: {
         active,
     ])
 
+    // Queue or Steer only differ while a turn is running; scheduled sends always queue.
+    const sendMenu = Boolean(props.thinking) && !pendingSchedule
+
     const flushAndSend = useCallback((intent: ComposerSendIntent = 'default') => {
         void handleSend(intent)
     }, [handleSend])
@@ -2302,6 +2305,7 @@ export function HappyComposer(props: {
                                 isSwitching={isSwitching}
                                 onSwitch={handleSwitch}
                                 onSend={handleSend}
+                                sendMenu={sendMenu}
                                 pendingSchedule={pendingSchedule}
                                 limitResetAt={limitResetAt}
                                 onSchedule={handleUserSchedule}
@@ -2339,6 +2343,7 @@ export function HappyComposer(props: {
                                 canSend={canSend}
                                 controlsDisabled={controlsDisabled}
                                 onSend={handleSend}
+                                sendMenu={sendMenu}
                                 fillHeight={primaryFillHeight}
                                 routesToScratchlist={routesToScratchlist}
                             />

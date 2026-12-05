@@ -45,10 +45,16 @@ describe('resolveMessageDeliveryMode', () => {
         expect(resolveMessageDeliveryMode(input)).toBeUndefined()
     })
 
+    it('sends an explicit steer intent as steer', () => {
+        expect(resolveMessageDeliveryMode({ ...base, intent: 'steer' })).toBe('steer')
+    })
+
     it.each([
         { name: 'explicit queue intent', input: { ...base, intent: 'queue' as const } },
         { name: 'scheduled message', input: { ...base, scheduledAt: Date.now() + 60_000 } },
         { name: 'scratchlist route', input: { ...base, routesToScratchlist: true } },
+        { name: 'scheduled steer intent', input: { ...base, intent: 'steer' as const, scheduledAt: Date.now() + 60_000 } },
+        { name: 'scratchlist steer intent', input: { ...base, intent: 'steer' as const, routesToScratchlist: true } },
     ])('queues $name', ({ input }) => {
         expect(resolveMessageDeliveryMode(input)).toBe('queue')
     })

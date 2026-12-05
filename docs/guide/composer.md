@@ -43,6 +43,8 @@ If HAPI cannot confirm whether a steer reached the agent, the row says so and of
 
 With **Steer** as the follow-up default, the web app does this for you: the message is queued, then steered as if you had pressed the button. It stays queued, and is delivered when the turn ends, if the agent cannot steer, the turn cannot take it, an approval or question is waiting for your answer, an earlier message is still waiting, or a Claude session runs a CLI older than the hub. Scheduled messages, slash commands and messages with attachments always queue.
 
+To choose for one message, right-click **Send** (long-press on a touchscreen, or Shift+F10 / the context-menu key) while a turn is running and pick **Steer into current turn** or **Queue until turn ends**. A normal send keeps following the follow-up default. An explicit Steer follows the same rules as above: if the turn cannot take it, the message stays queued. The menu closes by itself when the turn ends.
+
 ### On iOS and Android
 
 The queued-message bar works the same way, with **Steer**, **Edit**, and **Cancel** per row. The native apps also let you steer at send time: while a steerable turn is running, **long-press Send** and choose **Send & steer into current turn**. A normal tap queues, except on iOS connected to a hub that has the follow-up default: there a tap follows that default, long-press also offers **Send & queue until the turn ends**, and the owner can change the default in iOS Settings.
