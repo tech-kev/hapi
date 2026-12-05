@@ -44,6 +44,9 @@ other projects on this VM.
 3. When the work is finished and deployed to dev: set it to **"Bereit zum Testen"**.
 4. When it runs in prod (Kevin promoted a release that contains it; agents
    never promote): set it to **"Done"**.
+5. Items in **"Fehlerhaft"** came back from Kevin's test: his latest comment
+   says what is broken or still to do. Rework them (status "In Entwicklung"),
+   then set them to "Bereit zum Testen" again.
 
 Never change the status of items without Kevin's go, and never transition
 items outside SOF-14.
