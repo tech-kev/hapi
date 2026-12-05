@@ -4,6 +4,7 @@ import {
     getPermissionModeOptionsForFlavor,
     type CopilotAgentMode
 } from '@hapi/protocol'
+import { QuotaResetProbe } from './AgentQuotaStatus'
 import { ComposerPrimitive, useAui, useAuiState } from '@assistant-ui/react'
 import { flushTapSync } from '@assistant-ui/tap'
 import {
@@ -1027,6 +1028,8 @@ export function HappyComposer(props: {
         () => getClaudeComposerEffortOptions(effort, availableEffortOptions?.map((option) => option.value), defaultEffort),
         [effort, availableEffortOptions, defaultEffort]
     )
+    // SOF-35: the plan's 5h window reset, read by QuotaResetProbe below.
+    const [limitResetAt, setLimitResetAt] = useState<number | null>(null)
     const permissionModes = useMemo(
         () => permissionModeOptions.map((option) => option.mode),
         [permissionModeOptions]
@@ -2074,6 +2077,9 @@ export function HappyComposer(props: {
                 <ComposerPrimitive.Root className={rootClassName} onSubmit={handleSubmit}>
                     {overlays}
 
+                    {machineId ? (
+                        <QuotaResetProbe machineId={machineId} agentFlavor={agentFlavor} onChange={setLimitResetAt} />
+                    ) : null}
                     <StatusBar
                         active={active}
                         machineId={machineId}
@@ -2258,6 +2264,7 @@ export function HappyComposer(props: {
                                 onSwitch={handleSwitch}
                                 onSend={handleSend}
                                 pendingSchedule={pendingSchedule}
+                                limitResetAt={limitResetAt}
                                 onSchedule={handleUserSchedule}
                                 onClearSchedule={onUserClearSchedule}
                                 hasAttachments={blocksScheduling}

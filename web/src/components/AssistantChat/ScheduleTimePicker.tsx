@@ -16,6 +16,8 @@ import { useTranslation } from '@/lib/use-translation'
  */
 export type PendingSchedule =
     | { type: 'preset'; preset: '+5m' | '+30m' | '+1h' | '+4h' }
+    /** A custom delay typed by the user (SOF-35), also counted from send time. */
+    | { type: 'relative'; delayMs: number }
     | { type: 'absolute'; ms: number }
 
 /**
@@ -29,6 +31,7 @@ export type PendingSchedule =
 export function resolvePendingSchedule(pending: PendingSchedule | null, sendNow: number): number | null {
     if (pending === null) return null
     if (pending.type === 'preset') return parsePreset(pending.preset, sendNow)
+    if (pending.type === 'relative') return sendNow + pending.delayMs
     return pending.ms
 }
 
@@ -43,6 +46,15 @@ export function parsePreset(preset: string, now: number): number {
     if (preset === '+1h') return now + 60 * 60 * 1000
     if (preset === '+4h') return now + 4 * 60 * 60 * 1000
     throw new Error(`Unknown preset: ${preset}`)
+}
+
+/** Custom relative delay: 1 minute up to the 7-day limit, or null when invalid. */
+export function parseCustomDelay(amount: string, unit: 'm' | 'h'): number | null {
+    const value = Number(amount.replace(',', '.'))
+    if (!Number.isFinite(value) || value <= 0) return null
+    const ms = Math.round(value * (unit === 'h' ? 60 : 1)) * 60 * 1000
+    if (ms < 60 * 1000 || ms > 7 * 24 * 60 * 60 * 1000) return null
+    return ms
 }
 
 /** Validate a specific datetime (epoch ms) against now.
@@ -150,11 +162,24 @@ interface ScheduleTimePickerProps {
     anchorRef: React.RefObject<HTMLButtonElement | null>
     /** Currently active pending schedule, used to highlight the selected preset. */
     pendingSchedule?: PendingSchedule | null
+    /** When the plan's 5h session limit resets (epoch ms), if known (SOF-35). */
+    limitResetAt?: number | null
 }
 
-export function ScheduleTimePicker({ onSchedule, onClose, anchorRef, pendingSchedule }: ScheduleTimePickerProps) {
+export function ScheduleTimePicker({ onSchedule, onClose, anchorRef, pendingSchedule, limitResetAt }: ScheduleTimePickerProps) {
     const { t } = useTranslation()
     const [tab, setTab] = useState<'relative' | 'specific'>('relative')
+    const [customAmount, setCustomAmount] = useState('')
+    const [customUnit, setCustomUnit] = useState<'m' | 'h'>('m')
+    const customDelayMs = parseCustomDelay(customAmount, customUnit)
+    const handleCustomSubmit = () => {
+        if (customDelayMs === null) return
+        onSchedule({ type: 'relative', delayMs: customDelayMs })
+        onClose()
+    }
+    // One minute after the session limit resets, so the prompt lands in the fresh window.
+    const afterLimitReset = limitResetAt && limitResetAt > Date.now() ? limitResetAt + 60 * 1000 : null
+    const formatClock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     const [specificValue, setSpecificValue] = useState('')
     const [specificError, setSpecificError] = useState<string | null>(null)
     const panelRef = useRef<HTMLDivElement>(null)
@@ -351,6 +376,53 @@ export function ScheduleTimePicker({ onSchedule, onClose, anchorRef, pendingSche
                                 </button>
                             )
                         })}
+                        <div className="col-span-2 mt-1 flex items-center gap-1.5">
+                            <input
+                                type="number"
+                                inputMode="decimal"
+                                min={1}
+                                aria-label={t('composer.scheduleCustomAmount')}
+                                placeholder={t('composer.scheduleCustomAmount')}
+                                value={customAmount}
+                                onChange={(event) => setCustomAmount(event.target.value)}
+                                onKeyDown={(event) => {
+                                    if (event.key !== 'Enter') return
+                                    event.preventDefault()
+                                    event.stopPropagation()
+                                    handleCustomSubmit()
+                                }}
+                                className="min-w-0 flex-1 rounded-lg border border-[var(--app-border)] bg-[var(--app-bg)] px-2 py-1.5 text-sm text-[var(--app-fg)] focus:outline-none focus:ring-1 focus:ring-[var(--app-link)]"
+                            />
+                            <select
+                                aria-label={t('composer.scheduleCustomUnit')}
+                                value={customUnit}
+                                onChange={(event) => setCustomUnit(event.target.value as 'm' | 'h')}
+                                className="rounded-lg border border-[var(--app-border)] bg-[var(--app-bg)] px-2 py-1.5 text-sm text-[var(--app-fg)]"
+                            >
+                                <option value="m">{t('composer.scheduleCustomMinutes')}</option>
+                                <option value="h">{t('composer.scheduleCustomHours')}</option>
+                            </select>
+                            <button
+                                type="button"
+                                disabled={customDelayMs === null}
+                                onClick={handleCustomSubmit}
+                                className="rounded-lg bg-blue-500 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-600 disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                                {t('composer.scheduleCustomApply')}
+                            </button>
+                        </div>
+                        {afterLimitReset ? (
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    onSchedule({ type: 'absolute', ms: afterLimitReset })
+                                    onClose()
+                                }}
+                                className="col-span-2 mt-1 rounded-lg border border-[var(--app-border)] px-3 py-2 text-sm font-medium text-[var(--app-fg)] hover:border-[var(--app-link)] hover:bg-[var(--app-secondary-bg)]"
+                            >
+                                {t('composer.scheduleAfterLimitReset', { time: formatClock(afterLimitReset) })}
+                            </button>
+                        ) : null}
                     </div>
                 ) : (
                     <div className="flex flex-col gap-2">

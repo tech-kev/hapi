@@ -29,15 +29,16 @@ const PRESETS = new Set<Extract<PendingSchedule, { type: 'preset' }>['preset']>(
 
 function clonePendingSchedule(schedule: PendingSchedule | null): PendingSchedule | null {
     if (schedule === null) return null
-    return schedule.type === 'preset'
-        ? { type: 'preset', preset: schedule.preset }
-        : { type: 'absolute', ms: schedule.ms }
+    if (schedule.type === 'preset') return { type: 'preset', preset: schedule.preset }
+    if (schedule.type === 'relative') return { type: 'relative', delayMs: schedule.delayMs }
+    return { type: 'absolute', ms: schedule.ms }
 }
 
 function isPendingSchedule(value: unknown): value is PendingSchedule {
     if (!value || typeof value !== 'object') return false
     const record = value as Record<string, unknown>
     return (record.type === 'preset' && typeof record.preset === 'string' && PRESETS.has(record.preset as never))
+        || (record.type === 'relative' && typeof record.delayMs === 'number' && Number.isFinite(record.delayMs) && record.delayMs > 0)
         || (record.type === 'absolute' && typeof record.ms === 'number' && Number.isFinite(record.ms))
 }
 

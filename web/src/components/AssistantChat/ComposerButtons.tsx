@@ -553,6 +553,8 @@ export function ComposerButtons(props: {
     isSwitching: boolean
     onSwitch: () => void
     onSend: (intent?: ComposerSendIntent) => void
+    /** When the 5h session limit resets, for the schedule picker (SOF-35). */
+    limitResetAt?: number | null
     pendingSchedule?: PendingSchedule | null
     onSchedule?: (pending: PendingSchedule) => void
     onClearSchedule?: () => void
@@ -830,6 +832,7 @@ export function ComposerButtons(props: {
                                 }}
                                 onClose={() => setShowSchedulePicker(false)}
                                 pendingSchedule={props.pendingSchedule}
+                                limitResetAt={props.limitResetAt}
                             />
                         )}
                     </div>

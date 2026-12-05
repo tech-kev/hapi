@@ -182,3 +182,29 @@ export function AgentQuotaStatus(props: { machineId: string; agentFlavor: string
         </Popover.Root>
     )
 }
+
+/**
+ * Reports when the plan's 5h session limit resets (SOF-35), from the same
+ * cached quota query the status bar uses. Renders nothing.
+ */
+export function QuotaResetProbe(props: {
+    machineId: string
+    agentFlavor: string | null | undefined
+    onChange: (resetsAt: number | null) => void
+}) {
+    const { api } = useAppContext()
+    const query = useQuery({
+        queryKey: queryKeys.machineAgentQuotas(props.machineId),
+        queryFn: async () => await api.getMachineAgentQuotas(props.machineId),
+        staleTime: 60_000,
+        refetchInterval: QUOTA_REFRESH_INTERVAL_MS,
+        retry: false
+    })
+    const resetsAt = selectComposerQuotaBuckets(query.isError ? undefined : query.data, props.agentFlavor)
+        .find((bucket) => bucket.window === '5h')?.resetsAt ?? null
+    const { onChange } = props
+    useEffect(() => {
+        onChange(resetsAt)
+    }, [resetsAt, onChange])
+    return null
+}
