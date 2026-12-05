@@ -380,7 +380,8 @@ class SessionStoreTest {
         server.takeRequest() // GET /sessions/s1
         val delete = server.takeRequest()
         assertEquals("DELETE", delete.method)
-        assertEquals("/api/sessions/s2", delete.path)
+        // A live session is archived by the hub first (SOF-20).
+        assertEquals("/api/sessions/s2?archive=1", delete.path)
 
         server.enqueueJson("""{"error":"session is active","code":"session_active"}""", code = 409)
         assertFailsWith<Exception> { store.deleteSession("s1") }
