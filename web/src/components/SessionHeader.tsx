@@ -1,4 +1,5 @@
 import { isLiveLifecycleState } from '@hapi/protocol/sessionLifecycle'
+import { useNotificationMutes } from '@/hooks/useNotificationMutes'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useIsMutating, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { Session } from '@/types/api'
@@ -197,6 +198,7 @@ export function SessionHeader(props: {
     const queryClient = useQueryClient()
     const { addToast } = useToast()
     const { session, api, onSessionDeleted, onSessionReopened } = props
+    const mutes = useNotificationMutes(api)
     const title = useMemo(() => getSessionTitle(session), [session])
     const projectPath = getSessionProjectPath(session.metadata)
     const projectLabel = projectPath ? getSessionProjectLabel(projectPath) : null
@@ -526,6 +528,11 @@ export function SessionHeader(props: {
                 onClose={() => setMenuOpen(false)}
                 sessionId={session.id}
                 sessionTitle={title}
+                mute={api ? {
+                    muted: mutes.isSessionMutedDirectly(session.id),
+                    onMute: (durationMs) => mutes.mute('session', session.id, durationMs),
+                    onUnmute: () => mutes.unmute('session', session.id)
+                } : undefined}
                 sessionActive={session.active}
                 canArchive={session.active || isLiveLifecycleState(session.metadata?.lifecycleState)}
                 sessionPinned={Boolean(session.pinned)}

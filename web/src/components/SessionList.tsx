@@ -1,4 +1,5 @@
 import { isLiveLifecycleState } from '@hapi/protocol/sessionLifecycle'
+import { useNotificationMutes } from '@/hooks/useNotificationMutes'
 import { createContext, Fragment, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import * as Popover from '@radix-ui/react-popover'
 import { SessionListScrollAnchor } from './SessionListScrollAnchor'
@@ -1646,6 +1647,8 @@ const SessionItem = memo(function SessionItem(props: SessionItemProps) {
     // The row can lose its pinned flags before the unpin request settles;
     // keep the spinner until it does.
     const showQuickUnpin = isPinned || quickUnpinPending
+    const mutes = useNotificationMutes(api ?? null)
+    const sessionMuted = mutes.isSessionMuted(s.id, s.metadata?.path)
     const handleQuickUnpin = async (event: MouseEvent<HTMLButtonElement>) => {
         const hadFocus = rowRef.current?.contains(document.activeElement) ?? false
         if (event.detail === 0 && hadFocus && quickUnpinFocusRef) {
@@ -1831,6 +1834,7 @@ const SessionItem = memo(function SessionItem(props: SessionItemProps) {
                 >
                     <SessionRowSummary
                         session={s}
+                        muted={sessionMuted}
                         showPath={showPath}
                         showDetailedStatus={showDetailedStatus}
                         selected={selected}
@@ -1924,6 +1928,11 @@ const SessionItem = memo(function SessionItem(props: SessionItemProps) {
                 onClose={() => setMenuOpen(false)}
                 sessionId={s.id}
                 sessionTitle={sessionName}
+                mute={api ? {
+                    muted: mutes.isSessionMutedDirectly(s.id),
+                    onMute: (durationMs) => mutes.mute('session', s.id, durationMs),
+                    onUnmute: () => mutes.unmute('session', s.id)
+                } : undefined}
                 sessionActive={s.active}
                 canArchive={canArchive}
                 sessionPinned={Boolean(s.pinned)}

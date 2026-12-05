@@ -13,7 +13,9 @@ import { useLongPress } from '@/hooks/useLongPress'
 import { useAnchoredMenu } from '@/hooks/useAnchoredMenu'
 import { sessionArchiveMutationKey } from '@/hooks/mutations/useSessionActions'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
-import { ArchiveIcon, CopyIcon, InstructionsIcon, MoreHorizontalIcon, PlusIcon } from '@/components/icons'
+import { ArchiveIcon, BellOffIcon, CopyIcon, InstructionsIcon, MoreHorizontalIcon, PlusIcon } from '@/components/icons'
+import { MuteMenuItems } from '@/components/MuteMenuItems'
+import { useNotificationMutes } from '@/hooks/useNotificationMutes'
 import { FolderInstructionsDialog } from '@/components/FolderInstructionsDialog'
 
 // Same liveness the hub archive route accepts.
@@ -47,6 +49,8 @@ export function ProjectGroupRow(props: {
     const [menuPoint, setMenuPoint] = useState<{ x: number; y: number } | null>(null)
     const [confirmOpen, setConfirmOpen] = useState(false)
     const [instructionsOpen, setInstructionsOpen] = useState(false)
+    const mutes = useNotificationMutes(api)
+    const folderMuted = mutes.isFolderMuted(directory)
     const liveSessions = props.sessions.filter(isArchivable)
 
     const closeMenu = () => setMenuPoint(null)
@@ -139,6 +143,11 @@ export function ProjectGroupRow(props: {
                 onContextMenu={onContextMenu}
             >
                 {props.children}
+                {folderMuted ? (
+                    <span title={t('mute.badge')} aria-label={t('mute.badge')} className="shrink-0 text-[var(--app-hint)]">
+                        <BellOffIcon className="h-3.5 w-3.5" />
+                    </span>
+                ) : null}
                 <button
                     type="button"
                     aria-label={t('sessions.group.menu')}
@@ -189,6 +198,16 @@ export function ProjectGroupRow(props: {
                             <InstructionsIcon className={iconClassName} />
                             {t('folderSettings.instructions.menu')}
                         </button>
+                    ) : null}
+                    {api ? (
+                        <MuteMenuItems
+                            muted={folderMuted}
+                            itemClassName={itemClassName}
+                            iconClassName={iconClassName}
+                            onMute={(durationMs) => mutes.mute('folder', directory, durationMs)}
+                            onUnmute={() => mutes.unmute('folder', directory)}
+                            onDone={closeMenu}
+                        />
                     ) : null}
                     {api && props.archived ? (
                         <button type="button" role="menuitem" className={itemClassName} onClick={run(() => restoreFolder.mutate())}>

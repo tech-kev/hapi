@@ -2,7 +2,7 @@ import { useHubClock } from '@/lib/app-context'
 import { useMemo, useRef } from 'react'
 import type { SessionSummary } from '@/types/api'
 import { AgentFlavorIcon } from '@/components/AgentFlavorIcon'
-import { InfoIcon, LoaderIcon, ScheduleIcon, StoppedBadgeIcon } from '@/components/icons'
+import { BellOffIcon, InfoIcon, LoaderIcon, ScheduleIcon, StoppedBadgeIcon } from '@/components/icons'
 import { WorkingDuration } from '@/components/WorkingDuration'
 import { HoverTooltip, SESSION_ROW_TOOLTIP_FOCUS_CLASS, useSessionRowTooltipIds } from '@/components/HoverTooltip'
 import { getAttentionLabel, SessionAttentionIndicator, SessionRequestIcon } from '@/components/SessionAttentionIndicator'
@@ -78,6 +78,8 @@ const PRESENCE_BADGE_CLASS = {
  * session list and by rich-composer mention chip tooltips.
  */
 export function SessionRowSummary(props: {
+    /** Notifications muted for this session or its folder (SOF-39). */
+    muted?: boolean
     session: SessionSummary
     showPath?: boolean
     showDetailedStatus?: boolean
@@ -261,6 +263,11 @@ export function SessionRowSummary(props: {
                         >
                             {sessionName}
                         </div>
+                        {props.muted ? (
+                            <span title={t('mute.badge')} aria-label={t('mute.badge')} className="inline-flex shrink-0 text-[var(--app-hint)]">
+                                <BellOffIcon className="h-3 w-3" />
+                            </span>
+                        ) : null}
                         {hasRunningWork ? (
                             <span data-testid="session-activity" data-activity={hasForegroundWork ? 'foreground' : 'background'} role="img" aria-label={activityLabel} title={activityLabel} className="inline-flex shrink-0 items-center gap-1">
                                 <LoaderIcon ref={activityRef} className={`h-3.5 w-3.5 ${isUnread ? 'text-blue-500' : 'text-[var(--app-hint)]'}`} />

@@ -54,6 +54,8 @@ export type NotificationChannel = {
 
 export type NotificationHubOptions = {
     readyCooldownMs?: number
+    /** Whether the user muted this session or its folder (SOF-39); default: never muted. */
+    isMuted?: (session: Session) => Promise<boolean>
     /** Quiet time after background tasks finish before a deferred "ready" fires (SOF-38). */
     deferredReadySettleMs?: number
     permissionDebounceMs?: number

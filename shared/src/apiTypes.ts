@@ -101,7 +101,11 @@ export const HubSettingsResponseSchema = z.object({
     /** Folder path → instructions for sessions in that folder or below it. */
     folderPrompts: z.record(z.string(), z.string()).optional(),
     /** Folders the user archived; shown in the sidebar's Archive section while none of their sessions runs. */
-    archivedFolders: z.array(z.string()).optional()
+    archivedFolders: z.array(z.string()).optional(),
+    /** Muted sessions: id → until (epoch ms) or null for "until turned off". */
+    mutedSessions: z.record(z.string(), z.number().nullable()).optional(),
+    /** Muted folders (and their subfolders): path → until or null. */
+    mutedFolders: z.record(z.string(), z.number().nullable()).optional()
 })
 
 export type HubSettingsResponse = z.infer<typeof HubSettingsResponseSchema>
@@ -119,6 +123,12 @@ export const UpdateHubSettingsRequestSchema = z
             .nullable().optional(),
         /** Empty or null clears. */
         systemPrompt: z.string().max(100_000).nullable().optional(),
+        /** Mutes a session or folder until `until` (epoch ms; null = until turned off), or unmutes it (`until: 'off'`). */
+        mute: z.object({
+            target: z.enum(['session', 'folder']),
+            key: z.string().trim().min(1).max(4096),
+            until: z.union([z.number().int().positive(), z.null(), z.literal('off')])
+        }).optional(),
         /** Moves one folder into (or out of) the sidebar archive. */
         archivedFolder: z.object({
             path: z.string().trim().min(1).max(4096),
@@ -140,7 +150,8 @@ export const UpdateHubSettingsRequestSchema = z
             || data.defaultSessionBaseDir !== undefined
             || data.systemPrompt !== undefined
             || data.folderPrompt !== undefined
-            || data.archivedFolder !== undefined,
+            || data.archivedFolder !== undefined
+            || data.mute !== undefined,
         { message: 'At least one hub setting field is required' }
     )
 

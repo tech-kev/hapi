@@ -245,6 +245,29 @@ describe('NotificationHub', () => {
         hub.stop()
     })
 
+    it('sends nothing for a muted session (SOF-39)', async () => {
+        const engine = new FakeSyncEngine()
+        const channel = new StubChannel()
+        const hub = new NotificationHub(engine as unknown as SyncEngine, [channel], {
+            permissionDebounceMs: 1,
+            readyCooldownMs: 1,
+            isMuted: async () => true
+        })
+        const session = createSession()
+        engine.setSession(session)
+        engine.emit({
+            type: 'message-received',
+            sessionId: session.id,
+            message: {
+                id: 'm-1', seq: 1, localId: null, createdAt: 0,
+                content: { role: 'agent', content: { id: 'e-1', type: 'event', data: { type: 'ready' } } }
+            }
+        })
+        await sleep(10)
+        expect(channel.readySessions).toHaveLength(0)
+        hub.stop()
+    })
+
     it('sends session completion only for completed session-ended events', async () => {
         const engine = new FakeSyncEngine()
         const channel = new StubChannel()

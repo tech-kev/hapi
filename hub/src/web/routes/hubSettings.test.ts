@@ -63,6 +63,24 @@ describe('GET/PUT /api/hub-settings', () => {
         expect(await cleared.json()).not.toHaveProperty('defaultSessionBaseDir')
     })
 
+    it('mutes and unmutes sessions and folders', async () => {
+        const { app } = await createApp()
+        const put = (body: unknown) => app.request('/api/hub-settings', {
+            method: 'PUT',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(body)
+        })
+        const until = Date.now() + 3_600_000
+        await put({ mute: { target: 'session', key: 's1', until: null } })
+        const folder = await put({ mute: { target: 'folder', key: '/srv/proj/', until } })
+        const body = await folder.json() as { mutedSessions?: Record<string, number | null>; mutedFolders?: Record<string, number | null> }
+        expect(body.mutedSessions).toEqual({ s1: null })
+        expect(body.mutedFolders).toEqual({ '/srv/proj': until })
+
+        const off = await put({ mute: { target: 'session', key: 's1', until: 'off' } })
+        expect(await off.json()).not.toHaveProperty('mutedSessions')
+    })
+
     it('archives and restores a folder once', async () => {
         const { app } = await createApp()
         const put = (body: unknown) => app.request('/api/hub-settings', {

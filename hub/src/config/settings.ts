@@ -52,6 +52,10 @@ export interface Settings {
     systemPrompt?: string
     /** Folder path → instructions for sessions in that folder or below it. */
     folderPrompts?: Record<string, string>
+    /** Muted sessions: id → until (epoch ms) or null for "until turned off" (SOF-39). */
+    mutedSessions?: Record<string, number | null>
+    /** Muted folders (and everything below): path → until or null (SOF-39). */
+    mutedFolders?: Record<string, number | null>
     /** Folders moved into the sidebar archive (SOF-20). */
     archivedFolders?: string[]
     /** Web UI settings synced across browsers (localStorage key → value). */

@@ -24,6 +24,7 @@ export class NotificationHub {
     private readonly deferredReady: Set<string> = new Set()
     private readonly deferredReadyTimers: Map<string, NodeJS.Timeout> = new Map()
     private readonly deferredReadySettleMs: number
+    private readonly isMuted: (session: Session) => Promise<boolean>
     /**
      * sessionId -> the `eventId` of the last `lastModelError` we already
      * notified for. Fire ONCE per distinct error event; subsequent
@@ -50,6 +51,7 @@ export class NotificationHub {
         this.channels = channels
         this.readyCooldownMs = options?.readyCooldownMs ?? 5000
         this.deferredReadySettleMs = options?.deferredReadySettleMs ?? 15_000
+        this.isMuted = options?.isMuted ?? (async () => false)
         this.permissionDebounceMs = options?.permissionDebounceMs ?? 500
         this.modelErrorRetryDelaysMs = options?.modelErrorRetryDelaysMs
             ?? [5_000, 15_000, 45_000, 120_000]
@@ -464,7 +466,16 @@ export class NotificationHub {
         await this.notifySessionCompletion(session, reason)
     }
 
+    private async mutedSafely(session: Session): Promise<boolean> {
+        try {
+            return await this.isMuted(session)
+        } catch {
+            return false
+        }
+    }
+
     private async notifyReady(session: Session): Promise<void> {
+        if (await this.mutedSafely(session)) return
         const ctx: NotificationSendContext = { nativeGate: { sent: false } }
         for (const channel of this.channels) {
             try {
@@ -476,6 +487,7 @@ export class NotificationHub {
     }
 
     private async notifyPermission(session: Session): Promise<void> {
+        if (await this.mutedSafely(session)) return
         const ctx: NotificationSendContext = { nativeGate: { sent: false } }
         for (const channel of this.channels) {
             try {
@@ -487,6 +499,7 @@ export class NotificationHub {
     }
 
     private async notifySessionCompletion(session: Session, reason: SessionEndReason): Promise<void> {
+        if (await this.mutedSafely(session)) return
         for (const channel of this.channels) {
             if (typeof channel.sendSessionCompletion !== 'function') {
                 continue
@@ -500,6 +513,8 @@ export class NotificationHub {
     }
 
     private async notifyModelError(session: Session, notification: ModelErrorNotification): Promise<boolean> {
+        // Muted: treat as handled so no retry pages the user later.
+        if (await this.mutedSafely(session)) return true
         const ctx: NotificationSendContext = { nativeGate: { sent: false } }
         let attempted = false
         let delivered = false

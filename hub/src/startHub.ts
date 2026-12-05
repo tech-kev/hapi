@@ -1,4 +1,6 @@
 import { createConfiguration, type ConfigSource } from './configuration'
+import { getSettingsFile, readSettingsOrThrowCached } from './config/settings'
+import { isSessionMuted } from './config/notificationMute'
 import { Store } from './store'
 import { SyncEngine, type SyncEvent } from './sync/syncEngine'
 import { NotificationHub } from './notifications/notificationHub'
@@ -148,7 +150,13 @@ export async function startHub(): Promise<HubInstance> {
         )
     )
 
-    notificationHub = new NotificationHub(syncEngine, notificationChannels)
+    notificationHub = new NotificationHub(syncEngine, notificationChannels, {
+        isMuted: async (session) => {
+            const settings = await readSettingsOrThrowCached(getSettingsFile(config.dataDir))
+            const path = (session.metadata as { path?: unknown } | null)?.path
+            return isSessionMuted(settings, { id: session.id, path: typeof path === 'string' ? path : null })
+        }
+    })
 
     webServer = await startWebServer({
         getSyncEngine: () => syncEngine,

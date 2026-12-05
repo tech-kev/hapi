@@ -8,6 +8,7 @@ import {
     type Settings
 } from '../../config/settings'
 import { applyPeerSpawnDefaultsPatch } from '../../config/peerSpawnDefaults'
+import { pruneExpiredMutes } from '../../config/notificationMute'
 import type { SyncEngine } from '../../sync/syncEngine'
 import type { WebAppEnv } from '../middleware/auth'
 
@@ -27,6 +28,12 @@ function toHubSettings(settings: Settings): HubSettingsResponse {
             : {}),
         ...(settings.archivedFolders && settings.archivedFolders.length > 0
             ? { archivedFolders: settings.archivedFolders }
+            : {}),
+        ...(settings.mutedSessions && Object.keys(settings.mutedSessions).length > 0
+            ? { mutedSessions: settings.mutedSessions }
+            : {}),
+        ...(settings.mutedFolders && Object.keys(settings.mutedFolders).length > 0
+            ? { mutedFolders: settings.mutedFolders }
             : {})
     }
 }
@@ -62,7 +69,8 @@ export function createHubSettingsRoutes(
             parsed.data.defaultSessionBaseDir,
             parsed.data.systemPrompt,
             parsed.data.folderPrompt,
-            parsed.data.archivedFolder
+            parsed.data.archivedFolder,
+            parsed.data.mute
         ].filter((value) => value !== undefined).length
         if (providedFieldCount > 1) {
             return c.json({ error: 'Update one hub setting per request' }, 400)
@@ -94,6 +102,20 @@ export function createHubSettingsRoutes(
                 } else {
                     delete settings.systemPrompt
                 }
+            }
+            if (parsed.data.mute !== undefined) {
+                const { target, until } = parsed.data.mute
+                const key = target === 'folder' && parsed.data.mute.key.length > 1
+                    ? parsed.data.mute.key.replace(/\/+$/, '')
+                    : parsed.data.mute.key
+                const field = target === 'session' ? 'mutedSessions' : 'mutedFolders'
+                const entries = pruneExpiredMutes(current[field], Date.now())
+                if (until === 'off') {
+                    delete entries[key]
+                } else {
+                    entries[key] = until
+                }
+                settings[field] = entries
             }
             if (parsed.data.archivedFolder !== undefined) {
                 const { path, archived } = parsed.data.archivedFolder

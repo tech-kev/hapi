@@ -1,4 +1,5 @@
 import { useCallback, useId, useLayoutEffect, useRef } from 'react'
+import { MuteMenuItems } from '@/components/MuteMenuItems'
 import { createPortal } from 'react-dom'
 import { useTranslation } from '@/lib/use-translation'
 import { safeCopyToClipboard } from '@/lib/clipboard'
@@ -90,6 +91,8 @@ type SessionActionMenuProps = {
     /** Soft-fail tip when reopen is allowed but chat-store probe could not verify. */
     reopenHint?: string
     onDelete: () => void
+    /** SOF-39: notification mute for this session; omitted hides the entry. */
+    mute?: { muted: boolean; onMute: (durationMs: number | null) => void; onUnmute: () => void }
     anchorPoint: { x: number; y: number }
     menuId?: string
 }
@@ -267,6 +270,7 @@ export function SessionActionMenu(props: SessionActionMenuProps) {
         reopenDisabledReason,
         reopenHint,
         onDelete,
+        mute,
         anchorPoint,
         menuId
     } = props
@@ -532,6 +536,16 @@ export function SessionActionMenu(props: SessionActionMenuProps) {
                         ) : null}
                     </>
                 )}
+                {mute ? (
+                    <MuteMenuItems
+                        muted={mute.muted}
+                        itemClassName={`${baseItemClassName} hover:bg-[var(--app-subtle-bg)]`}
+                        iconClassName="h-[18px] w-[18px] text-[var(--app-hint)]"
+                        onMute={mute.onMute}
+                        onUnmute={mute.onUnmute}
+                        onDone={onClose}
+                    />
+                ) : null}
                 {/* A running session is archived (stopped) by the hub before it is deleted. */}
                 <button
                     type="button"
