@@ -17,6 +17,7 @@ import {
 import { formatMessageTimestampTitle, formatOutlineTimestamp } from '@/chat/presentation'
 import {
     HappyChatProvider,
+    type HappyChatContextValue,
     type OlderHistoryLoadResult
 } from '@/components/AssistantChat/context'
 import { HappyAssistantMessage } from '@/components/AssistantChat/messages/AssistantMessage'
@@ -90,6 +91,32 @@ type ShareTurnSnapshot = {
     html: string
     text: string
     role?: 'user' | 'assistant'
+}
+
+type ChatCallback = (...args: never[]) => unknown
+
+type StableChatCallbacks<T extends Record<string, ChatCallback | undefined>> = {
+    [K in keyof T]: NonNullable<T[K]>
+}
+
+/** Keep wrapper identity stable and forward each call to the latest handler. */
+export function useStableChatCallbacks<T extends Record<string, ChatCallback | undefined>>(
+    callbacks: T
+): StableChatCallbacks<T> {
+    const latestRef = useRef(callbacks)
+    latestRef.current = callbacks
+    const wrappersRef = useRef<StableChatCallbacks<T> | null>(null)
+    if (!wrappersRef.current) {
+        const wrappers: Record<string, ChatCallback> = {}
+        for (const key of Object.keys(callbacks)) {
+            wrappers[key] = (...args: never[]) => {
+                const handler = latestRef.current[key] as ChatCallback | undefined
+                return handler ? handler(...args) : undefined
+            }
+        }
+        wrappersRef.current = wrappers as StableChatCallbacks<T>
+    }
+    return wrappersRef.current
 }
 
 export function isNestedScrollEvent(event: Event): boolean {
@@ -2930,34 +2957,64 @@ export function HappyThread(props: {
         })
     }, [props.session])
 
+    const codexPlanProposalId = props.session.active && props.session.metadata?.capabilities?.concurrentClients
+        ? props.session.agentState?.codexPlanProposalId : null
+    // Handlers from SessionChat are often new function instances per live
+    // update. Every row reads this context, so pass stable wrappers that
+    // call the latest handler; a field stays undefined when its handler is
+    // absent (SOF-77).
+    const stableCallbacks = useStableChatCallbacks({
+        onRefresh: props.onRefresh,
+        onContinuePlan: props.onContinuePlan,
+        onRetryMessage: props.onRetryMessage,
+        onBranchConversation: props.onBranchConversation,
+        onForkConversation: props.onForkConversation,
+        onRewindConversation: props.onRewindConversation,
+        onShareTurn: handleShareTurn,
+        onNestedScrollFollowChange: handleNestedScrollFollowChange,
+        loadOlderMessagesPreservingScroll: loadOlderFromConsumer
+    })
+    const hasContinuePlan = Boolean(props.onContinuePlan)
+    const hasRetryMessage = Boolean(props.onRetryMessage)
+    const hasBranchConversation = Boolean(props.onBranchConversation)
+    const hasForkConversation = Boolean(props.onForkConversation)
+    const hasRewindConversation = Boolean(props.onRewindConversation)
+    const chatContextValue = useMemo<HappyChatContextValue>(() => ({
+        api: props.api,
+        sessionId: props.sessionId,
+        metadata: props.metadata,
+        terminalToolDisplayMode,
+        showSessionSummaryInChat,
+        inputTranslationEnabled: inputTranslation.enabled,
+        disabled: props.disabled,
+        onRefresh: stableCallbacks.onRefresh,
+        codexPlanProposalId,
+        onContinuePlan: hasContinuePlan ? stableCallbacks.onContinuePlan : undefined,
+        onRetryMessage: hasRetryMessage ? stableCallbacks.onRetryMessage : undefined,
+        historyActionPending: props.historyActionPending,
+        allowInactiveFork: props.allowInactiveFork,
+        onBranchConversation: hasBranchConversation ? stableCallbacks.onBranchConversation : undefined,
+        onForkConversation: hasForkConversation ? stableCallbacks.onForkConversation : undefined,
+        onRewindConversation: hasRewindConversation ? stableCallbacks.onRewindConversation : undefined,
+        isLatestCompletedBoundary: props.isLatestCompletedBoundary,
+        assistantForkPoints: props.assistantForkPoints,
+        onShareTurn: stableCallbacks.onShareTurn,
+        hasMoreMessages: props.hasMoreMessages,
+        isSyncingTail: props.isSyncingTail,
+        isLoadingMoreMessages: props.isLoadingMoreMessages,
+        onNestedScrollFollowChange: stableCallbacks.onNestedScrollFollowChange,
+        loadOlderMessagesPreservingScroll: stableCallbacks.loadOlderMessagesPreservingScroll
+    }), [
+        props.api, props.sessionId, props.metadata, terminalToolDisplayMode, showSessionSummaryInChat,
+        inputTranslation.enabled, props.disabled, stableCallbacks, codexPlanProposalId,
+        hasContinuePlan, hasRetryMessage, props.historyActionPending, props.allowInactiveFork,
+        hasBranchConversation, hasForkConversation, hasRewindConversation,
+        props.isLatestCompletedBoundary, props.assistantForkPoints,
+        props.hasMoreMessages, props.isSyncingTail, props.isLoadingMoreMessages
+    ])
+
     return (
-        <HappyChatProvider codeWrapScroll={codeWrapScroll} value={{
-            api: props.api,
-            sessionId: props.sessionId,
-            metadata: props.metadata,
-            terminalToolDisplayMode,
-            showSessionSummaryInChat,
-            inputTranslationEnabled: inputTranslation.enabled,
-            disabled: props.disabled,
-            onRefresh: props.onRefresh,
-            codexPlanProposalId: props.session.active && props.session.metadata?.capabilities?.concurrentClients
-                ? props.session.agentState?.codexPlanProposalId : null,
-            onContinuePlan: props.onContinuePlan,
-            onRetryMessage: props.onRetryMessage,
-            historyActionPending: props.historyActionPending,
-            allowInactiveFork: props.allowInactiveFork,
-            onBranchConversation: props.onBranchConversation,
-            onForkConversation: props.onForkConversation,
-            onRewindConversation: props.onRewindConversation,
-            isLatestCompletedBoundary: props.isLatestCompletedBoundary,
-            assistantForkPoints: props.assistantForkPoints,
-            onShareTurn: handleShareTurn,
-            hasMoreMessages: props.hasMoreMessages,
-            isSyncingTail: props.isSyncingTail,
-            isLoadingMoreMessages: props.isLoadingMoreMessages,
-            onNestedScrollFollowChange: handleNestedScrollFollowChange,
-            loadOlderMessagesPreservingScroll: loadOlderFromConsumer
-        }}>
+        <HappyChatProvider codeWrapScroll={codeWrapScroll} value={chatContextValue}>
             <ThreadPrimitive.Root className="flex min-h-0 flex-1 flex-col relative">
                 {hasSearchTarget ? (
                     <div
