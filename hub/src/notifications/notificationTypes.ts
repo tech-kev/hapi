@@ -54,6 +54,8 @@ export type NotificationChannel = {
 
 export type NotificationHubOptions = {
     readyCooldownMs?: number
+    /** Quiet time after background tasks finish before a deferred "ready" fires (SOF-38). */
+    deferredReadySettleMs?: number
     permissionDebounceMs?: number
     /**
      * Backoff delays (ms) for model-error delivery retries after a failed

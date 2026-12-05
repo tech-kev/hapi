@@ -217,6 +217,34 @@ describe('NotificationHub', () => {
     })
 
 
+    it('holds "ready" while background tasks run and sends it once they are done (SOF-38)', async () => {
+        const engine = new FakeSyncEngine()
+        const channel = new StubChannel()
+        const hub = new NotificationHub(engine as unknown as SyncEngine, [channel], {
+            permissionDebounceMs: 1,
+            readyCooldownMs: 1,
+            deferredReadySettleMs: 10
+        })
+        const busy = createSession({ backgroundTaskCount: 1 } as Partial<Session>)
+        engine.setSession(busy)
+        engine.emit({
+            type: 'message-received',
+            sessionId: busy.id,
+            message: {
+                id: 'm-1', seq: 1, localId: null, createdAt: 0,
+                content: { role: 'agent', content: { id: 'e-1', type: 'event', data: { type: 'ready' } } }
+            }
+        })
+        await sleep(5)
+        expect(channel.readySessions).toHaveLength(0)
+
+        engine.setSession({ ...busy, backgroundTaskCount: 0 } as Session)
+        engine.emit({ type: 'session-updated', sessionId: busy.id, data: { backgroundTaskCount: 0 } } as SyncEvent)
+        await sleep(30)
+        expect(channel.readySessions).toHaveLength(1)
+        hub.stop()
+    })
+
     it('sends session completion only for completed session-ended events', async () => {
         const engine = new FakeSyncEngine()
         const channel = new StubChannel()

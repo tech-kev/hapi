@@ -17,6 +17,14 @@ export class NotificationHub {
     private readonly notificationDebounce: Map<string, NodeJS.Timeout> = new Map()
     private readonly lastReadyNotificationAt: Map<string, number> = new Map()
     /**
+     * SOF-38: sessions whose turn ended while background tasks still ran. Their
+     * "ready" waits until the tasks are done (and the agent did not pick the
+     * results up in a new turn, which brings its own "ready").
+     */
+    private readonly deferredReady: Set<string> = new Set()
+    private readonly deferredReadyTimers: Map<string, NodeJS.Timeout> = new Map()
+    private readonly deferredReadySettleMs: number
+    /**
      * sessionId -> the `eventId` of the last `lastModelError` we already
      * notified for. Fire ONCE per distinct error event; subsequent
      * `session-updated` storms must not re-trigger. Identity is eventId
@@ -41,6 +49,7 @@ export class NotificationHub {
     ) {
         this.channels = channels
         this.readyCooldownMs = options?.readyCooldownMs ?? 5000
+        this.deferredReadySettleMs = options?.deferredReadySettleMs ?? 15_000
         this.permissionDebounceMs = options?.permissionDebounceMs ?? 500
         this.modelErrorRetryDelaysMs = options?.modelErrorRetryDelaysMs
             ?? [5_000, 15_000, 45_000, 120_000]
@@ -78,6 +87,11 @@ export class NotificationHub {
             clearTimeout(timer)
         }
         this.notificationDebounce.clear()
+        for (const timer of this.deferredReadyTimers.values()) {
+            clearTimeout(timer)
+        }
+        this.deferredReadyTimers.clear()
+        this.deferredReady.clear()
         this.lastKnownRequests.clear()
         this.lastReadyNotificationAt.clear()
         this.lastModelErrorNotifiedId.clear()
@@ -110,6 +124,7 @@ export class NotificationHub {
             // Model-error gating: fire when metadata.lastModelError.eventId
             // differs from what we last notified for this session.
             this.checkForModelErrorNotification(session)
+            this.checkDeferredReady(session)
             return
         }
 
@@ -145,6 +160,8 @@ export class NotificationHub {
         }
         this.lastKnownRequests.delete(sessionId)
         this.lastReadyNotificationAt.delete(sessionId)
+        this.deferredReady.delete(sessionId)
+        this.clearDeferredReadyTimer(sessionId)
         if (removeModelErrorWatermark) {
             this.lastModelErrorNotifiedId.delete(sessionId)
             this.clearModelErrorRetry(sessionId)
@@ -381,11 +398,52 @@ export class NotificationHub {
         await this.notifyPermission(session)
     }
 
+    private hasRunningBackgroundWork(session: Session): boolean {
+        return (session.backgroundTaskCount ?? 0) > 0
+    }
+
+    private clearDeferredReadyTimer(sessionId: string): void {
+        const timer = this.deferredReadyTimers.get(sessionId)
+        if (timer) {
+            clearTimeout(timer)
+            this.deferredReadyTimers.delete(sessionId)
+        }
+    }
+
+    /**
+     * A deferred "ready" fires once the background work is gone and the agent
+     * stays idle for a moment; if the agent wakes up to handle the results,
+     * its next turn's "ready" is the one that notifies.
+     */
+    private checkDeferredReady(session: Session): void {
+        if (!this.deferredReady.has(session.id)) return
+        if (session.thinking || this.hasRunningBackgroundWork(session)) {
+            this.clearDeferredReadyTimer(session.id)
+            return
+        }
+        if (this.deferredReadyTimers.has(session.id)) return
+        this.deferredReadyTimers.set(session.id, setTimeout(() => {
+            this.deferredReadyTimers.delete(session.id)
+            const current = this.getNotifiableSession(session.id)
+            if (!current || !this.deferredReady.has(session.id)) return
+            if (current.thinking || this.hasRunningBackgroundWork(current)) return
+            this.sendReadyNotification(session.id).catch((error) => {
+                console.error('[NotificationHub] Failed to send deferred ready notification:', error)
+            })
+        }, this.deferredReadySettleMs))
+    }
+
     private async sendReadyNotification(sessionId: string): Promise<void> {
         const session = this.getNotifiableSession(sessionId)
         if (!session) {
             return
         }
+        if (this.hasRunningBackgroundWork(session)) {
+            this.deferredReady.add(sessionId)
+            return
+        }
+        this.deferredReady.delete(sessionId)
+        this.clearDeferredReadyTimer(sessionId)
 
         const now = Date.now()
         const last = this.lastReadyNotificationAt.get(sessionId) ?? 0
