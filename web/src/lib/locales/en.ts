@@ -1222,6 +1222,7 @@ export default {
   'settings.usage.quotas.status.unauthenticated': 'Not signed in',
   'settings.usage.quotas.status.custom_provider': 'Custom endpoint / API key',
   'settings.usage.quotas.status.error': 'Quota unavailable',
+  'settings.usage.quotas.staleSince': 'As of {time}, the last query failed',
   'settings.general.description': 'Language, companion pairing, and general application preferences.',
   'settings.general.agents.title': 'Agents',
   'settings.general.agents.description': 'Hub-wide defaults for New Session create and peer spawn (MCP spawn_peer / hapi spawn-peer).',

@@ -16,8 +16,8 @@ import { getAgentAvailability } from './agentAvailability'
 import { getAgentLaunchCommand } from './agentLaunchCommand'
 
 const CACHE_TTL_MS = 60_000
-const DEFAULT_PROVIDER_PROBE_TIMEOUT_MS = 5_000
-const CLAUDE_PROBE_TIMEOUT_MS = DEFAULT_PROVIDER_PROBE_TIMEOUT_MS
+// Starting `claude` on a busy host can take longer than 5 s (SOF-95); stays below the hub's 20 s RPC timeout.
+const CLAUDE_PROBE_TIMEOUT_MS = 15_000
 const CLAUDE_INIT_REQ_ID = 'hapi-claude-quota-init'
 const CLAUDE_STATUS_REQ_ID = 'hapi-claude-quota-status'
 const CLAUDE_USAGE_REQ_ID = 'hapi-claude-quota-usage'

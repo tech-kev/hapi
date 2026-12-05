@@ -119,6 +119,12 @@ function AccountQuotaCard(props: { account: AgentQuotaAccount; machineLabel?: st
                 </div>
             ) : null}
 
+            {account.stale && account.bucketsUpdatedAt ? (
+                <div className="text-xs text-[var(--app-hint)]">
+                    {t('settings.usage.quotas.staleSince', { time: formatResetTime(account.bucketsUpdatedAt) })}
+                </div>
+            ) : null}
+
             {account.note || fallbackStatusNote ? (
                 <div className="text-xs text-[var(--app-hint)]">
                     {account.note ?? fallbackStatusNote}

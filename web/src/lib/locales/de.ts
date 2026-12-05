@@ -994,6 +994,7 @@ export default {
   'settings.usage.quotas.status.unauthenticated': 'Nicht angemeldet',
   'settings.usage.quotas.status.custom_provider': 'Eigener Endpunkt / API-Key',
   'settings.usage.quotas.status.error': 'Kontingent nicht verfügbar',
+  'settings.usage.quotas.staleSince': 'Stand: {time}, letzte Abfrage fehlgeschlagen',
   'settings.general.description': 'Sprache und allgemeine Einstellungen der Anwendung.',
   'settings.general.agents.title': 'Agents',
   'settings.general.agents.description': 'Hub-weite Standardwerte für neue Sessions.',

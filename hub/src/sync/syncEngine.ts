@@ -22,6 +22,7 @@ import type { AgentFlavor, BackgroundTask, CodexCollaborationMode, DecryptedMess
 import { hasConversationMessageContent, unwrapRoleWrappedRecordEnvelope } from '@hapi/protocol/messages'
 import type { Server } from 'socket.io'
 import { createHash, randomUUID } from 'node:crypto'
+import { join } from 'node:path'
 import type { BranchConversationRequest, BranchConversationResponse } from '@hapi/protocol/apiTypes'
 import { branchSessionId, buildBranchPrompt } from './branchTranscript'
 import type { Store, CancelQueuedMessageResult } from '../store'
@@ -72,7 +73,8 @@ import { AutomaticTitleSuggestionService } from './automaticTitleSuggestion'
 import { extractMessageEventType } from '../notifications/eventParsing'
 import { SessionEnumerationCache } from './sessionEnumerationCache'
 import { MetadataSchema, type OpenCodeRewindOperation } from '@hapi/protocol/schemas'
-import type { ClaudeInstructionsResponse, OpenCodeRewindReport } from '@hapi/protocol/apiTypes'
+import type { AgentQuotasResponse, ClaudeInstructionsResponse, OpenCodeRewindReport } from '@hapi/protocol/apiTypes'
+import { AGENT_QUOTA_CACHE_FILE, AgentQuotaCache } from './agentQuotaCache'
 import { extractTodoWriteTodosFromMessageContent } from './todos'
 import {
     FLAVOR_REMOVED_CODE,
@@ -193,6 +195,11 @@ export class SyncEngine {
     /** Completed turns whose final chat message may still be in transit. */
     private readonly titleTurnCompletedIds = new Set<string>()
     private readonly rpcGateway: RpcGateway
+    /** Last successful quota probe per machine, served when a probe fails (SOF-95). */
+    private readonly agentQuotaCache = new AgentQuotaCache(() => {
+        const dataDir = this.resolveSettingsDataDir()
+        return dataDir ? join(dataDir, AGENT_QUOTA_CACHE_FILE) : null
+    })
     private inactivityTimer: NodeJS.Timeout | null = null
     /** Sessions that emitted `session-ready`. */
     private readonly sessionReadyIds = new Set<string>()
@@ -4446,7 +4453,19 @@ export class SyncEngine {
     }
 
     async getAgentQuotas(machineId: string, options?: { refresh?: boolean }): ReturnType<RpcGateway['getAgentQuotas']> {
-        return await this.rpcGateway.getAgentQuotas(machineId, options)
+        let response: AgentQuotasResponse
+        try {
+            response = await this.rpcGateway.getAgentQuotas(machineId, options)
+        } catch (error) {
+            // SOF-95: serve the last known windows rather than nothing.
+            const fallback = this.agentQuotaCache.fallback(
+                machineId,
+                error instanceof Error ? error.message : 'Failed to inspect Agent quotas'
+            )
+            if (fallback) return fallback
+            throw error
+        }
+        return this.agentQuotaCache.apply(machineId, response)
     }
 
     /**

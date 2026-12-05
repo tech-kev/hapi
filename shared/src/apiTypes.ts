@@ -1107,7 +1107,13 @@ export const AgentQuotaAccountSchema = z.object({
     creditsLabel: z.string().nullable().optional(),
     buckets: z.array(AgentQuotaBucketSchema),
     note: z.string().nullable().optional(),
-    updatedAt: z.number()
+    updatedAt: z.number(),
+    /**
+     * Set by the hub when the probe failed and `buckets` (partly) come from the
+     * last successful probe (SOF-95); `bucketsUpdatedAt` is when that was.
+     */
+    stale: z.boolean().optional(),
+    bucketsUpdatedAt: z.number().nullable().optional()
 })
 export type AgentQuotaAccount = z.infer<typeof AgentQuotaAccountSchema>
 

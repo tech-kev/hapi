@@ -57,6 +57,20 @@ export function parseCustomDelay(amount: string, unit: 'm' | 'h'): number | null
     return ms
 }
 
+/** Margin after the session-limit reset, so the prompt lands in the fresh window (SOF-95: 2 min). */
+export const AFTER_LIMIT_RESET_OFFSET_MS = 2 * 60 * 1000
+
+/**
+ * When "after the session limit resets" schedules to: reset + 2 min, or null
+ * when the reset time is unknown or already passed. A passed reset is not
+ * rolled forward: Claude starts the next 5h window with the first message
+ * after the reset, so the next reset cannot be derived from the old one.
+ */
+export function computeAfterLimitReset(limitResetAt: number | null | undefined, now: number): number | null {
+    if (!limitResetAt || limitResetAt <= now) return null
+    return limitResetAt + AFTER_LIMIT_RESET_OFFSET_MS
+}
+
 /** Validate a specific datetime (epoch ms) against now.
  * Returns null if valid, or a translation key string if invalid.
  *
@@ -177,8 +191,7 @@ export function ScheduleTimePicker({ onSchedule, onClose, anchorRef, pendingSche
         onSchedule({ type: 'relative', delayMs: customDelayMs })
         onClose()
     }
-    // One minute after the session limit resets, so the prompt lands in the fresh window.
-    const afterLimitReset = limitResetAt && limitResetAt > Date.now() ? limitResetAt + 60 * 1000 : null
+    const afterLimitReset = computeAfterLimitReset(limitResetAt, Date.now())
     const formatClock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     const [specificValue, setSpecificValue] = useState('')
     const [specificError, setSpecificError] = useState<string | null>(null)

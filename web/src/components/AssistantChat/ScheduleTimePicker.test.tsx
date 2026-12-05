@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { I18nProvider } from '@/lib/i18n-context'
-import { parseCustomDelay, resolvePendingSchedule, ScheduleTimePicker } from './ScheduleTimePicker'
+import { computeAfterLimitReset, parseCustomDelay, resolvePendingSchedule, ScheduleTimePicker } from './ScheduleTimePicker'
 
 describe('ScheduleTimePicker interactions', () => {
     it('submits the specific datetime when Enter is pressed in the datetime input', () => {
@@ -54,7 +54,29 @@ describe('ScheduleTimePicker interactions', () => {
         expect(onSchedule).toHaveBeenLastCalledWith({ type: 'relative', delayMs: 90 * 60 * 1000 })
 
         fireEvent.click(screen.getByRole('button', { name: /session limit resets/i }))
-        expect(onSchedule).toHaveBeenLastCalledWith({ type: 'absolute', ms: resetAt + 60 * 1000 })
+        expect(onSchedule).toHaveBeenLastCalledWith({ type: 'absolute', ms: resetAt + 2 * 60 * 1000 })
+    })
+})
+
+describe('after the session-limit reset (SOF-95)', () => {
+    it('schedules two minutes after a known future reset', () => {
+        expect(computeAfterLimitReset(10 * 60_000, 0)).toBe(12 * 60_000)
+    })
+
+    it('offers nothing when the reset is unknown or already passed', () => {
+        expect(computeAfterLimitReset(null, 0)).toBeNull()
+        expect(computeAfterLimitReset(undefined, 0)).toBeNull()
+        expect(computeAfterLimitReset(5_000, 5_000)).toBeNull()
+        expect(computeAfterLimitReset(5_000, 6_000)).toBeNull()
+    })
+
+    it('hides the option for a passed reset', () => {
+        render(
+            <I18nProvider>
+                <ScheduleTimePicker anchorRef={{ current: document.createElement('button') }} onSchedule={vi.fn()} onClose={vi.fn()} pendingSchedule={null} limitResetAt={Date.now() - 60_000} />
+            </I18nProvider>
+        )
+        expect(screen.queryByRole('button', { name: /session limit resets/i })).toBeNull()
     })
 })
 

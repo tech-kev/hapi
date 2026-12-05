@@ -224,6 +224,11 @@ connected Runner predates the usage-query capability.
 quota inspection for the agent accounts on that machine (`409
 runner_upgrade_required` without the `agent-quotas` machine capability). The
 owner-only `GET /api/usage/quotas` below aggregates it across online machines.
+The hub keeps the windows of the last successful probe per machine (in memory
+and in `<HAPI_HOME>/agent-quotas-last.json`). When a probe fails or the Runner
+RPC errors, the account comes back as `status: 'error'` with its `note`, plus the
+last known windows whose reset is still ahead, `stale: true` and
+`bucketsUpdatedAt` (epoch ms of that success).
 
 An error result keeps the last successful windows when one exists and marks the
 result `stale: true`; a failed attempt is still recorded in `queriedAt`. The

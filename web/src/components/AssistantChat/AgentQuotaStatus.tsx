@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { AgentQuotaBucket, AgentQuotasResponse } from '@hapi/protocol/apiTypes'
+import type { AgentQuotaAccount, AgentQuotaBucket, AgentQuotasResponse } from '@hapi/protocol/apiTypes'
 import * as Popover from '@radix-ui/react-popover'
 import { useQuery } from '@tanstack/react-query'
 import { useAppContext } from '@/lib/app-context'
@@ -17,14 +17,28 @@ const WINDOW_SHORT_LABELS: Record<string, string> = {
     weekly: '7d'
 }
 
+/**
+ * The agent's account when it has usable windows: a successful probe, or a
+ * failed one the hub filled with the last known windows (SOF-95, `stale`).
+ */
+function selectQuotaAccount(
+    response: AgentQuotasResponse | undefined,
+    agentFlavor: string | null | undefined
+): AgentQuotaAccount | null {
+    if (!response || !agentFlavor) return null
+    const account = response.accounts.find((entry) => entry.agent === agentFlavor)
+    if (!account) return null
+    if (account.status === 'ok' || (account.status === 'error' && account.buckets.length > 0)) return account
+    return null
+}
+
 /** The account-wide 5h and weekly windows for this agent, in that order. */
 export function selectComposerQuotaBuckets(
     response: AgentQuotasResponse | undefined,
     agentFlavor: string | null | undefined
 ): AgentQuotaBucket[] {
-    if (!response || !agentFlavor) return []
-    const account = response.accounts.find((entry) => entry.agent === agentFlavor)
-    if (!account || account.status !== 'ok') return []
+    const account = selectQuotaAccount(response, agentFlavor)
+    if (!account) return []
     return Object.keys(WINDOW_SHORT_LABELS).flatMap((window) => {
         const bucket = account.buckets.find((entry) => !entry.group && entry.window === window)
         return bucket ? [bucket] : []
@@ -104,6 +118,8 @@ export function AgentQuotaStatus(props: { machineId: string; agentFlavor: string
     // A failed refetch keeps the previous data; hide it rather than show stale numbers.
     const buckets = query.isError ? [] : selectComposerQuotaBuckets(query.data, props.agentFlavor)
     if (buckets.length === 0) return null
+    const account = selectQuotaAccount(query.data, props.agentFlavor)
+    const staleSince = account?.stale ? account.bucketsUpdatedAt ?? null : null
 
     const parts = buckets.map((bucket) => {
         const head = `${WINDOW_SHORT_LABELS[bucket.window ?? '']} ${Math.round(bucket.usedPercent)}%`
@@ -176,6 +192,11 @@ export function AgentQuotaStatus(props: { machineId: string; agentFlavor: string
                                 ) : null}
                             </div>
                         ))}
+                        {staleSince ? (
+                            <span className="text-[11px] text-[var(--app-hint)]">
+                                {t('settings.usage.quotas.staleSince', { time: formatResetTime(staleSince) })}
+                            </span>
+                        ) : null}
                     </div>
                 </Popover.Content>
             </Popover.Portal>
@@ -200,7 +221,9 @@ export function QuotaResetProbe(props: {
         refetchInterval: QUOTA_REFRESH_INTERVAL_MS,
         retry: false
     })
-    const resetsAt = selectComposerQuotaBuckets(query.isError ? undefined : query.data, props.agentFlavor)
+    // A failed refetch keeps the last data: a window's reset time does not move,
+    // and the picker drops it once it has passed (SOF-95).
+    const resetsAt = selectComposerQuotaBuckets(query.data, props.agentFlavor)
         .find((bucket) => bucket.window === '5h')?.resetsAt ?? null
     const { onChange } = props
     useEffect(() => {

@@ -7,6 +7,7 @@ import {
     AgentQuotaStatus,
     formatCompactCountdown,
     formatLongCountdown,
+    QuotaResetProbe,
     selectComposerQuotaBuckets
 } from './AgentQuotaStatus'
 
@@ -73,6 +74,72 @@ describe('selectComposerQuotaBuckets', () => {
         expect(selectComposerQuotaBuckets(response, 'pi')).toEqual([])
         expect(selectComposerQuotaBuckets(response, null)).toEqual([])
         expect(selectComposerQuotaBuckets(undefined, 'claude')).toEqual([])
+    })
+})
+
+function staleResponse(resetsAt: number): AgentQuotasResponse {
+    return {
+        fetchedAt: 0,
+        accounts: [{
+            agent: 'claude',
+            available: true,
+            status: 'error',
+            note: 'Claude status probe timed out',
+            buckets: [bucket({ id: 'claude-five_hour', label: '5h window', window: '5h', usedPercent: 97, remainingPercent: 3, resetsAt })],
+            stale: true,
+            bucketsUpdatedAt: 1_000,
+            updatedAt: 0
+        }]
+    }
+}
+
+describe('selectComposerQuotaBuckets with a failed probe (SOF-95)', () => {
+    it('uses the last known windows the hub filled into a failed probe', () => {
+        expect(selectComposerQuotaBuckets(staleResponse(5_000), 'claude').map((b) => b.id)).toEqual(['claude-five_hour'])
+    })
+
+    it('returns nothing for a failed probe without windows', () => {
+        const failed: AgentQuotasResponse = {
+            fetchedAt: 0,
+            accounts: [{ agent: 'claude', available: true, status: 'error', note: 'timed out', buckets: [], updatedAt: 0 }]
+        }
+        expect(selectComposerQuotaBuckets(failed, 'claude')).toEqual([])
+    })
+})
+
+describe('QuotaResetProbe (SOF-95)', () => {
+    afterEach(() => {
+        cleanup()
+        getMachineAgentQuotasMock.mockReset()
+    })
+
+    function renderProbe(onChange: (resetsAt: number | null) => void, queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
+        render(
+            <QueryClientProvider client={queryClient}>
+                <QuotaResetProbe machineId="machine-1" agentFlavor="claude" onChange={onChange} />
+            </QueryClientProvider>
+        )
+        return queryClient
+    }
+
+    it('reports the reset time from stale hub data', async () => {
+        const resetsAt = Date.now() + 3_600_000
+        getMachineAgentQuotasMock.mockResolvedValue(staleResponse(resetsAt))
+        const onChange = vi.fn()
+        renderProbe(onChange)
+        await vi.waitFor(() => expect(onChange).toHaveBeenLastCalledWith(resetsAt))
+    })
+
+    it('keeps the last reset time when a refetch fails', async () => {
+        const resetsAt = Date.now() + 3_600_000
+        getMachineAgentQuotasMock.mockResolvedValueOnce(staleResponse(resetsAt))
+        const onChange = vi.fn()
+        const queryClient = renderProbe(onChange)
+        await vi.waitFor(() => expect(onChange).toHaveBeenLastCalledWith(resetsAt))
+
+        getMachineAgentQuotasMock.mockRejectedValueOnce(new Error('Runner offline'))
+        await queryClient.refetchQueries()
+        expect(onChange).toHaveBeenLastCalledWith(resetsAt)
     })
 })
 
@@ -151,6 +218,14 @@ describe('AgentQuotaStatus', () => {
         expect(screen.getByText(/Resets in 2 days 14 hours/)).toBeTruthy()
         expect(screen.getByText('12% used')).toBeTruthy()
         expect(screen.getByText('40% used')).toBeTruthy()
+    })
+
+    it('shows last known windows with their age when the probe failed', async () => {
+        getMachineAgentQuotasMock.mockResolvedValue(staleResponse(Date.now() + 3_600_000))
+        renderStatus('claude')
+        const chip = await screen.findByRole('button', { name: /^5h 97%/ })
+        fireEvent.click(chip)
+        expect(await screen.findByText(/the last query failed/)).toBeTruthy()
     })
 
     it('hides previously loaded quotas once a refetch fails', async () => {
