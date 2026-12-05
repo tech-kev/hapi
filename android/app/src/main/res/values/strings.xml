@@ -755,6 +755,7 @@
     <string name="media_play">Play</string>
     <string name="media_pause">Pause</string>
     <string name="chat_reconnecting_retry">Reconnecting… Tap to retry</string>
+    <string name="chat_working_for">Working for %1$s</string>
     <string name="sessions_filters">Sort &amp; filter</string>
     <string name="sessions_filters_active">Filters applied</string>
     <string name="sessions_filters_reset">Reset</string>

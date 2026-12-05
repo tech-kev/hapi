@@ -769,6 +769,7 @@
     <string name="media_play">Воспроизвести</string>
     <string name="media_pause">Пауза</string>
     <string name="chat_reconnecting_retry">Переподключение… Нажмите, чтобы повторить</string>
+    <string name="chat_working_for">Работает %1$s</string>
     <string name="sessions_filters">Сортировка и фильтр</string>
     <string name="sessions_filters_active">Фильтры применены</string>
     <string name="sessions_filters_reset">Сбросить</string>

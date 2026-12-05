@@ -308,6 +308,8 @@ Umsetzung der ersten zwölf Einträge unter SOF-14 (Workflow siehe `CLAUDE.md`):
 - **SOF-38:** Die „fertig“-Meldung wartet, bis die Hintergrund-Tasks durch sind, und danach 15 s (`deferredReadySettleMs`); ein neuer Turn in der Zeit verwirft sie.
 - **SOF-39:** `mutedSessions`/`mutedFolders` in den Hub-Einstellungen (`mute: {target, key, until}`, `until` = Zeitpunkt, `null` = dauerhaft, `'off'`), abgelaufene Einträge werden aufgeräumt. Der NotificationHub prüft `isMuted` für fertig, Rückfrage, Abschluss und Modellfehler. Menü in Web (Ordner, Session, Session-Kopf); die App hat noch kein eigenes Menü, die Stummschaltung wirkt aber auch für FCM.
 
+**SOF-55 Arbeitsdauer in der App:** `SessionSummary.activeTurnStartedAt` (aus dem vollen Session-Payload und per Listen-Patch, wie `useSSE` im Web; der Detail-Patch ignoriert es weiter). Die Listenzeile zeigt statt des Alters die laufende Dauer, die Chat-Kopfzeile „Arbeitet seit …“; Format wie `formatWorkingDuration` im Web.
+
 **SOF-52 Globale Anweisungen (2026-12-05):** Test auf Dev: Hub-Anweisungen über den Systemprompt erreichen Subagents nicht (die bekommen nur `CLAUDE.md`), und eine geleerte `CLAUDE.md` fehlt laufenden Sessions ab dem nächsten `/compact` oder `/clear`. Entscheidung (Kevin): `~/.claude/CLAUDE.md` bleibt die einzige Quelle der globalen Anweisungen und wird per Chat oder Terminal bearbeitet. Der Hub hängt keinen globalen `systemPrompt` mehr an (ein gespeicherter Wert bleibt in `settings.json`, wird aber ignoriert); Einstellungen → Allgemein → Anweisungen zeigt die Datei nur an, gelesen vom Runner per RPC `read-claude-instructions` (der Prod-Hub läuft als `hapi` und kommt nicht an `/home/kevin`). Anweisungen pro Ordner bleiben.
 
 **Security-Review der Login-Seite (2026-12-05):**

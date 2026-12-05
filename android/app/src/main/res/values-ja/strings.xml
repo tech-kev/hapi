@@ -755,6 +755,7 @@
     <string name="media_play">再生</string>
     <string name="media_pause">一時停止</string>
     <string name="chat_reconnecting_retry">再接続中… タップして再試行</string>
+    <string name="chat_working_for">%1$s 作業中</string>
     <string name="sessions_filters">並べ替えとフィルター</string>
     <string name="sessions_filters_active">フィルター適用中</string>
     <string name="sessions_filters_reset">リセット</string>

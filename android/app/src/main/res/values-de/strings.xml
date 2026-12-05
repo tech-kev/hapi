@@ -755,6 +755,7 @@
     <string name="media_play">Abspielen</string>
     <string name="media_pause">Pause</string>
     <string name="chat_reconnecting_retry">Verbinde neu… Tippen zum Wiederholen</string>
+    <string name="chat_working_for">Arbeitet seit %1$s</string>
     <string name="sessions_filters">Sortieren &amp; filtern</string>
     <string name="sessions_filters_active">Filter aktiv</string>
     <string name="sessions_filters_reset">Zurücksetzen</string>

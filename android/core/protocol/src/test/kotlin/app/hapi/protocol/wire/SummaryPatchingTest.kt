@@ -225,6 +225,22 @@ class SummaryPatchingTest {
     // ------------------------------------------------- patch application --
 
     @Test
+    fun `the turn start follows the list patch, absent keeps it (SOF-55)`() {
+        val idle = makeSummary()
+        val working = SummaryPatching.applySessionSummaryPatch(
+            idle,
+            SessionPatch(thinking = true, activeTurnStartedAt = OptionalField.Present(5_000L)),
+        )
+        assertEquals(5_000L, working.activeTurnStartedAt)
+        assertEquals(5_000L, SummaryPatching.applySessionSummaryPatch(working, SessionPatch(activeAt = 6_000)).activeTurnStartedAt)
+        val done = SummaryPatching.applySessionSummaryPatch(
+            working,
+            SessionPatch(thinking = false, activeTurnStartedAt = OptionalField.Present(null)),
+        )
+        assertNull(done.activeTurnStartedAt)
+    }
+
+    @Test
     fun `flat fields are last-write-wins and updatedAt is max-monotonic`() {
         val current = makeSummary(updatedAt = 2_000, model = "opus", backgroundTaskCount = 1)
         val next = SummaryPatching.applySessionSummaryPatch(

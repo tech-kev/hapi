@@ -190,6 +190,7 @@ object SummaryPatching {
         model = session.model,
         modelReasoningEffort = session.modelReasoningEffort,
         effort = session.effort,
+        activeTurnStartedAt = session.activeTurnStartedAt,
     )
 
     // ------------------------------------------------------- patch rules --
@@ -213,9 +214,11 @@ object SummaryPatching {
      * - `attachedJob` gates strictly (`>`) on `attachedJobUpdatedAt`, like
      *   the reference: a lagged heartbeat must not resurrect a clear.
      * - `teamState` is a summary no-op (not rendered on the list).
-     * - `activeTurnStartedAt` / `scratchlistUpdatedAt` / `serviceTier` /
-     *   `permissionMode` / `collaborationMode` / `copilotAgentMode` have no
-     *   summary counterpart — ignored, like the reference.
+     * - `activeTurnStartedAt`: replaced when present, like the web list
+     *   cache (`useSSE`, SOF-33/55); the detail patch still ignores it.
+     * - `scratchlistUpdatedAt` / `serviceTier` / `permissionMode` /
+     *   `collaborationMode` / `copilotAgentMode` have no summary
+     *   counterpart — ignored, like the reference.
      */
     fun applySessionSummaryPatch(current: SessionSummary, patch: SessionPatch): SessionSummary {
         var next = current.copy(
@@ -227,6 +230,10 @@ object SummaryPatching {
             updatedAt = patch.updatedAt?.let { max(current.updatedAt, it) } ?: current.updatedAt,
             lastUserMessageAt = patch.lastUserMessageAt?.let { max(current.lastUserMessageAt ?: 0, it) } ?: current.lastUserMessageAt,
             backgroundTaskCount = patch.backgroundTaskCount ?: current.backgroundTaskCount,
+            activeTurnStartedAt = when (val started = patch.activeTurnStartedAt) {
+                is OptionalField.Present -> started.value
+                OptionalField.Absent -> current.activeTurnStartedAt
+            },
             model = when (val model = patch.model) {
                 is OptionalField.Present -> model.value
                 OptionalField.Absent -> current.model

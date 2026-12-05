@@ -45,6 +45,8 @@ data class SessionSummary(
     val effort: String? = null,
     val contentRevision: Long? = null,
     val readState: SessionReadState? = null,
+    /** Start of the running turn (epoch ms), null when idle; drives the working timer (SOF-55). */
+    val activeTurnStartedAt: Long? = null,
 )
 
 /** `SessionSummaryMetadata` — list-sized metadata projection. */

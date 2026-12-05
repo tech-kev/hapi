@@ -128,6 +128,8 @@ data class ChatHeaderUi(
     val name: String? = null,
     val active: Boolean,
     val thinking: Boolean,
+    /** Start of the running turn while [thinking], for the working timer (SOF-55). */
+    val thinkingSince: Long? = null,
     /** Hub-owned `metadata.translateInput` from the detail (the list summary does not carry it). */
     val translateInput: Boolean = false,
 )
@@ -2406,6 +2408,10 @@ class ChatViewModel(
             name = detail?.metadata?.name ?: summary?.metadata?.name,
             active = detail?.active ?: summary?.active ?: false,
             thinking = detail?.thinking ?: summary?.thinking ?: false,
+            // The list patch keeps the turn start current; the detail patch
+            // ignores it by contract, so the summary goes first (web parity).
+            thinkingSince = (summary?.activeTurnStartedAt ?: detail?.activeTurnStartedAt)
+                ?.takeIf { detail?.thinking ?: summary?.thinking ?: false },
             translateInput = effectiveTranslateInput(detail?.metadata?.translateInput, inputs.translateInputByDefault),
         )
     }

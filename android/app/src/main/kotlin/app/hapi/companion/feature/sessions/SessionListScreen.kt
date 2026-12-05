@@ -88,6 +88,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.hapi.companion.R
 import app.hapi.companion.ui.components.AgentFlavorIcon
+import app.hapi.companion.ui.components.rememberWorkingDuration
 import app.hapi.companion.ui.theme.HapiTheme
 import app.hapi.protocol.wire.AttachedJob
 import app.hapi.protocol.wire.PendingRequest
@@ -713,8 +714,10 @@ private fun TitleLine(row: SessionRowUi) {
             modifier = Modifier.weight(1f),
         )
         Spacer(modifier = Modifier.width(8.dp))
+        // While Claude works, the age gives way to the running turn time (SOF-55).
+        val turnStartedAt = row.summary.activeTurnStartedAt?.takeIf { row.summary.active && row.summary.thinking }
         Text(
-            text = localizedRelativeAge(row.summary.updatedAt),
+            text = if (turnStartedAt != null) rememberWorkingDuration(turnStartedAt) else localizedRelativeAge(row.summary.updatedAt),
             style = MaterialTheme.typography.bodySmall,
             fontWeight = if (row.unread) FontWeight.SemiBold else FontWeight.Normal,
             color = if (row.unread) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,

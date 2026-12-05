@@ -73,6 +73,7 @@ import app.hapi.companion.feature.chat.composer.QueuedMessagesBar
 import app.hapi.companion.feature.files.FolderGlyph
 import app.hapi.companion.feature.sessions.DeleteSessionDialog
 import app.hapi.companion.feature.sessions.RenameSessionDialog
+import app.hapi.companion.ui.components.rememberWorkingDuration
 import app.hapi.companion.ui.markdown.LocalMarkdownRenderCache
 import app.hapi.companion.ui.markdown.LocalMarkdownLinkHandler
 import app.hapi.companion.ui.theme.hapi
@@ -530,8 +531,14 @@ private fun ChatTitle(header: ChatHeaderUi, reconnecting: Boolean, retry: () -> 
         verticalArrangement = Arrangement.Center) {
         Text(header.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         // Always reserve the subtitle slot; reconnect phases never resize the transcript.
+        // While Claude works, the running turn time leads the line (SOF-55).
+        val working = header.thinkingSince?.let { stringResource(R.string.chat_working_for, rememberWorkingDuration(it)) }
         Text(
-            if (reconnecting) stringResource(R.string.chat_reconnecting_retry) else header.subtitle.orEmpty(),
+            if (reconnecting) {
+                stringResource(R.string.chat_reconnecting_retry)
+            } else {
+                listOfNotNull(working, header.subtitle).joinToString(" · ")
+            },
             style = app.hapi.companion.ui.theme.HapiTypography.caption,
             color = if (reconnecting) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1, overflow = TextOverflow.Ellipsis,

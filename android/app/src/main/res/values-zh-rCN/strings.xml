@@ -755,6 +755,7 @@
     <string name="media_play">播放</string>
     <string name="media_pause">暂停</string>
     <string name="chat_reconnecting_retry">正在重新连接… 点按重试</string>
+    <string name="chat_working_for">已工作 %1$s</string>
     <string name="sessions_filters">排序与筛选</string>
     <string name="sessions_filters_active">已应用筛选</string>
     <string name="sessions_filters_reset">重置</string>
