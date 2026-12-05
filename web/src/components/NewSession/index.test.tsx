@@ -23,7 +23,9 @@ const mocks = vi.hoisted(() => ({
     nextModelValue: 'opus',
     nextEffortValue: 'high',
     refetchSessions: vi.fn(),
-    addToast: vi.fn()
+    addToast: vi.fn(),
+    recentPaths: [] as string[],
+    lastUsedMachineId: null as string | null
 }))
 
 vi.mock('@/lib/use-translation', () => ({
@@ -47,9 +49,9 @@ vi.mock('@/hooks/queries/useSessions', () => ({
 }))
 vi.mock('@/hooks/useRecentPaths', () => ({
     useRecentPaths: () => ({
-        getRecentPaths: () => [],
+        getRecentPaths: () => mocks.recentPaths,
         addRecentPath: vi.fn(),
-        getLastUsedMachineId: () => null,
+        getLastUsedMachineId: () => mocks.lastUsedMachineId,
         setLastUsedMachineId: vi.fn()
     })
 }))
@@ -90,8 +92,8 @@ vi.mock('@/components/ClaudeSessionImportDialog', () => ({
     ) : null
 }))
 vi.mock('./DirectorySection', () => ({
-    DirectorySection: (props: { onDirectoryChange: (value: string) => void }) => (
-        <button type="button" data-testid="change-directory" onClick={() => props.onDirectoryChange('C:\\other')} />
+    DirectorySection: (props: { directory: string; onDirectoryChange: (value: string) => void }) => (
+        <button type="button" data-testid="change-directory" data-directory={props.directory} onClick={() => props.onDirectoryChange('C:\\other')} />
     )
 }))
 vi.mock('./MachineSelector', () => ({
@@ -709,5 +711,28 @@ describe('NewSession (Claude)', () => {
         await waitFor(() => {
             expect(screen.getByTestId('permission-mode')).toHaveTextContent('default')
         })
+    })
+
+    it('leaves the folder empty with a hub default directory instead of reusing the last path (SOF-34)', async () => {
+        mocks.recentPaths = ['/home/kevin/projekte-dev/test']
+        mocks.lastUsedMachineId = 'machine-1'
+        try {
+            const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+            client.setQueryData(queryKeys.hubSettings, {
+                sessionSummaryContract: false,
+                sessionSummaryInChat: false,
+                peerSpawnDefaults: { agent: 'claude', permissionMode: 'default', models: {} },
+                defaultSessionBaseDir: '/home/kevin/projekte-dev'
+            })
+            render(
+                <QueryClientProvider client={client}>
+                    <NewSession api={api} machines={[machine]} onSuccess={mocks.onSuccess} onCancel={() => {}} />
+                </QueryClientProvider>
+            )
+            await waitFor(() => expect(screen.getByTestId('change-directory')).toHaveAttribute('data-directory', ''))
+        } finally {
+            mocks.recentPaths = []
+            mocks.lastUsedMachineId = null
+        }
     })
 })

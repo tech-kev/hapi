@@ -195,6 +195,25 @@ export function NewSession(props: {
         }
     }, [hubPeerSpawnDefaults])
 
+    // SOF-34: with a hub default directory every new session asks for a fresh
+    // folder name; the last path stays one click away in "Recent".
+    const defaultBaseDir = hubSettingsQuery.data?.defaultSessionBaseDir ?? null
+    const defaultBaseDirRef = useRef(defaultBaseDir)
+    defaultBaseDirRef.current = defaultBaseDir
+    const autoFilledDirectoryRef = useRef<string | null>(null)
+    const prefillRecentDirectory = useCallback((path: string) => {
+        if (defaultBaseDirRef.current) return
+        autoFilledDirectoryRef.current = path
+        setDirectory(path)
+    }, [])
+    useEffect(() => {
+        // Settings can arrive after the machine list already prefilled a path.
+        if (defaultBaseDir && autoFilledDirectoryRef.current !== null) {
+            setDirectory((current) => (current === autoFilledDirectoryRef.current ? '' : current))
+            autoFilledDirectoryRef.current = null
+        }
+    }, [defaultBaseDir])
+
     useEffect(() => {
         if (props.machines.length === 0) return
         if (machineId && props.machines.find((m) => m.id === machineId)) return
@@ -206,7 +225,7 @@ export function NewSession(props: {
             setMachineId(foundLast.id)
             if (!props.initialDirectory) {
                 const paths = getRecentPaths(foundLast.id)
-                if (paths[0]) setDirectory(paths[0])
+                if (paths[0]) prefillRecentDirectory(paths[0])
             }
         } else if (props.machines[0]) {
             setMachineId(props.machines[0].id)
@@ -449,11 +468,11 @@ export function NewSession(props: {
         setSelectedClaudeImportSessionId(null)
         const paths = getRecentPaths(newMachineId)
         if (paths[0]) {
-            setDirectory(paths[0])
+            prefillRecentDirectory(paths[0])
         } else {
             setDirectory('')
         }
-    }, [getRecentPaths])
+    }, [getRecentPaths, prefillRecentDirectory])
 
     const handleChooseFolderClick = useCallback(() => {
         if (!props.onChooseFolder) {
