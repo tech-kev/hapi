@@ -55,6 +55,7 @@ Upstream: `tiann/hapi`. Basis ist Commit `310bc538` (lokaler Tag `base-upstream`
 ### Jira SOF-14, Runde 1 (2026-12-05)
 - [x] SOF-15 bis SOF-26 umgesetzt, auf Dev, Gate grün (siehe Gate-Protokoll und Abschnitt „Jira SOF-14“)
 - [ ] Nach dem nächsten Promote (Kevin): Prod-Schritte aus Abschnitt „Jira SOF-14“ erledigen
+- [x] Runde 2: SOF-27, 28, 32, 33, 34 umgesetzt, auf Dev
 
 ## Baseline (Stufe 0.1, 2026-12-04)
 
@@ -282,6 +283,13 @@ Umsetzung der ersten zwölf Einträge unter SOF-14 (Workflow siehe `CLAUDE.md`):
 - **SOF-23 Backup:** `ops/hapi-backup` + Timer + SMB-Mount, Einrichtung über `ops/install-backup.sh` (siehe `ops/README.md`).
 - **SOF-24/25:** Tool-Dialog bis 1200 px breit; Rechner-Zeile der Seitenleiste zweizeilig.
 - **SOF-26 Login-Sperre:** `HAPI_CLIENT_IP_HEADER` (hinter Cloudflare `cf-connecting-ip`) hat Vorrang vor `X-Forwarded-For`.
+
+**Runde 2 (2026-12-05):**
+- **SOF-27 Kosten:** `GET /api/sessions/:id/cost` summiert Claude Codes `total_cost_usd` pro Runde (Claude Code rechnet mit seinen aktuellen Preisen; HAPI hat keine Preistabelle und keine ausgehende Verbindung dafür). Header „Kosten: ≈ $x“, abschaltbar.
+- **SOF-28 Scrollposition:** Anker (Nachricht + Versatz) je Session in `sessionStorage`, Wiederherstellung beim Öffnen statt Sprung ans Ende; Schalter „Scrollposition merken“. Knopf nach unten mittig.
+- **SOF-32:** Ordnerköpfe `text-sm` fett, Session-Titel 13 px.
+- **SOF-33 Arbeitsdauer:** `activeTurnStartedAt` jetzt im Session-Summary und im SSE-Listenpatch; Timer neben dem Spinner und in der Statuszeile. Der Detail-Patch bleibt bewusst unverändert (Fixture `active-turn-started-at-not-applied`, Android-Parität), die Chatseite nimmt den Wert aus der Liste.
+- **SOF-34:** Mit Standardverzeichnis füllt das Formular den letzten Pfad nicht mehr vor.
 
 **Prod-Schritte nach dem Promote (Kevin, root):**
 1. In `prod.env`: `HAPI_TRUST_PROXY=1` und `HAPI_CLIENT_IP_HEADER=cf-connecting-ip`, danach Hub neu starten.
