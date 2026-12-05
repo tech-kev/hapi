@@ -33,6 +33,8 @@ Source of truth: `hub/src/web/server.ts` (`/health` route), `shared/src/version.
 ```json
 {
   "status": "ok",
+  "version": "0.37.1-kev.4",
+  "webBuildId": "3f2a9c0d81be",
   "protocolVersion": 1,
   "capabilities": {
     "workGraph": true,
@@ -42,6 +44,7 @@ Source of truth: `hub/src/web/server.ts` (`/health` route), `shared/src/version.
 ```
 
 - `protocolVersion` is the wire-protocol generation (`PROTOCOL_VERSION` in `shared/src/version.ts`, currently `1`), separate from app/hub release versions. Both native apps require it to equal their supported version and stop pairing on any mismatch. Sources: iOS `HapiClient/Auth/HubPairingService.swift`; Android `feature/pairing/PairingViewModel.kt`.
+- `version` is the hub release (`APP_VERSION` in `shared/src/buildInfo.ts`); `webBuildId` is a short fingerprint of the web build the hub serves (absent when none is built). The web app uses both to re-check its service worker after a hub update. The response is sent with `Cache-Control: no-store`. Do not feature-gate on them.
 - `capabilities` is **additive**: new hub features appear as new keys. Clients must ignore unknown keys and treat missing keys as "not supported". Feature-gate on capability keys, never on hub build versions.
 
 ## Executable spec: golden fixtures

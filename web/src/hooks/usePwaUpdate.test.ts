@@ -1,6 +1,7 @@
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+    checkServiceWorkerUpdate,
     PWA_UPDATE_CHECK_INTERVAL_MS,
     PWA_UPDATE_RELOAD_FALLBACK_MS,
     requestPwaUpdateReload,
@@ -226,5 +227,39 @@ describe('usePwaUpdate', () => {
         expect(registration.update).toHaveBeenCalledTimes(1)
 
         vi.useRealTimers()
+    })
+
+    it('checkForUpdates re-checks the registered worker immediately', async () => {
+        const registration = {
+            update: vi.fn().mockResolvedValue(undefined),
+        } as unknown as ServiceWorkerRegistration
+
+        const { result } = renderHook(() => usePwaUpdate())
+        act(() => {
+            capturedOptions.onRegistered?.(registration)
+        })
+
+        let checked = false
+        await act(async () => {
+            checked = await result.current.checkForUpdates()
+        })
+        expect(checked).toBe(true)
+        expect(registration.update).toHaveBeenCalledTimes(1)
+    })
+})
+
+describe('checkServiceWorkerUpdate', () => {
+    it('falls back to the existing registration before onRegistered fired', async () => {
+        const registration = { update: vi.fn().mockResolvedValue(undefined) } as unknown as ServiceWorkerRegistration
+        const container = { getRegistration: vi.fn(async () => registration) }
+        expect(await checkServiceWorkerUpdate(null, container)).toBe(true)
+        expect(registration.update).toHaveBeenCalledTimes(1)
+    })
+
+    it('reports false without a registration or when the update check fails', async () => {
+        expect(await checkServiceWorkerUpdate(null, { getRegistration: vi.fn(async () => undefined) })).toBe(false)
+        expect(await checkServiceWorkerUpdate(null, null)).toBe(false)
+        const failing = { update: vi.fn().mockRejectedValue(new Error('offline')) } as unknown as ServiceWorkerRegistration
+        expect(await checkServiceWorkerUpdate(failing, null)).toBe(false)
     })
 })

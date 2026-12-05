@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { existsSync } from 'node:fs'
 import { serveStatic } from 'hono/bun'
 import { getConfiguration } from '../configuration'
-import { FOLLOW_SESSION_REDIRECTS_HEADER, PROTOCOL_VERSION } from '@hapi/protocol'
+import { APP_VERSION, FOLLOW_SESSION_REDIRECTS_HEADER, PROTOCOL_VERSION } from '@hapi/protocol'
 import { readTitleProviderConfig } from '../sync/titleSuggestion'
 import type { SyncEngine } from '../sync/syncEngine'
 import { handleUnhandledError } from './internalError'
@@ -42,6 +42,7 @@ import type { Server as SocketEngine } from '@socket.io/bun-engine'
 import type { WebSocketData } from '@socket.io/bun-engine'
 import { loadEmbeddedAssetMap, type EmbeddedWebAsset } from './embeddedAssets'
 import { isBunCompiled } from '../utils/bunCompiled'
+import { createWebBuildIdProvider } from './webBuildId'
 import type { Store } from '../store'
 
 function findWebappDistDir(): { distDir: string; indexHtmlPath: string } {
@@ -240,14 +241,26 @@ export function createWebApp(options: {
 
     // Health check endpoint (no auth required).
     // Capabilities are additive so older clients can ignore unknown fields.
-    app.get('/health', (c) => c.json({
-        status: 'ok',
-        protocolVersion: PROTOCOL_VERSION,
-        ...(options.hubId ? { hubId: options.hubId } : {}),
-        capabilities: {
-            titleSuggestion: readTitleProviderConfig() !== null
-        }
-    }))
+    // version + webBuildId let the PWA detect a new hub build immediately and
+    // re-check its service worker (SOF-62); no-store keeps the probe fresh.
+    const getWebBuildId = createWebBuildIdProvider({
+        embeddedAssetMap: options.embeddedAssetMap,
+        distDir: options.distDir ?? findWebappDistDir().distDir
+    })
+    app.get('/health', (c) => {
+        const webBuildId = getWebBuildId()
+        c.header('Cache-Control', 'no-store')
+        return c.json({
+            status: 'ok',
+            version: APP_VERSION,
+            ...(webBuildId ? { webBuildId } : {}),
+            protocolVersion: PROTOCOL_VERSION,
+            ...(options.hubId ? { hubId: options.hubId } : {}),
+            capabilities: {
+                titleSuggestion: readTitleProviderConfig() !== null
+            }
+        })
+    })
 
     app.route('/cli', createCliRoutes(options.getSyncEngine, options.store))
 
@@ -332,6 +345,7 @@ export function createWebApp(options: {
             }
 
             if (isAssetsPath(c.req.path)) {
+                c.header('Cache-Control', 'no-store')
                 return c.notFound()
             }
 
@@ -345,6 +359,7 @@ export function createWebApp(options: {
             }
 
             if (isAssetsPath(c.req.path)) {
+                c.header('Cache-Control', 'no-store')
                 return c.notFound()
             }
 
@@ -399,6 +414,7 @@ export function createWebApp(options: {
 
         const response = await serveDistStatic(c, next)
         if (!response && !c.finalized && isAssetsPath(c.req.path)) {
+            c.header('Cache-Control', 'no-store')
             return c.notFound()
         }
         return response
@@ -411,6 +427,7 @@ export function createWebApp(options: {
         }
 
         if (isAssetsPath(c.req.path)) {
+            c.header('Cache-Control', 'no-store')
             return c.notFound()
         }
 

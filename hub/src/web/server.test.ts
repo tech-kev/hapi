@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import zlib from 'node:zlib'
 import { createConfiguration } from '../configuration'
+import { APP_VERSION } from '@hapi/protocol'
 import { Store } from '../store'
 import type { EmbeddedWebAsset } from './embeddedAssets'
 import { createWebApp } from './server'
@@ -291,5 +292,60 @@ describe.each(['embeddedAssetMap', 'distDir'] as const)('security headers (%s)',
         // Previewed pages keep their own scripts: no script-src restriction.
         expect(csp.has('script-src')).toBe(false)
         expect(csp.has('default-src')).toBe(false)
+    })
+})
+
+describe.each(['embeddedAssetMap', 'distDir'] as const)('health version probe (%s)', (mode) => {
+    it('reports version and web build id with no-store and nothing else new', async () => {
+        const app = buildApp(mode)
+        const res = await app.request('/health')
+        expect(res.status).toBe(200)
+        expect(res.headers.get('Cache-Control')).toBe('no-store')
+        const body = await res.json() as Record<string, unknown>
+        expect(body.version).toBe(APP_VERSION)
+        expect(body.webBuildId).toMatch(/^[0-9a-f]{12}$/)
+        expect(Object.keys(body).sort()).toEqual(['capabilities', 'protocolVersion', 'status', 'version', 'webBuildId'])
+    })
+
+    it('marks missing /assets/* 404s as no-store', async () => {
+        const app = buildApp(mode)
+        const res = await app.request('/assets/missing-chunk.js')
+        expect(res.status).toBe(404)
+        expect(res.headers.get('Cache-Control')).toBe('no-store')
+    })
+})
+
+describe('health web build id', () => {
+    it('changes when the dist build changes', async () => {
+        const app = buildApp('distDir')
+        const first = (await (await app.request('/health')).json() as { webBuildId: string }).webBuildId
+        const again = (await (await app.request('/health')).json() as { webBuildId: string }).webBuildId
+        expect(again).toBe(first)
+
+        const extra = writeFixture('/assets/index-next.js', JS_BODY)
+        try {
+            const next = (await (await app.request('/health')).json() as { webBuildId: string }).webBuildId
+            expect(next).not.toBe(first)
+        } finally {
+            rmSync(extra)
+        }
+    })
+
+    it('differs between builds with different embedded assets', async () => {
+        const app = buildApp('embeddedAssetMap')
+        const first = (await (await app.request('/health')).json() as { webBuildId: string }).webBuildId
+        const extended = new Map(embeddedAssetMap)
+        extended.set('/assets/extra.js', { path: '/assets/extra.js', sourcePath: embeddedAssetMap.get('/assets/index-test.js')!.sourcePath, mimeType: 'text/javascript' })
+        const other = createWebApp({
+            getSyncEngine: () => null,
+            getSseManager: () => null,
+            getVisibilityTracker: () => null,
+            jwtSecret: JWT_SECRET,
+            store: newStore(),
+            vapidPublicKey: 'test-vapid-public-key',
+            embeddedAssetMap: extended
+        })
+        const second = (await (await other.request('/health')).json() as { webBuildId: string }).webBuildId
+        expect(second).not.toBe(first)
     })
 })

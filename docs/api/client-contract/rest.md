@@ -36,7 +36,7 @@ Source: `hub/src/web/server.ts`.
 
 | Method & path | Request | Response |
 |---|---|---|
-| `GET /health` (no auth) | — | `{status: 'ok', protocolVersion: number, capabilities: {workGraph?, titleSuggestion?}}` — additive capabilities, ignore unknown keys |
+| `GET /health` (no auth) | — | `{status: 'ok', version: string, webBuildId?: string, protocolVersion: number, capabilities: {workGraph?, titleSuggestion?}}` (`Cache-Control: no-store`) — additive capabilities, ignore unknown keys |
 
 ### Sessions — list & detail
 

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { registerSW } from 'virtual:pwa-register'
+import { cleanupClientStaticCachesOnVersionChange, getSafeLocalStorage } from '@/lib/swStaticCache'
 
 export const PWA_UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000
 export const PWA_UPDATE_RELOAD_FALLBACK_MS = 2000
@@ -78,12 +79,44 @@ export function setupRegistrationUpdateChecks(
     }
 }
 
+/**
+ * Re-checks the service worker now (e.g. the hub reports a new build).
+ * Resolves true once the check ran; a found update then shows the regular
+ * reload prompt via onNeedRefresh.
+ */
+export async function checkServiceWorkerUpdate(
+    registration: ServiceWorkerRegistration | null,
+    container: Pick<ServiceWorkerContainer, 'getRegistration'> | null =
+        typeof navigator !== 'undefined' && 'serviceWorker' in navigator ? navigator.serviceWorker : null,
+): Promise<boolean> {
+    try {
+        const resolved = registration ?? (container ? await container.getRegistration() : undefined) ?? null
+        if (!resolved) {
+            return false
+        }
+        await resolved.update()
+        return true
+    } catch {
+        return false
+    }
+}
+
 export function usePwaUpdate() {
     const [needRefresh, setNeedRefresh] = useState(false)
     const updateSWRef = useRef<((reloadPage?: boolean) => Promise<void>) | null>(null)
+    const registrationRef = useRef<ServiceWorkerRegistration | null>(null)
     const cleanupRef = useRef<(() => void) | null>(null)
 
     useEffect(() => {
+        // After a version change, let the active worker drop outdated caches.
+        if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+            void cleanupClientStaticCachesOnVersionChange({
+                appVersion: __APP_VERSION__,
+                storage: getSafeLocalStorage(),
+                serviceWorker: navigator.serviceWorker,
+            })
+        }
+
         const updateSW = registerSW({
             onNeedRefresh() {
                 setNeedRefresh(true)
@@ -94,6 +127,7 @@ export function usePwaUpdate() {
             onRegistered(registration) {
                 cleanupRef.current?.()
                 cleanupRef.current = null
+                registrationRef.current = registration ?? null
 
                 if (!registration) {
                     return
@@ -111,6 +145,7 @@ export function usePwaUpdate() {
         return () => {
             cleanupRef.current?.()
             cleanupRef.current = null
+            registrationRef.current = null
             updateSWRef.current = null
         }
     }, [])
@@ -119,5 +154,7 @@ export function usePwaUpdate() {
         void requestPwaUpdateReload(updateSWRef.current)
     }, [])
 
-    return { needRefresh, reload }
+    const checkForUpdates = useCallback(() => checkServiceWorkerUpdate(registrationRef.current), [])
+
+    return { needRefresh, reload, checkForUpdates }
 }

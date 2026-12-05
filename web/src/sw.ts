@@ -1,8 +1,8 @@
 /// <reference lib="webworker" />
-import { precacheAndRoute } from 'workbox-precaching'
+import { cleanupOutdatedCaches, precacheAndRoute } from 'workbox-precaching'
 import { registerRoute } from 'workbox-routing'
 import { CacheFirst, NetworkFirst } from 'workbox-strategies'
-import { ExpirationPlugin } from 'workbox-expiration'
+import { CacheExpiration, ExpirationPlugin } from 'workbox-expiration'
 import {
     cleanupExpiredShareTransfers,
     ingestShareRequest,
@@ -11,11 +11,33 @@ import {
 import { shareTargetPathname } from './lib/sharePath'
 import { cacheOkResponsesOnly, cacheJavaScriptOnly } from './lib/swCachePolicy'
 import { focusOrOpenNotificationClient, resolveNotificationTarget } from './lib/notificationClick'
+import {
+    CLEANUP_OUTDATED_CACHES_MESSAGE,
+    cleanupOutdatedStaticCaches,
+    getSyntaxGrammarsCacheName,
+} from './lib/swStaticCache'
 
 const sharePath = shareTargetPathname()
 
 declare const self: ServiceWorkerGlobalScope & {
-    __WB_MANIFEST: Array<string | { url: string; revision?: string }>
+    __WB_MANIFEST: Array<string | { url: string; revision?: string | null }>
+}
+
+// Grammar cache is versioned per build, so files of older builds are dropped
+// (SOF-62) instead of being served from a cache that outlives updates.
+// workbox-build injects the manifest at exactly one place, so read it once.
+const precacheManifest = self.__WB_MANIFEST
+const SYNTAX_GRAMMARS_CACHE_NAME = getSyntaxGrammarsCacheName(precacheManifest)
+
+function cleanupStaticCaches(): Promise<void> {
+    return cleanupOutdatedStaticCaches(self.caches, SYNTAX_GRAMMARS_CACHE_NAME)
+        // Also drop the expiration bookkeeping (IndexedDB) of deleted caches.
+        .then((deleted) => Promise.all(deleted.map((name) =>
+            new CacheExpiration(name, { maxEntries: 1 }).delete())))
+        .then(() => undefined)
+        .catch((error) => {
+            console.warn('static-cache cleanup failed', error)
+        })
 }
 
 type PushPayload = {
@@ -31,12 +53,14 @@ type PushPayload = {
     }
 }
 
-precacheAndRoute(self.__WB_MANIFEST)
+// Drops precaches left behind by older Workbox versions.
+cleanupOutdatedCaches()
+precacheAndRoute(precacheManifest)
 
 registerRoute(
     ({ url }) => url.origin === self.location.origin && /\/assets\/shiki-[^/]+\.js$/.test(url.pathname),
     new CacheFirst({
-        cacheName: 'syntax-grammars',
+        cacheName: SYNTAX_GRAMMARS_CACHE_NAME,
         plugins: [
             cacheJavaScriptOnly,
             new ExpirationPlugin({ maxEntries: 64, maxAgeSeconds: 60 * 60 * 24 * 30 }),
@@ -105,11 +129,15 @@ registerRoute(
 self.addEventListener('message', (event) => {
     if (event.data?.type === 'SKIP_WAITING') {
         self.skipWaiting()
+        return
+    }
+    if (event.data?.type === CLEANUP_OUTDATED_CACHES_MESSAGE) {
+        event.waitUntil(cleanupStaticCaches())
     }
 })
 
 self.addEventListener('activate', (event) => {
-    event.waitUntil(self.clients.claim())
+    event.waitUntil(Promise.all([self.clients.claim(), cleanupStaticCaches()]))
 })
 
 self.addEventListener('push', (event) => {
