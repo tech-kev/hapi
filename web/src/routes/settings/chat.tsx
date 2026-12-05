@@ -90,6 +90,19 @@ export default function SettingsChatPage() {
         },
     })
 
+    const continueQueueMutation = useMutation({
+        mutationFn: async (continueQueueAfterStop: boolean) => {
+            if (!api) throw new Error('API unavailable')
+            return await api.updateHubSettings({ continueQueueAfterStop })
+        },
+        onSuccess: (data) => {
+            queryClient.setQueryData(queryKeys.hubSettings, data)
+        },
+        onError: async () => {
+            await queryClient.invalidateQueries({ queryKey: queryKeys.hubSettings })
+        },
+    })
+
     return (
         <SettingsPageContent description={t('settings.chat.description')}>
             <SettingsSection title={t('settings.chat.input')}>
@@ -112,6 +125,21 @@ export default function SettingsChatPage() {
                         ]}
                         onChange={(value) => {
                             if (!followUpMutation.isPending) followUpMutation.mutate(value)
+                        }}
+                    />
+                ) : null}
+                {isOwner && hubSettingsQuery.data ? (
+                    <SettingsSwitch
+                        label={t('settings.chat.continueQueueAfterStop')}
+                        description={continueQueueMutation.error instanceof Error
+                            ? continueQueueMutation.error.message
+                            : t('settings.chat.continueQueueAfterStop.desc')}
+                        checked={continueQueueMutation.isPending
+                            ? continueQueueMutation.variables
+                            : hubSettingsQuery.data.continueQueueAfterStop !== false}
+                        disabled={continueQueueMutation.isPending}
+                        onChange={(checked) => {
+                            if (!continueQueueMutation.isPending) continueQueueMutation.mutate(checked)
                         }}
                     />
                 ) : null}

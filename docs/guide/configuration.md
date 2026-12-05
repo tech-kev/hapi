@@ -231,6 +231,7 @@ Settings page; the hub writes them to `settings.json`.
 | `sessionSummaryInChat` | `false` | Show that summary line as a compact row in chat instead of hiding it. |
 | `autoBridgeTransientModelErrors` | `false` | After a transient model error, Cursor sessions automatically queue one retry. |
 | `followUpDefault` | `"steer"` | How a message sent during a running turn is delivered: `"steer"` into the turn, or `"queue"` until it ends. See [Composer](./composer.md#sending-while-the-agent-is-working). |
+| `continueQueueAfterStop` | `true` | After Stop, start the next queued message right away. `false` keeps queued messages waiting until a new message is sent (Settings → Chat). |
 | `providerCredentials` | – | Voice and dictation keys saved from Settings. |
 | `elevenLabsMaxDurationSeconds` | `1800` | See `ELEVENLABS_MAX_DURATION_SECONDS`. |
 | `vapidKeys` | Generated | Web Push keys. Do not edit. |

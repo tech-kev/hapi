@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'bun:test'
 import { Store } from '../store'
-import { getUsageSummary } from './usageService'
+import { collectUsageEventsInBackground, getUsageSummary, getUsageSummaryAsync } from './usageService'
 
 function addAgentMessage(store: Store, sessionId: string, content: unknown, createdAt?: number): void {
     if (createdAt === undefined) {
@@ -968,3 +968,44 @@ describe('usage service', () => {
         }
     })
 })
+
+describe('usage summary without blocking the hub (SOF-57)', () => {
+    function claudeUsage(store: Store, sessionId: string, id: string, input: number): void {
+        addAgentMessage(store, sessionId, {
+            type: 'output',
+            data: { type: 'assistant', message: { id, model: 'claude-test', usage: { input_tokens: input, output_tokens: 1 } } }
+        })
+    }
+
+    it('backfills session by session and matches the synchronous summary', async () => {
+        const store = new Store(':memory:')
+        for (let i = 0; i < 5; i++) {
+            const session = store.sessions.getOrCreateSession(`usage-async-${i}`, { path: '/tmp', host: 'test', flavor: 'claude' }, null, 'default')
+            claudeUsage(store, session.id, `m-${i}`, 10)
+        }
+
+        const result = await getUsageSummaryAsync(store, 'default', 'all')
+        expect(result.totals.requests).toBe(5)
+        expect(result.totals.inputTokens).toBe(50)
+        // A second (synchronous) read sees the same totals: nothing scanned twice.
+        expect(getUsageSummary(store, 'default', 'all').totals).toEqual(result.totals)
+        store.close()
+    })
+
+    it('shares one scan between concurrent requests and picks up later messages', async () => {
+        const store = new Store(':memory:')
+        const session = store.sessions.getOrCreateSession('usage-async-shared', { path: '/tmp', host: 'test', flavor: 'claude' }, null, 'default')
+        claudeUsage(store, session.id, 'a', 10)
+
+        const first = collectUsageEventsInBackground(store, 'default')
+        expect(collectUsageEventsInBackground(store, 'default')).toBe(first)
+        await first
+
+        claudeUsage(store, session.id, 'b', 20)
+        const result = await getUsageSummaryAsync(store, 'default', 'all')
+        expect(result.totals.requests).toBe(2)
+        expect(result.totals.inputTokens).toBe(30)
+        store.close()
+    })
+})
+

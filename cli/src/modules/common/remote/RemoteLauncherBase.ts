@@ -28,7 +28,8 @@ export type RemoteLauncherTerminalHandlers = {
 };
 
 export type RemoteLauncherAbortHandlers = {
-    onAbort: () => void | Promise<void>;
+    /** `params` is the Abort RPC payload from the hub (e.g. `{ continueQueue }`, SOF-57). */
+    onAbort: (params?: unknown) => void | Promise<void>;
     onSwitch: () => void | Promise<void>;
 };
 
@@ -198,7 +199,7 @@ export abstract class RemoteLauncherBase {
         onAbortEntry?: () => void,
         onAbortRejected?: () => void
     ): void {
-        rpcHandlerManager.registerHandler(RPC_METHODS.Abort, async () => {
+        rpcHandlerManager.registerHandler(RPC_METHODS.Abort, async (params: unknown) => {
             // Serialize Abort teardowns and hold the loop's next dequeue until
             // the in-flight teardown completes. Without this, cancelPrompt can
             // settle the active prompt while handleAbort is still awaiting
@@ -206,7 +207,7 @@ export abstract class RemoteLauncherBase {
             // still-pending messages concurrently with teardown. Switch/exit
             // (requestExit) bypass this barrier — they are terminal cleanup.
             if (!onAbortEntry) {
-                await handlers.onAbort();
+                await handlers.onAbort(params);
                 return;
             }
             const prior = this.abortInFlight ?? Promise.resolve();
@@ -220,7 +221,7 @@ export abstract class RemoteLauncherBase {
             onAbortEntry();
             await prior;
             try {
-                await handlers.onAbort();
+                await handlers.onAbort(params);
             } catch (error) {
                 // A rejected cancel leaves the dequeue signal that onAbortEntry
                 // already aborted in place, because the flavor replaces it only at

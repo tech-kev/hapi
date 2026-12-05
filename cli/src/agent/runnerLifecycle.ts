@@ -52,6 +52,12 @@ export function createRunnerLifecycle(options: RunnerLifecycleOptions): RunnerLi
     let cleanupPromise: Promise<void> | null = null
     let confirmedCleanupPrepared = false
     let confirmedCleanupComplete = false
+    // SOF-57 (upstream #2714): if process.exit() throws (e.g. in a test
+    // worker), the old "catch -> process.exit(1) again" escaped as an
+    // unhandled rejection -> markCrash -> cleanupAndExit, forever, logging at
+    // full CPU. Once exiting, every further call is a no-op.
+    let exiting = false
+    let crashLogged = false
 
     const logPrefix = `[${options.logTag}]`
 
@@ -133,16 +139,36 @@ export function createRunnerLifecycle(options: RunnerLifecycleOptions): RunnerLi
     }
 
     const cleanupAndExit = async (codeOverride?: number) => {
+        // Check re-entrancy before touching exitCode: a second caller (signal,
+        // crash handler, handoff RPC) must not change the code of an
+        // in-flight exit.
+        if (exiting) {
+            return
+        }
+        exiting = true
+
         if (codeOverride !== undefined) {
             exitCode = codeOverride
         }
 
         try {
             await cleanup()
-            process.exit(exitCode)
         } catch (error) {
             logger.debug(`${logPrefix} Error during cleanup:`, error)
-            process.exit(1)
+            exitCode = 1
+        }
+
+        try {
+            process.exit(exitCode)
+        } catch (error) {
+            // Never retry process.exit here (that was the loop); fall back to
+            // a kill signal, which cannot be intercepted like a stubbed exit.
+            logger.debug(`${logPrefix} process.exit threw, forcing termination:`, error)
+            try {
+                process.kill(process.pid, 'SIGKILL')
+            } catch {
+                // Nothing else to try.
+            }
         }
     }
 
@@ -174,7 +200,11 @@ export function createRunnerLifecycle(options: RunnerLifecycleOptions): RunnerLi
     const hasExplicitSessionEndReason = () => sessionEndReasonExplicit
 
     const markCrash = (error: unknown) => {
-        logger.debug(`${logPrefix} Unhandled error:`, error)
+        // Bounded: crash handlers may fire again while exiting.
+        if (!crashLogged) {
+            crashLogged = true
+            logger.debug(`${logPrefix} Unhandled error:`, error)
+        }
         exitCode = 1
         archiveReason = 'Session crashed'
         sessionEndReason = 'error'
@@ -198,11 +228,13 @@ export function createRunnerLifecycle(options: RunnerLifecycleOptions): RunnerLi
         })
 
         process.on('uncaughtException', (error) => {
+            if (exiting) return
             markCrash(error)
             void cleanupAndExit(1)
         })
 
         process.on('unhandledRejection', (reason) => {
+            if (exiting) return
             markCrash(reason)
             void cleanupAndExit(1)
         })

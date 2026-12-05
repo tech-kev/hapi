@@ -49,6 +49,12 @@ function getRespawnBackoffMs(): number {
     return parsed;
 }
 
+/** Abort RPC payload `{ continueQueue: false }` (hub setting, SOF-57) holds the queue. */
+export function shouldHoldQueueAfterStop(params: unknown): boolean {
+    return typeof params === 'object' && params !== null
+        && (params as { continueQueue?: unknown }).continueQueue === false;
+}
+
 class ClaudeRemoteLauncher extends RemoteLauncherBase {
     private readonly session: Session;
     private abortController: AbortController | null = null;
@@ -104,8 +110,14 @@ class ClaudeRemoteLauncher extends RemoteLauncherBase {
         });
     }
 
-    private async handleAbortRequest(): Promise<void> {
+    private async handleAbortRequest(params?: unknown): Promise<void> {
         logger.debug('[remote]: doAbort');
+        // SOF-57: the hub setting "continue queue after stop" travels with the
+        // Abort RPC. When off, what is queued now waits for the next new
+        // message instead of starting a fresh turn right after the stop.
+        if (shouldHoldQueueAfterStop(params) && this.session.queue.size() > 0) {
+            this.session.queue.hold();
+        }
         await this.abort();
     }
 
@@ -156,7 +168,7 @@ class ClaudeRemoteLauncher extends RemoteLauncherBase {
         session.requestRemoteRestart = () => this.requestRestart();
 
         this.setupAbortHandlers(session.client.rpcHandlerManager, {
-            onAbort: () => this.handleAbortRequest(),
+            onAbort: (params) => this.handleAbortRequest(params),
             onSwitch: () => this.handleSwitchRequest()
         });
 

@@ -1392,6 +1392,8 @@ export default {
   'settings.chat.followUpDefault.desc': 'Applies to every session on this hub. While the agent is working, Steer delivers a new message into the running turn. Queue holds it until the turn ends.',
   'settings.chat.followUpDefault.queue': 'Queue',
   'settings.chat.followUpDefault.steer': 'Steer',
+  'settings.chat.continueQueueAfterStop': 'Continue queue after Stop',
+  'settings.chat.continueQueueAfterStop.desc': 'Applies to every session on this hub. On: after Stop, the next queued message starts a new turn right away. Off: queued messages wait until you send a new message (or remove them).',
   'settings.chat.toolCardDisplay': 'Display Style',
   'settings.chat.toolCardDisplay.grouped': 'Combined',
   'settings.chat.toolCardDisplay.compact': 'Compact',

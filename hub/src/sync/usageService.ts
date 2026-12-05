@@ -1,6 +1,6 @@
 import type { UsageSummaryBucket, UsageSummaryResponse } from '@hapi/protocol/apiTypes'
 import type { StoredMessage, StoredSession } from '../store'
-import type { UsageEvent } from '../store/usage'
+import type { UsageEvent, UsageScanState } from '../store/usage'
 import type { Store } from '../store'
 
 type RecordValue = Record<string, unknown>
@@ -250,51 +250,96 @@ function parseUsageEvent(session: StoredSession, message: StoredMessage): UsageE
 function collectUsageEvents(store: Store, sessions: StoredSession[]): void {
     const scanStates = store.usage.getScanStates(sessions.map((session) => session.id))
     for (const session of sessions) {
-        const messageEpoch = store.messages.getMessageEpoch(session.id)
-        const scanState = scanStates.get(session.id)
-        const replaceEvents = !scanState || scanState.messageEpoch !== messageEpoch
-        const afterSeq = replaceEvents ? 0 : scanState.lastSeq
-        const messages = store.messages.getMessagesAfterSeq(session.id, afterSeq)
-        const events = new Map<string, UsageEvent>()
-        let indexedModels: Map<string, string> | null = null
-        const getIndexedModel = (sourceKey: string): string | null => {
-            if (indexedModels === null) {
-                indexedModels = new Map(
-                    store.usage.getEvents([session.id])
-                        .filter((event): event is UsageEvent & { model: string } => event.model !== null)
-                        .map((event) => [event.sourceKey, event.model])
-                )
-            }
-            return indexedModels.get(sourceKey) ?? null
-        }
-        const fallbackModel = sessionModel(session)
-        for (const message of messages) {
-            const event = parseUsageEvent(session, message)
-            if (!event) continue
-            const existingEvent = events.get(event.sourceKey)
-            const explicitModel = event.model
-            event.model = explicitModel
-                ?? existingEvent?.model
-                ?? getIndexedModel(event.sourceKey)
-                ?? fallbackModel
-            if (event.kind === 'delta' || !existingEvent) {
-                events.set(event.sourceKey, event)
-            } else if (explicitModel !== null) {
-                // A replay may add model metadata missing from the original snapshot.
-                existingEvent.model = explicitModel
-            }
-        }
-        const lastSeq = messages.at(-1)?.seq ?? afterSeq
-        if (messages.length > 0 || replaceEvents) {
-            store.usage.recordScan(
-                session.id,
-                messageEpoch,
-                lastSeq,
-                Array.from(events.values()),
-                replaceEvents
+        collectSessionUsageEvents(store, session, scanStates.get(session.id))
+    }
+}
+
+/** Scans one session's new messages into usage events (synchronous, one session). */
+function collectSessionUsageEvents(
+    store: Store,
+    session: StoredSession,
+    scanState: UsageScanState | undefined
+): void {
+    const messageEpoch = store.messages.getMessageEpoch(session.id)
+    const replaceEvents = !scanState || scanState.messageEpoch !== messageEpoch
+    const afterSeq = replaceEvents ? 0 : scanState.lastSeq
+    const messages = store.messages.getMessagesAfterSeq(session.id, afterSeq)
+    const events = new Map<string, UsageEvent>()
+    let indexedModels: Map<string, string> | null = null
+    const getIndexedModel = (sourceKey: string): string | null => {
+        if (indexedModels === null) {
+            indexedModels = new Map(
+                store.usage.getEvents([session.id])
+                    .filter((event): event is UsageEvent & { model: string } => event.model !== null)
+                    .map((event) => [event.sourceKey, event.model])
             )
         }
+        return indexedModels.get(sourceKey) ?? null
     }
+    const fallbackModel = sessionModel(session)
+    for (const message of messages) {
+        const event = parseUsageEvent(session, message)
+        if (!event) continue
+        const existingEvent = events.get(event.sourceKey)
+        const explicitModel = event.model
+        event.model = explicitModel
+            ?? existingEvent?.model
+            ?? getIndexedModel(event.sourceKey)
+            ?? fallbackModel
+        if (event.kind === 'delta' || !existingEvent) {
+            events.set(event.sourceKey, event)
+        } else if (explicitModel !== null) {
+            // A replay may add model metadata missing from the original snapshot.
+            existingEvent.model = explicitModel
+        }
+    }
+    const lastSeq = messages.at(-1)?.seq ?? afterSeq
+    if (messages.length > 0 || replaceEvents) {
+        store.usage.recordScan(
+            session.id,
+            messageEpoch,
+            lastSeq,
+            Array.from(events.values()),
+            replaceEvents
+        )
+    }
+}
+
+/** Longest stretch the background scan runs before yielding to the event loop. */
+const USAGE_SCAN_SLICE_MS = 20
+const usageScansInFlight = new WeakMap<Store, Map<string, Promise<void>>>()
+
+const yieldToEventLoop = () => new Promise<void>((resolve) => setImmediate(resolve))
+
+/**
+ * SOF-57 (upstream issue #1887): the first summary backfills every session's
+ * history. Done in one go it blocks the hub for as long as that takes, so the
+ * route scans session by session and yields between them. The scan state is
+ * read right before each session, so a concurrent synchronous scan never makes
+ * it go backwards; concurrent requests share one scan per namespace.
+ */
+export function collectUsageEventsInBackground(store: Store, namespace: string): Promise<void> {
+    const scans = usageScansInFlight.get(store) ?? new Map<string, Promise<void>>()
+    usageScansInFlight.set(store, scans)
+    const existing = scans.get(namespace)
+    if (existing) return existing
+    const run = (async () => {
+        const sessions = store.sessions.getSessionsByNamespace(namespace)
+        let sliceStart = Date.now()
+        for (const session of sessions) {
+            if (Date.now() - sliceStart >= USAGE_SCAN_SLICE_MS) {
+                await yieldToEventLoop()
+                sliceStart = Date.now()
+            }
+            const current = store.sessions.getSession(session.id)
+            if (!current) continue
+            collectSessionUsageEvents(store, current, store.usage.getScanStates([current.id]).get(current.id))
+        }
+    })().finally(() => {
+        scans.delete(namespace)
+    })
+    scans.set(namespace, run)
+    return run
 }
 
 type Totals = Omit<UsageSummaryBucket, 'key'>
@@ -360,6 +405,18 @@ function dayKey(timestamp: number, formatter: Intl.DateTimeFormat): string {
     const day = parts.find((part) => part.type === 'day')?.value
     if (!year || !month || !day) throw new Error('Failed to format usage day')
     return `${year}-${month}-${day}`
+}
+
+/** Route entry: backfill without blocking the hub, then summarize (SOF-57). */
+export async function getUsageSummaryAsync(
+    store: Store,
+    namespace: string,
+    range: string | undefined,
+    timeZone: string = 'UTC'
+): Promise<UsageSummaryResponse> {
+    await collectUsageEventsInBackground(store, namespace)
+    // Only messages that arrived during the yields are left to scan here.
+    return getUsageSummary(store, namespace, range, timeZone)
 }
 
 export function getUsageSummary(

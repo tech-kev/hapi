@@ -153,8 +153,12 @@ export class RpcGateway {
         assertPermissionResponseAccepted(response, requestId)
     }
 
-    async abortSession(sessionId: string): Promise<void> {
-        await this.sessionRpc(sessionId, RPC_METHODS.Abort, { reason: 'User aborted via Telegram Bot' })
+    async abortSession(sessionId: string, options?: { continueQueue?: boolean }): Promise<void> {
+        await this.sessionRpc(sessionId, RPC_METHODS.Abort, {
+            reason: 'User aborted',
+            // SOF-57: false keeps the CLI's queued messages waiting after the stop.
+            continueQueue: options?.continueQueue !== false
+        })
     }
 
     async stopBackgroundTask(sessionId: string, taskId: string): Promise<{ stopped: boolean; error?: string }> {

@@ -1251,7 +1251,12 @@ export class MessageService {
      * has already shift()-ed the row when cancel arrives, a non-positive cancel
      * ACK leaves the row indeterminate; only an explicit consumed ACK stamps it
      * invoked. See messageService.test.ts "cancel × mature race". */
-    releaseMatureScheduledMessages(now: number, skipSessionIds?: ReadonlySet<string>): ReadonlySet<string> {
+    releaseMatureScheduledMessages(
+        now: number,
+        skipSessionIds?: ReadonlySet<string>,
+        /** Filled with every session a row was released to → latest `scheduledAt` (SOF-57 wake). */
+        releasedTo?: Map<string, number>
+    ): ReadonlySet<string> {
         const mature = this.store.messages.getMatureScheduledMessages(now)
         const maturedSessionIds = new Set<string>()
         const deliveryGateBySession = new Map<string, boolean>()
@@ -1263,6 +1268,9 @@ export class MessageService {
             }
             if (skipSessionIds?.has(msg.sessionId) || deliveryGated) {
                 continue
+            }
+            if (releasedTo && msg.scheduledAt != null) {
+                releasedTo.set(msg.sessionId, Math.max(releasedTo.get(msg.sessionId) ?? 0, msg.scheduledAt))
             }
             const localId = msg.localId
             if (typeof localId === 'string' && !this.scheduledMatureNotifiedLocalIds.has(localId)) {

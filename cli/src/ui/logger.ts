@@ -12,6 +12,10 @@ import { existsSync, readdirSync, statSync } from 'node:fs'
 import { join, basename } from 'node:path'
 import { readRunnerState } from '@/persistence'
 
+// SOF-57 (upstream #2714): backstop against runaway logging (e.g. the former
+// cleanupAndExit loop). No single CLI log file grows past this size.
+const MAX_LOG_FILE_BYTES = 100 * 1024 * 1024
+
 /**
  * Consistent date/time formatting functions
  */
@@ -44,11 +48,15 @@ function getSessionLogPath(): string {
   return join(configuration.logsDir, filename)
 }
 
-class Logger {
+export class Logger {
   private dangerouslyUnencryptedServerLoggingUrl: string | undefined
+  private bytesWrittenToFile = 0
+  private capSentinelWritten = false
 
   constructor(
-    public readonly logFilePath = getSessionLogPath()
+    public readonly logFilePath = getSessionLogPath(),
+    // Overridable only so tests can exercise the cap without writing 100 MB.
+    private readonly maxLogFileBytes: number = MAX_LOG_FILE_BYTES
   ) {
     // Remote logging enabled only when explicitly set with API URL
     if (process.env.DANGEROUSLY_LOG_TO_SERVER_FOR_AI_AUTO_DEBUGGING
@@ -217,9 +225,26 @@ class Logger {
       })
     }
     
+    // Disk-fill backstop: once the cap is hit, write one note and stop.
+    if (this.bytesWrittenToFile >= this.maxLogFileBytes) {
+      if (!this.capSentinelWritten) {
+        this.capSentinelWritten = true
+        try {
+          appendFileSync(
+            this.logFilePath,
+            `[${this.localTimezoneTimestamp()}] [LOGGER] ${this.maxLogFileBytes} byte log cap reached; suppressing further writes to this file\n`
+          )
+        } catch {
+          // Best effort only.
+        }
+      }
+      return
+    }
+
     // Handle async file path
     try {
       appendFileSync(this.logFilePath, logLine)
+      this.bytesWrittenToFile += Buffer.byteLength(logLine)
     } catch (appendError) {
       if (process.env.DEBUG) {
         console.error('[DEV MODE ONLY THROWING] Failed to append to log file:', appendError)

@@ -20,6 +20,7 @@ function toHubSettings(settings: Settings): HubSettingsResponse {
         sessionSummaryInChat: settings.sessionSummaryInChat === true,
         translateInputByDefault: settings.translateInputByDefault === true,
         followUpDefault: settings.followUpDefault === 'queue' ? 'queue' : 'steer',
+        continueQueueAfterStop: settings.continueQueueAfterStop !== false,
         peerSpawnDefaults: mergePeerSpawnDefaults(settings.peerSpawnDefaults),
         ...(settings.defaultSessionBaseDir ? { defaultSessionBaseDir: settings.defaultSessionBaseDir } : {}),
         ...(settings.folderPrompts && Object.keys(settings.folderPrompts).length > 0
@@ -65,6 +66,7 @@ export function createHubSettingsRoutes(
             parsed.data.sessionSummaryInChat,
             parsed.data.translateInputByDefault,
             parsed.data.followUpDefault,
+            parsed.data.continueQueueAfterStop,
             parsed.data.defaultSessionBaseDir,
             parsed.data.folderPrompt,
             parsed.data.archivedFolder,
@@ -92,6 +94,9 @@ export function createHubSettingsRoutes(
             }
             if (parsed.data.followUpDefault !== undefined) {
                 settings.followUpDefault = parsed.data.followUpDefault
+            }
+            if (parsed.data.continueQueueAfterStop !== undefined) {
+                settings.continueQueueAfterStop = parsed.data.continueQueueAfterStop
             }
             if (parsed.data.mute !== undefined) {
                 const { target, until } = parsed.data.mute

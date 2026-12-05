@@ -7,11 +7,17 @@ import {
     isSelectAllTargetBlocked,
     mergeStagedAttachmentsInOrder,
     resolveEffortForModelChange,
+    resolveActiveTurnStartedAt,
     resolveLatestCompletedBoundaryIdForView,
     shouldAutoClearPendingSchedule,
     shouldRouteToScratchlist,
 } from './SessionChat'
 import { ApiError } from '@/api/client'
+import { normalizeDecryptedMessage } from '@/chat/normalize'
+import { reduceChatBlocks } from '@/chat/reducer'
+import { buildVisibleChatBlocks } from '@/chat/toolGroups'
+import type { NormalizedMessage } from '@/chat/types'
+import { findLatestCompletedBoundaryId } from '@/lib/assistant-runtime'
 import type { PendingSchedule } from '@/components/AssistantChat/ScheduleTimePicker'
 import type { AttachmentMetadata, DecryptedMessage } from '@/types/api'
 
@@ -41,6 +47,43 @@ describe('resolveLatestCompletedBoundaryIdForView', () => {
 
     it('does not invent a boundary before the tail has been observed', () => {
         expect(resolveLatestCompletedBoundaryIdForView('history', null, null, 0)).toBeNull()
+    })
+})
+
+describe('resolveActiveTurnStartedAt (SOF-57)', () => {
+    it('prefers the list summary over the cached detail', () => {
+        expect(resolveActiveTurnStartedAt(
+            [{ id: 'other', activeTurnStartedAt: 5 }, { id: 's1', activeTurnStartedAt: 20_000 }],
+            { id: 's1', activeTurnStartedAt: null }
+        )).toBe(20_000)
+    })
+
+    it('falls back to the detail value, then null', () => {
+        expect(resolveActiveTurnStartedAt([], { id: 's1', activeTurnStartedAt: 7 })).toBe(7)
+        expect(resolveActiveTurnStartedAt([{ id: 's1' }], { id: 's1' })).toBeNull()
+    })
+
+    it('keeps the completed boundary when a queued prompt starts a turn over SSE', () => {
+        const messages: DecryptedMessage[] = [
+            { id: 'u1', seq: 1, localId: 'u1-local', createdAt: 1_000, invokedAt: 1_000,
+                content: { role: 'user', content: { type: 'text', text: 'first prompt' } } },
+            { id: 'a1', seq: 2, localId: null, createdAt: 2_000,
+                content: { role: 'agent', content: { type: 'codex', data: { type: 'message', message: 'done' } } } }
+        ]
+        const normalized = messages.map(normalizeDecryptedMessage)
+            .filter((message): message is NormalizedMessage => message !== null)
+        const visible = buildVisibleChatBlocks(reduceChatBlocks(normalized, null).blocks, { hasMoreMessages: false })
+        const idle = findLatestCompletedBoundaryId(visible, false, null)
+        expect(idle).not.toBeNull()
+
+        // List patch knows the new turn start; the cached detail does not.
+        const turnStartedAt = resolveActiveTurnStartedAt(
+            [{ id: 's1', activeTurnStartedAt: 20_000 }],
+            { id: 's1', activeTurnStartedAt: null }
+        )
+        expect(findLatestCompletedBoundaryId(visible, true, turnStartedAt)).toBe(idle)
+        // The stale detail value alone would lose the boundary.
+        expect(findLatestCompletedBoundaryId(visible, true, null)).not.toBe(idle)
     })
 })
 

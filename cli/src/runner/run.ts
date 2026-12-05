@@ -159,6 +159,52 @@ export function releaseRecoveredSpawnDedupe(
   existingSessionIdByChildPid.delete(pid);
 }
 
+/**
+ * SOF-57 (upstream #2612): after a runner restart, a recovered child can stay
+ * registered in the spawn deduplicator while its Hub session is inactive. A
+ * reopen would then get the old cached result and no new Claude starts. Before
+ * reopening, stop such a stale child and release its dedupe entry; an active
+ * session is left alone. Fails closed when the child cannot be stopped.
+ */
+export async function reconcileInactiveExistingSession(
+  sessionId: string,
+  deps: {
+    getSession: (sessionId: string) => Promise<{ active: boolean }>,
+    stopSession: (sessionId: string) => Promise<'stopped' | 'already_gone' | 'still_alive' | 'unknown'>,
+    liveChildCount: () => number,
+    release: () => void,
+  }
+): Promise<{ type: 'ready' } | { type: 'error', message: string }> {
+  let session: { active: boolean };
+  try {
+    session = await deps.getSession(sessionId);
+  } catch {
+    return { type: 'error', message: 'Failed to verify existing session state' };
+  }
+  if (session.active) {
+    return { type: 'ready' };
+  }
+
+  let status: Awaited<ReturnType<typeof deps.stopSession>>;
+  try {
+    status = await deps.stopSession(sessionId);
+  } catch {
+    return { type: 'error', message: 'Failed to stop inactive session child' };
+  }
+  if (status === 'stopped' || status === 'already_gone') {
+    // Recovered children have no ChildProcess exit listener to release the
+    // dedupe entry, so release it here once the stop is confirmed.
+    deps.release();
+    return { type: 'ready' };
+  }
+  // 'unknown': no verified generation to kill. Safe only without a tracked child.
+  if (status === 'unknown' && deps.liveChildCount() === 0) {
+    deps.release();
+    return { type: 'ready' };
+  }
+  return { type: 'error', message: 'Existing session child is still alive' };
+}
+
 export function drainChildStdout(child: ChildProcess): void {
   // The CLI logger writes info and warnings to stdout. When nothing reads a
   // child's stdout pipe, a wrapper that logs enough blocks once the pipe
@@ -1756,7 +1802,41 @@ export async function startRunner(options: { workspaceRoots?: string[] } = {}): 
 
     // Set RPC handlers
     apiMachine.setRPCHandlers({
-      spawnSession,
+      spawnSession: async (spawnOptions) => {
+        const existingId = spawnOptions.existingSessionId;
+        // Only a recovered child (no ChildProcess exit listener: it survived a
+        // runner restart or was adopted) is reconciled. A child this runner
+        // spawned keeps the plain dedupe, so a lost-ack retry still joins it.
+        const recoveredPids = existingId
+          ? [...existingSessionIdByChildPid]
+            .filter(([pid, sessionId]) => sessionId === existingId && !pidToTrackedSession.get(pid)?.childProcess)
+            .map(([pid]) => pid)
+          : [];
+        if (existingId && recoveredPids.length > 0) {
+          const reconciliation = await reconcileInactiveExistingSession(existingId, {
+            getSession: async (sessionId) => await api.getSession(sessionId),
+            stopSession,
+            liveChildCount: () => [...existingSessionIdByChildPid.values()]
+              .filter((sessionId) => sessionId === existingId).length,
+            release: () => {
+              let released = false;
+              for (const [pid, sessionId] of [...existingSessionIdByChildPid]) {
+                if (sessionId === existingId) {
+                  releaseRecoveredSpawnDedupe(pid, existingSessionIdByChildPid, spawnSession);
+                  released = true;
+                }
+              }
+              if (!released) spawnSession.onChildExited(existingId);
+            },
+          });
+          if (reconciliation.type === 'error') {
+            logger.debug(`[RUNNER RUN] Reopen of ${existingId} refused: ${reconciliation.message}`);
+            // No childStarted: false: the stale child may still exist.
+            return { type: 'error', errorMessage: reconciliation.message };
+          }
+        }
+        return await spawnSession(spawnOptions);
+      },
       stopSession,
       requestShutdown: () => requestShutdown('hapi-app')
     });

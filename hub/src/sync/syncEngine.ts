@@ -101,6 +101,13 @@ export type {
     RpcUploadFileResponse
 } from './rpcGateway'
 
+/** SOF-57: a scheduled message wakes its inactive session only this long after it came due. */
+const SCHEDULED_WAKE_WINDOW_MS = 15 * 60_000
+/** After a successful resume, wait this long for the process before trying again. */
+const SCHEDULED_WAKE_ACTIVE_GRACE_MS = 60_000
+const SCHEDULED_WAKE_MIN_BACKOFF_MS = 15_000
+const SCHEDULED_WAKE_MAX_BACKOFF_MS = 60_000
+
 export type ResumeSessionResult =
     | { type: 'success'; sessionId: string }
     | { type: 'error'; message: string; code: 'session_not_found' | 'access_denied' | 'no_machine_online' | 'resume_unavailable' | 'resume_failed' | FlavorRemovedCode; rollbackSafe?: boolean }
@@ -206,6 +213,8 @@ export class SyncEngine {
     /** Pending #1489 wake retries after recoverable pre-delivery failures. */
     private readonly jobTerminalWakeRetryTimers = new Map<string, ReturnType<typeof setTimeout>>()
     private readonly jobTerminalWakeRetryAttempts = new Map<string, number>()
+    /** SOF-57: resume attempts for inactive sessions with a due scheduled message. */
+    private readonly scheduledMessageWakes = new Map<string, { inFlight: boolean; retryAt: number; backoffMs: number; lastError?: string }>()
     /** Debounced scan of DB-pending wakes after runner recovery / hub start. */
     private jobWakeRequeueTimer: ReturnType<typeof setTimeout> | null = null
     /** Base delay for wake retries; tests may lower this. */
@@ -1562,12 +1571,56 @@ export class SyncEngine {
         this.sessionCache.reconcileKeepaliveIdle()
         // Piggybacked on the inactivity tick; not a logical part of expireInactive
         // but shares its 5s cadence (avoids a second timer).
-        const matured = this.messageService.releaseMatureScheduledMessages(Date.now(), new Set(this.historyActionsInFlight))
+        const releasedTo = new Map<string, number>()
+        const matured = this.messageService.releaseMatureScheduledMessages(Date.now(), new Set(this.historyActionsInFlight), releasedTo)
         // A scheduled prompt starts its turn when it is released, not when it was sent.
         for (const sessionId of matured) {
             this.markPromptQueued(sessionId, Date.now())
         }
+        this.wakeSessionsForScheduledMessages(releasedTo, Date.now())
         this.reconcileDerivedToolWork()
+    }
+
+    /**
+     * SOF-57 (upstream #2613): a due scheduled message only reaches a running
+     * session. Resume an inactive one the way a job-end wake does; the next
+     * tick (or the reconnect replay) then delivers the row. Only rows that came
+     * due recently count, so old leftovers never wake a pile of sessions after
+     * a hub restart. One attempt per session at a time; failures back off.
+     */
+    private wakeSessionsForScheduledMessages(releasedTo: ReadonlyMap<string, number>, now: number): void {
+        for (const [sessionId, wake] of this.scheduledMessageWakes) {
+            if (!wake.inFlight && !releasedTo.has(sessionId)) this.scheduledMessageWakes.delete(sessionId)
+        }
+        for (const [sessionId, scheduledAt] of releasedTo) {
+            if (now - scheduledAt > SCHEDULED_WAKE_WINDOW_MS) continue
+            const session = this.sessionCache.getSession(sessionId)
+            if (!session || session.active || getRemovedSessionFlavor(session) !== null) continue
+            const previous = this.scheduledMessageWakes.get(sessionId)
+            if (previous && (previous.inFlight || now < previous.retryAt)) continue
+            const wake = { inFlight: true, retryAt: 0, backoffMs: previous?.backoffMs ?? 0, lastError: previous?.lastError }
+            this.scheduledMessageWakes.set(sessionId, wake)
+            const settle = (error: { code: string; message: string } | null) => {
+                wake.inFlight = false
+                if (!error) {
+                    // Give the spawned process time to connect before another try.
+                    wake.backoffMs = 0
+                    wake.retryAt = Date.now() + SCHEDULED_WAKE_ACTIVE_GRACE_MS
+                    return
+                }
+                wake.backoffMs = Math.min(Math.max(wake.backoffMs * 2, SCHEDULED_WAKE_MIN_BACKOFF_MS), SCHEDULED_WAKE_MAX_BACKOFF_MS)
+                wake.retryAt = Date.now() + wake.backoffMs
+                const key = `${error.code}:${error.message}`
+                if (wake.lastError !== key) {
+                    wake.lastError = key
+                    console.warn('[scheduled-wake] resume failed', { sessionId, ...error })
+                }
+            }
+            void this.resumeSession(sessionId, session.namespace).then(
+                (result) => settle(result.type === 'success' ? null : { code: result.code, message: result.message }),
+                (error: unknown) => settle({ code: 'resume_failed', message: error instanceof Error ? error.message : String(error) })
+            )
+        }
     }
 
     /**
@@ -1896,7 +1949,15 @@ export class SyncEngine {
     }
 
     async abortSession(sessionId: string): Promise<void> {
-        await this.rpcGateway.abortSession(sessionId)
+        await this.rpcGateway.abortSession(sessionId, { continueQueue: await this.continueQueueAfterStop() })
+    }
+
+    /** Hub setting `continueQueueAfterStop` (SOF-57); default and unreadable settings continue. */
+    private async continueQueueAfterStop(): Promise<boolean> {
+        const dataDir = this.resolveSettingsDataDir()
+        if (!dataDir) return true
+        const settings = await readSettingsOrThrowCached(getSettingsFile(dataDir)).catch(() => null)
+        return settings?.continueQueueAfterStop !== false
     }
 
     async stopBackgroundTask(sessionId: string, taskId: string): Promise<{ stopped: boolean; error?: string }> {

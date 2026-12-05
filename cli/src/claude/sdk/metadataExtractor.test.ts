@@ -1,6 +1,11 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+
+const queryMock = vi.hoisted(() => vi.fn())
+vi.mock('./query', () => ({ query: queryMock }))
+
 import {
     classifyClaudeSlashCatalog,
+    extractSDKMetadata,
     filterCatalogAffectingClaudeArgs
 } from './metadataExtractor'
 
@@ -42,4 +47,16 @@ describe('Claude skill catalog', () => {
         ])
     })
 
+    it('runs the metadata probe without session persistence', async () => {
+        queryMock.mockImplementation(async function* () {
+            yield { type: 'system', subtype: 'init', tools: ['Bash'], skills: [], slash_commands: ['help'] }
+        })
+
+        const metadata = await extractSDKMetadata({ cwd: '/tmp/project', claudeArgs: ['--plugin-dir', '/tmp/p'] })
+
+        expect(metadata.slashCommands).toEqual(['help'])
+        const call = queryMock.mock.calls[0][0]
+        expect(call.options.cwd).toBe('/tmp/project')
+        expect(call.options.additionalArgs).toEqual(['--no-session-persistence', '--plugin-dir', '/tmp/p'])
+    })
 })

@@ -946,4 +946,52 @@ describe('MessageQueue2', () => {
         expect(batch3?.message).toBe('after-isolated');
         expect(batch3?.mode.type).toBe('B');
     });
+
+    describe('hold (SOF-57)', () => {
+        it('does not hand out held items until a new message is pushed', async () => {
+            const queue = new MessageQueue2<string>(mode => mode);
+            queue.push('a', 'A', 'a');
+            queue.hold();
+            expect(queue.isHeld()).toBe(true);
+
+            const controller = new AbortController();
+            let resolved = false;
+            const waiting = queue.waitForMessagesAndGetAsString(controller.signal).then((batch) => {
+                resolved = true;
+                return batch;
+            });
+            await new Promise((resolve) => setTimeout(resolve, 10));
+            expect(resolved).toBe(false);
+            expect(queue.size()).toBe(1);
+
+            queue.push('b', 'A', 'b');
+            const batch = await waiting;
+            expect(batch?.message).toBe('a\nb');
+            expect(queue.isHeld()).toBe(false);
+        });
+
+        it('a restore (unshift) does not release the hold', async () => {
+            const queue = new MessageQueue2<string>(mode => mode);
+            queue.push('a', 'A', 'a');
+            queue.hold();
+            const controller = new AbortController();
+            const waiting = queue.waitForMessagesAndGetAsString(controller.signal);
+            queue.unshift('restored', 'A', 'r');
+            await new Promise((resolve) => setTimeout(resolve, 10));
+            expect(queue.size()).toBe(2);
+            controller.abort();
+            expect(await waiting).toBeNull();
+            expect(queue.size()).toBe(2);
+        });
+
+        it('reset and close clear the hold', () => {
+            const queue = new MessageQueue2<string>(mode => mode);
+            queue.hold();
+            queue.reset();
+            expect(queue.isHeld()).toBe(false);
+            queue.hold();
+            queue.close();
+            expect(queue.isHeld()).toBe(false);
+        });
+    });
 });

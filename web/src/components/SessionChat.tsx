@@ -466,6 +466,20 @@ function renderedResponseGroups(blocks: readonly VisibleChatBlock[]): { id: stri
     return groups
 }
 
+/**
+ * SOF-33/SOF-57: the list summary follows turn starts over SSE; the detail
+ * object only learns them from full payloads (the detail patch deliberately
+ * ignores `activeTurnStartedAt`). Prefer the list value, fall back to detail.
+ */
+export function resolveActiveTurnStartedAt(
+    summaries: readonly { id: string; activeTurnStartedAt?: number | null }[],
+    session: { id: string; activeTurnStartedAt?: number | null }
+): number | null {
+    return summaries.find((summary) => summary.id === session.id)?.activeTurnStartedAt
+        ?? session.activeTurnStartedAt
+        ?? null
+}
+
 export function resolveLatestCompletedBoundaryIdForView(
     viewMode: 'tail' | 'history',
     currentTailBoundaryId: string | null,
@@ -806,11 +820,7 @@ function SessionChatInner(props: SessionChatProps) {
     const scratchlist = useHubScratchlist(props.session.id, props.api)
     const queryClient = useQueryClient()
     const { sessions: allSessions } = useSessions(props.api)
-    // SOF-33: the list summary follows turn starts over SSE; the detail object
-    // only learns them from full payloads.
-    const turnStartedAt = allSessions.find((summary) => summary.id === props.session.id)?.activeTurnStartedAt
-        ?? props.session.activeTurnStartedAt
-        ?? null
+    const turnStartedAt = resolveActiveTurnStartedAt(allSessions, props.session)
     const resolveSessionMentionTooltip = useCallback((id: string, title: string) => {
         const hit = allSessions.find((s) => s.id === id) ?? null
         if (!hit) {
@@ -1201,12 +1211,14 @@ function SessionChatInner(props: SessionChatProps) {
     // visible historical message look like the current fork boundary.
     const currentTailBoundaryId = useMemo(() => {
         if (props.viewMode !== 'tail') return null
+        // SOF-57: use the list value; the cached detail keeps a stale turn
+        // start when a queued message starts the turn over SSE.
         return findLatestCompletedBoundaryId(
             visibleBlocks,
             props.session.thinking,
-            props.session.activeTurnStartedAt ?? null
+            turnStartedAt
         )
-    }, [props.viewMode, props.session.activeTurnStartedAt, props.session.thinking, visibleBlocks])
+    }, [props.viewMode, turnStartedAt, props.session.thinking, visibleBlocks])
 
     useEffect(() => {
         if (props.viewMode !== 'tail') return

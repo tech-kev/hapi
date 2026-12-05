@@ -33,3 +33,15 @@ if (config.stubClaudePath) process.env.HAPI_CLAUDE_PATH = config.stubClaudePath
 process.env.HAPI_RUNNER_HTTP_TIMEOUT ??= '60000'
 // Keep heartbeat short so the version-mismatch test doesn't need to wait 60s
 process.env.HAPI_RUNNER_HEARTBEAT_INTERVAL ??= '30000'
+
+// SOF-57 (upstream #2714): a vitest worker that outlives its orchestrator
+// (reparented, so its parent pid changes) kills itself, independent of
+// globalSetup teardown. Compared with the start value instead of `=== 1` so a
+// run whose orchestrator is pid 1 (container) is not affected. unref() so a
+// healthy worker's normal exit is never blocked by this timer.
+const initialParentPid = process.ppid
+setInterval(() => {
+    if (process.ppid !== initialParentPid) {
+        process.kill(process.pid, 'SIGKILL')
+    }
+}, 5_000).unref()

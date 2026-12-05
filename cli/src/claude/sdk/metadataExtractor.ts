@@ -86,12 +86,18 @@ export async function extractSDKMetadata(options: {
     try {
         logger.debug('[metadataExtractor] Starting SDK metadata extraction')
         
-        // Run SDK with minimal tools allowed
+        // Run SDK with minimal tools allowed. The probe runs in the real project
+        // folder (so project skills/commands are listed) but must not be saved
+        // as a session: otherwise every start leaves a "hello" conversation in
+        // ~/.claude/projects/<project> that shows up in `claude --resume`.
         const sdkQuery = query({
             prompt: 'hello',
             options: {
                 cwd: options.cwd,
-                additionalArgs: filterCatalogAffectingClaudeArgs(options.claudeArgs),
+                additionalArgs: [
+                    '--no-session-persistence',
+                    ...filterCatalogAffectingClaudeArgs(options.claudeArgs)
+                ],
                 allowedTools: ['Bash(echo)'],
                 maxTurns: 1,
                 abort: abortController.signal

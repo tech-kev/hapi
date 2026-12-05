@@ -1164,6 +1164,8 @@ export default {
   'settings.chat.followUpDefault.desc': 'Gilt für jede Session auf diesem Hub. Während der Agent arbeitet, speist „Einspeisen“ eine neue Nachricht in den laufenden Turn ein. „Einreihen“ hält sie zurück, bis der Turn endet.',
   'settings.chat.followUpDefault.queue': 'Einreihen',
   'settings.chat.followUpDefault.steer': 'Einspeisen',
+  'settings.chat.continueQueueAfterStop': 'Nach Stopp Warteschlange weiter abarbeiten',
+  'settings.chat.continueQueueAfterStop.desc': 'Gilt für jede Session auf diesem Hub. An: Nach „Stopp“ startet die nächste wartende Nachricht sofort einen neuen Turn. Aus: Wartende Nachrichten bleiben liegen, bis du eine neue Nachricht schickst (oder sie entfernst).',
   'settings.chat.toolCardDisplay': 'Darstellung',
   'settings.chat.toolCardDisplay.grouped': 'Zusammengefasst',
   'settings.chat.toolCardDisplay.compact': 'Kompakt',

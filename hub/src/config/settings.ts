@@ -46,6 +46,11 @@ export interface Settings {
     translateInputByDefault?: boolean
     /** Hub-wide delivery for `deliveryMode: 'default'` messages sent during a turn. Default steer. */
     followUpDefault?: 'queue' | 'steer'
+    /**
+     * After a user stop, the CLI starts the next queued message right away
+     * (default, true) or keeps the queue waiting for the next new message (SOF-57).
+     */
+    continueQueueAfterStop?: boolean
     /** Directory new sessions start in (the form asks only for the folder below it). */
     defaultSessionBaseDir?: string
     /**

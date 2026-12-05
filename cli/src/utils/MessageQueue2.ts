@@ -72,6 +72,12 @@ export class MessageQueue2<T> {
     /** localIds dequeued in a deferred-ACK window and not yet settled. */
     private readonly inFlightLocalIds = new Set<string>();
     private deferredAckDepth = 0;
+    /**
+     * SOF-57: a user stop may hold what is already queued. While held, the
+     * queued items stay (visible, cancelable) but are not handed out; the next
+     * new message (any push) releases the hold and the queue drains in order.
+     */
+    private held = false;
     private nextEnqueueOrder = 0;
     private previousEnqueueOrder = -1;
 
@@ -112,6 +118,7 @@ export class MessageQueue2<T> {
         };
         Object.defineProperty(item, 'enqueueOrder', { value: item.enqueueOrder, enumerable: false, writable: true });
         this.queue.push(item);
+        this.releaseHold();
 
         // Trigger message handler if set
         if (this.onMessageHandler) {
@@ -151,6 +158,7 @@ export class MessageQueue2<T> {
         };
         Object.defineProperty(item, 'enqueueOrder', { value: item.enqueueOrder, enumerable: false, writable: true });
         this.queue.push(item);
+        this.releaseHold();
 
         // Trigger message handler if set
         if (this.onMessageHandler) {
@@ -194,6 +202,7 @@ export class MessageQueue2<T> {
         };
         Object.defineProperty(item, 'enqueueOrder', { value: item.enqueueOrder, enumerable: false, writable: true });
         this.queue.push(item);
+        if (!options?.internal) this.releaseHold();
 
         if (this.onMessageHandler) {
             this.onMessageHandler(message, mode);
@@ -238,6 +247,7 @@ export class MessageQueue2<T> {
         };
         Object.defineProperty(item, 'enqueueOrder', { value: item.enqueueOrder, enumerable: false, writable: true });
         this.queue.push(item);
+        this.releaseHold();
 
         // Trigger message handler if set
         if (this.onMessageHandler) {
@@ -624,9 +634,34 @@ export class MessageQueue2<T> {
         this.inFlightLocalIds.clear();
         this.cancelReservations(options?.preserveDispatchingReservations === true);
         this.closed = false;
+        this.held = false;
 
         // Clear waiter without calling it since we're not closing
         this.waiter = null;
+    }
+
+    /**
+     * Hold the items already queued until a new message is pushed (SOF-57).
+     * Restores (unshift*) do not release the hold; reset/close do.
+     */
+    hold(): void {
+        logger.debug(`[MessageQueue2] hold() called. Holding ${this.queue.length} messages`);
+        this.held = true;
+    }
+
+    isHeld(): boolean {
+        return this.held;
+    }
+
+    private releaseHold(): void {
+        if (!this.held) return;
+        logger.debug('[MessageQueue2] hold released by a new message');
+        this.held = false;
+    }
+
+    /** Items can be handed out now (not empty and not held). */
+    private hasDeliverable(): boolean {
+        return this.queue.length > 0 && !this.held;
     }
 
     /**
@@ -677,6 +712,7 @@ export class MessageQueue2<T> {
     close(): void {
         logger.debug(`[MessageQueue2] close() called`);
         this.closed = true;
+        this.held = false;
         this.inFlightLocalIds.clear();
         this.cancelReservations();
 
@@ -762,33 +798,39 @@ export class MessageQueue2<T> {
         // If we have messages, return them immediately — but never collect for
         // an aborted signal: collectBatch fires onBatchConsumed, so an aborted
         // caller must neither ACK nor replay a pending batch.
-        if (this.queue.length > 0) {
+        // A held queue (SOF-57) counts as empty until a new message arrives;
+        // a restore (unshift) wakes the waiter, so re-check in a loop.
+        while (true) {
+            if (this.hasDeliverable()) {
+                if (abortSignal?.aborted) {
+                    return null;
+                }
+                return this.collectBatch();
+            }
+
+            // If closed or already aborted, return null
+            if (this.closed || abortSignal?.aborted) {
+                return null;
+            }
+
+            // Wait for messages to arrive
+            const hasMessages = await this.waitForMessages(abortSignal);
+
+            if (!hasMessages) {
+                return null;
+            }
+
+            // Abort may have landed while we waited; do not collect (and ACK) a
+            // batch in that case — the caller re-loops and drains after the abort
+            // teardown settles.
             if (abortSignal?.aborted) {
                 return null;
             }
-            return this.collectBatch();
+
+            if (!this.held) {
+                return this.collectBatch();
+            }
         }
-
-        // If closed or already aborted, return null
-        if (this.closed || abortSignal?.aborted) {
-            return null;
-        }
-
-        // Wait for messages to arrive
-        const hasMessages = await this.waitForMessages(abortSignal);
-
-        if (!hasMessages) {
-            return null;
-        }
-
-        // Abort may have landed while we waited; do not collect (and ACK) a
-        // batch in that case — the caller re-loops and drains after the abort
-        // teardown settles.
-        if (abortSignal?.aborted) {
-            return null;
-        }
-
-        return this.collectBatch();
     }
 
     /**
@@ -896,7 +938,7 @@ export class MessageQueue2<T> {
             this.waiter = waiterFunc;
 
             // Check again in case messages arrived or queue closed while setting up
-            if (this.queue.length > 0) {
+            if (this.hasDeliverable()) {
                 finish(true);
                 return;
             }

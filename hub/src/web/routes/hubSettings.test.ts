@@ -42,6 +42,7 @@ describe('GET/PUT /api/hub-settings', () => {
             sessionSummaryInChat: false,
             translateInputByDefault: false,
             followUpDefault: 'steer',
+            continueQueueAfterStop: true,
             peerSpawnDefaults: stockPeerSpawnDefaults
         })
     })
@@ -109,6 +110,7 @@ describe('GET/PUT /api/hub-settings', () => {
             sessionSummaryInChat: false,
             translateInputByDefault: false,
             followUpDefault: 'steer',
+            continueQueueAfterStop: true,
             peerSpawnDefaults: stockPeerSpawnDefaults
         })
 
@@ -118,6 +120,7 @@ describe('GET/PUT /api/hub-settings', () => {
             sessionSummaryInChat: false,
             translateInputByDefault: false,
             followUpDefault: 'steer',
+            continueQueueAfterStop: true,
             peerSpawnDefaults: stockPeerSpawnDefaults
         })
     })
@@ -137,6 +140,7 @@ describe('GET/PUT /api/hub-settings', () => {
             sessionSummaryInChat: true,
             translateInputByDefault: false,
             followUpDefault: 'steer',
+            continueQueueAfterStop: true,
             peerSpawnDefaults: stockPeerSpawnDefaults
         })
     })
@@ -150,6 +154,18 @@ describe('GET/PUT /api/hub-settings', () => {
         })
         expect(put.status).toBe(200)
         expect(((await (await app.request('/api/hub-settings')).json()) as { followUpDefault?: string }).followUpDefault).toBe('queue')
+    })
+
+    it('persists the continue-queue-after-stop switch for owner (SOF-57)', async () => {
+        const { app } = await createApp()
+        const put = await app.request('/api/hub-settings', {
+            method: 'PUT',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ continueQueueAfterStop: false })
+        })
+        expect(put.status).toBe(200)
+        expect(((await put.json()) as { continueQueueAfterStop?: boolean }).continueQueueAfterStop).toBe(false)
+        expect(((await (await app.request('/api/hub-settings')).json()) as { continueQueueAfterStop?: boolean }).continueQueueAfterStop).toBe(false)
     })
 
     it('rejects invalid body', async () => {
@@ -216,6 +232,7 @@ describe('GET/PUT /api/hub-settings', () => {
             sessionSummaryInChat: true,
             translateInputByDefault: false,
             followUpDefault: 'steer',
+            continueQueueAfterStop: true,
             peerSpawnDefaults: stockPeerSpawnDefaults
         })
 
@@ -237,6 +254,7 @@ describe('GET/PUT /api/hub-settings', () => {
             sessionSummaryInChat: true,
             translateInputByDefault: false,
             followUpDefault: 'steer',
+            continueQueueAfterStop: true,
             peerSpawnDefaults: stockPeerSpawnDefaults
         })
     })
