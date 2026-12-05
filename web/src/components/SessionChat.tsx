@@ -1,6 +1,6 @@
 import { useSessionFilesPanel } from '@/components/SessionFilesPanel'
 import { BranchConversationDialog } from '@/components/BranchConversationDialog'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
@@ -102,11 +102,19 @@ import { useConciseChatMode } from '@/hooks/useConciseChatMode'
 import { useSessionActions } from '@/hooks/mutations/useSessionActions'
 import { useClaudeModels } from '@/hooks/queries/useClaudeModels'
 import { queryKeys } from '@/lib/query-keys'
-import { AgentTerminalView } from '@/components/AgentTerminal/AgentTerminalView'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { ForkPreviewDialog } from '@/components/AssistantChat/ForkPreviewDialog'
 import { useForkFlow } from '@/hooks/useForkFlow'
 import { isRemoteTerminalSupported } from '@/utils/terminalSupport'
+import { lazyWithReload } from '@/lib/lazyWithReload'
+import { LoadingState } from '@/components/LoadingState'
+
+// The agent terminal (xterm) loads as its own chunk on first open (SOF-76).
+// Until then it renders nothing; while the chunk loads, the visible terminal
+// area shows a loading indicator.
+const AgentTerminalView = lazyWithReload(() =>
+    import('@/components/AgentTerminal/AgentTerminalView').then((m) => ({ default: m.AgentTerminalView }))
+)
 
 type SessionModelSelection = { provider: string; modelId: string } | string | null
 
@@ -714,6 +722,12 @@ function SessionChatInner(props: SessionChatProps) {
     })
     const [outlineOpen, setOutlineOpen] = useState(props.initialOutlineOpen ?? false)
     const [terminalVisible, setTerminalVisible] = useState(false)
+    // Mount the terminal on first open only, then keep it mounted (hidden)
+    // so toggling keeps scrollback and the PTY subscription.
+    const [terminalMounted, setTerminalMounted] = useState(false)
+    useEffect(() => {
+        if (terminalVisible) setTerminalMounted(true)
+    }, [terminalVisible])
     const pendingRequestSequenceRef = useRef(0)
     const [pendingRequestNavigation, setPendingRequestNavigation] = useState<PendingRequestNavigation | null>(() =>
         props.initialPendingRequestId
@@ -1666,13 +1680,19 @@ function SessionChatInner(props: SessionChatProps) {
                 <AbortRestoreConsumer messages={normalizedMessages} onAbortRestore={props.onAbortRestore ?? (() => {})} />
                 <DragDropZone disabled={(!props.session.active && !inactiveCanResume) || props.isSending || pendingSchedule != null || isScratchlistParking}>
                     <div className="relative flex min-h-0 flex-1 flex-col">
-                        {canViewAgentTerminal && (
+                        {canViewAgentTerminal && terminalMounted && (
                             // SessionChatInner is keyed by session.id, so switching sessions remounts this subtree.
-                            <AgentTerminalView
-                                sessionId={props.session.id}
-                                visible={terminalVisible}
-                                className={terminalVisible ? 'flex-1 min-h-0' : 'hidden'}
-                            />
+                            <Suspense fallback={terminalVisible ? (
+                                <div className="flex flex-1 min-h-0 items-center justify-center p-4">
+                                    <LoadingState className="text-sm" />
+                                </div>
+                            ) : null}>
+                                <AgentTerminalView
+                                    sessionId={props.session.id}
+                                    visible={terminalVisible}
+                                    className={terminalVisible ? 'flex-1 min-h-0' : 'hidden'}
+                                />
+                            </Suspense>
                         )}
                         <div className={(terminalVisible && canViewAgentTerminal) ? 'hidden' : 'flex min-h-0 flex-1 flex-col'}>
 

@@ -1,6 +1,16 @@
 import '@testing-library/jest-dom/vitest'
 import { cleanup } from '@testing-library/react'
 import { afterEach } from 'vitest'
+import { loadLocaleDictionary } from '@/lib/i18n-context'
+
+// Locale dictionaries load lazily in the app (SOF-76), but tests assert
+// localized strings synchronously. Warm every dictionary before the first test.
+await Promise.all([
+    loadLocaleDictionary('de'),
+    loadLocaleDictionary('zh-CN'),
+    loadLocaleDictionary('ru'),
+    loadLocaleDictionary('ja'),
+])
 
 afterEach(() => {
     cleanup()

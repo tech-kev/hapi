@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+    Suspense,
+    useCallback,
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
+    type ComponentType,
+    type LazyExoticComponent,
+} from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import {
     Outlet,
@@ -21,11 +30,8 @@ import {
     shouldShowSessionSidebar,
 } from '@/lib/sessionNavigation'
 import { App } from '@/App'
-import { SessionChat } from '@/components/SessionChat'
 import { SessionList } from '@/components/SessionList'
 import { SidebarShowButton } from '@/components/SidebarToggle'
-import { NewSession } from '@/components/NewSession'
-import { WorkspaceBrowser } from '@/components/WorkspaceBrowser'
 import { LoadingState } from '@/components/LoadingState'
 import { useAppContext } from '@/lib/app-context'
 import { useAppGoBack } from '@/hooks/useAppGoBack'
@@ -67,22 +73,52 @@ import { migrateSuppressedSendError } from '@/lib/suppressed-send-error'
 import { useConsumedMessageTarget } from '@/lib/useConsumedMessageTarget'
 import { normalizeMessageSearchTarget } from '@/lib/messageSearchTarget'
 import { buildFileMentionSearchQuery } from '@/lib/file-search-query'
-import FilesPage from '@/routes/sessions/files'
-import FilePage from '@/routes/sessions/file'
-import TerminalPage from '@/routes/sessions/terminal'
-import SettingsLayout from '@/routes/settings/layout'
-import SettingsHubPage from '@/routes/settings'
-import SettingsGeneralPage from '@/routes/settings/general'
-import SettingsDisplayPage from '@/routes/settings/display'
-import SettingsChatPage from '@/routes/settings/chat'
-import SettingsShortcutsPage from '@/routes/settings/shortcuts'
-import SettingsMachinesPage from '@/routes/settings/machines'
-import SettingsAboutPage from '@/routes/settings/about'
-import SettingsStoragePage from '@/routes/settings/storage'
-import SettingsUsagePage from '@/routes/settings/usage'
-import SharePage from '@/routes/share'
 import { retargetSharePendingTransfer, setSharePendingTransfer } from '@/lib/sharePendingState'
 import { deleteShareTransfer, parseShareSearch } from '@/lib/shareTransfer'
+import { lazyWithReload } from '@/lib/lazyWithReload'
+
+// Route-level code splitting (SOF-76): everything except the session list
+// loads as its own chunk, so a cold start only pays for the list. Chat and
+// new session are the most likely next steps and are warmed on idle after
+// the list has rendered (see SessionsPage). A failed chunk load after a
+// deploy reloads the page once (lazyWithReload).
+const loadSessionChat = () => import('@/components/SessionChat')
+const loadNewSession = () => import('@/components/NewSession')
+const SessionChat = lazyWithReload(() => loadSessionChat().then((m) => ({ default: m.SessionChat })))
+const NewSession = lazyWithReload(() => loadNewSession().then((m) => ({ default: m.NewSession })))
+const WorkspaceBrowser = lazyWithReload(() => import('@/components/WorkspaceBrowser').then((m) => ({ default: m.WorkspaceBrowser })))
+const FilesPage = lazyWithReload(() => import('@/routes/sessions/files'))
+const FilePage = lazyWithReload(() => import('@/routes/sessions/file'))
+const TerminalPage = lazyWithReload(() => import('@/routes/sessions/terminal'))
+const SettingsLayout = lazyWithReload(() => import('@/routes/settings/layout'))
+const SettingsHubPage = lazyWithReload(() => import('@/routes/settings'))
+const SettingsGeneralPage = lazyWithReload(() => import('@/routes/settings/general'))
+const SettingsDisplayPage = lazyWithReload(() => import('@/routes/settings/display'))
+const SettingsChatPage = lazyWithReload(() => import('@/routes/settings/chat'))
+const SettingsShortcutsPage = lazyWithReload(() => import('@/routes/settings/shortcuts'))
+const SettingsMachinesPage = lazyWithReload(() => import('@/routes/settings/machines'))
+const SettingsAboutPage = lazyWithReload(() => import('@/routes/settings/about'))
+const SettingsStoragePage = lazyWithReload(() => import('@/routes/settings/storage'))
+const SettingsUsagePage = lazyWithReload(() => import('@/routes/settings/usage'))
+const SharePage = lazyWithReload(() => import('@/routes/share'))
+
+function RouteFallback() {
+    return (
+        <div className="flex-1 flex items-center justify-center p-4" role="status">
+            <LoadingState className="text-sm" />
+        </div>
+    )
+}
+
+function lazyRoute(Component: LazyExoticComponent<ComponentType>) {
+    return function LazyRoute() {
+        return (
+            <Suspense fallback={<RouteFallback />}>
+                <Component />
+            </Suspense>
+        )
+    }
+}
 
 
 function BackIcon(props: { className?: string }) {
@@ -190,6 +226,22 @@ function SessionsPage() {
         [selectedSessionId, sessions]
     )
     const readStateScope = api?.getReadStateScope()
+    // Warm the chat and new-session chunks on idle after the list has
+    // rendered, so the first click into a session does not wait for a cold
+    // chunk. Errors are ignored here: the real navigation loads the chunk
+    // again and handles a failure itself.
+    useEffect(() => {
+        const warm = () => {
+            void loadSessionChat().catch(() => {})
+            void loadNewSession().catch(() => {})
+        }
+        if (typeof window.requestIdleCallback === 'function') {
+            const handle = window.requestIdleCallback(warm, { timeout: 3000 })
+            return () => window.cancelIdleCallback(handle)
+        }
+        const timer = window.setTimeout(warm, 300)
+        return () => window.clearTimeout(timer)
+    }, [])
     useEffect(() => {
         const scope = readStateScope
         if (!api || !scope) return
@@ -911,6 +963,7 @@ function SessionPage() {
     }
 
     return (
+        <Suspense fallback={<RouteFallback />}>
         <SessionChat
             checkingSession={checkingSession}
             readThroughRevision={readThroughRevision}
@@ -974,6 +1027,7 @@ function SessionPage() {
                 }))
             }}
         />
+        </Suspense>
     )
 }
 
@@ -1189,16 +1243,18 @@ function NewSessionPage() {
                     </div>
                 ) : null}
 
-                <NewSession
-                    api={api}
-                    machines={machines}
-                    isLoading={machinesLoading}
-                    onCancel={handleCancel}
-                    onSuccess={handleSuccess}
-                    onChooseFolder={handleChooseFolder}
-                    initialDirectory={initialDirectory}
-                    initialMachineId={initialMachineId}
-                />
+                <Suspense fallback={<RouteFallback />}>
+                    <NewSession
+                        api={api}
+                        machines={machines}
+                        isLoading={machinesLoading}
+                        onCancel={handleCancel}
+                        onSuccess={handleSuccess}
+                        onChooseFolder={handleChooseFolder}
+                        initialDirectory={initialDirectory}
+                        initialMachineId={initialMachineId}
+                    />
+                </Suspense>
             </div>
         </div>
     )
@@ -1235,13 +1291,15 @@ function BrowsePage() {
             </div>
 
             <div className="flex-1 min-h-0">
-                <WorkspaceBrowser
-                    api={api}
-                    machines={machines}
-                    machinesLoading={machinesLoading}
-                    onStartSession={handleStartSession}
-                    initialMachineId={initialMachineId}
-                />
+                <Suspense fallback={<RouteFallback />}>
+                    <WorkspaceBrowser
+                        api={api}
+                        machines={machines}
+                        machinesLoading={machinesLoading}
+                        onStartSession={handleStartSession}
+                        initialMachineId={initialMachineId}
+                    />
+                </Suspense>
             </div>
         </div>
     )
@@ -1318,13 +1376,13 @@ const sessionFilesRoute = createRoute({
             ...(query ? { query } : {}),
         }
     },
-    component: FilesPage,
+    component: lazyRoute(FilesPage),
 })
 
 const sessionTerminalRoute = createRoute({
     getParentRoute: () => sessionDetailRoute,
     path: 'terminal',
-    component: TerminalPage,
+    component: lazyRoute(TerminalPage),
 })
 
 type SessionFileSearch = {
@@ -1372,7 +1430,7 @@ const sessionFileRoute = createRoute({
         }
         return result
     },
-    component: FilePage,
+    component: lazyRoute(FilePage),
 })
 
 type NewSessionSearch = {
@@ -1419,61 +1477,61 @@ const browseRoute = createRoute({
 const settingsRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: '/settings',
-    component: SettingsLayout,
+    component: lazyRoute(SettingsLayout),
 })
 
 const settingsIndexRoute = createRoute({
     getParentRoute: () => settingsRoute,
     path: '/',
-    component: SettingsHubPage,
+    component: lazyRoute(SettingsHubPage),
 })
 
 const settingsGeneralRoute = createRoute({
     getParentRoute: () => settingsRoute,
     path: 'general',
-    component: SettingsGeneralPage,
+    component: lazyRoute(SettingsGeneralPage),
 })
 
 const settingsDisplayRoute = createRoute({
     getParentRoute: () => settingsRoute,
     path: 'display',
-    component: SettingsDisplayPage,
+    component: lazyRoute(SettingsDisplayPage),
 })
 
 const settingsChatRoute = createRoute({
     getParentRoute: () => settingsRoute,
     path: 'chat',
-    component: SettingsChatPage,
+    component: lazyRoute(SettingsChatPage),
 })
 
 const settingsShortcutsRoute = createRoute({
     getParentRoute: () => settingsRoute,
     path: 'shortcuts',
-    component: SettingsShortcutsPage,
+    component: lazyRoute(SettingsShortcutsPage),
 })
 
 const settingsMachinesRoute = createRoute({
     getParentRoute: () => settingsRoute,
     path: 'machines',
-    component: SettingsMachinesPage,
+    component: lazyRoute(SettingsMachinesPage),
 })
 
 const settingsAboutRoute = createRoute({
     getParentRoute: () => settingsRoute,
     path: 'about',
-    component: SettingsAboutPage,
+    component: lazyRoute(SettingsAboutPage),
 })
 
 const settingsStorageRoute = createRoute({
     getParentRoute: () => settingsRoute,
     path: 'storage',
-    component: SettingsStoragePage,
+    component: lazyRoute(SettingsStoragePage),
 })
 
 const settingsUsageRoute = createRoute({
     getParentRoute: () => settingsRoute,
     path: 'usage',
-    component: SettingsUsagePage,
+    component: lazyRoute(SettingsUsagePage),
 })
 
 // Web Share Target landing route. Service worker (`web/src/sw.ts`)
@@ -1485,7 +1543,7 @@ const shareRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: '/share',
     validateSearch: (search: Record<string, unknown>) => parseShareSearch(search),
-    component: SharePage,
+    component: lazyRoute(SharePage),
 })
 
 export const routeTree = rootRoute.addChildren([

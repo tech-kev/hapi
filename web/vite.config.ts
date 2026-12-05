@@ -47,17 +47,37 @@ function getVendorChunkName(id: string): string | undefined {
     const grammar = id.match(/\/node_modules\/@shikijs\/(?:langs|themes)\/dist\/([^/]+)\.mjs$/)
     if (grammar) return `shiki-${grammar[1]}`
 
+    // Keep the React runtime in its own chunk (SOF-76): when a manual chunk
+    // rule claims a package that depends on React, Rollup merges React into
+    // that feature chunk, which then becomes part of the eager entry closure.
+    if (
+        id.includes('/node_modules/react/')
+        || id.includes('/node_modules/react-dom/')
+        || id.includes('/node_modules/scheduler/')
+    ) {
+        return 'vendor-react'
+    }
+
+    // Shared UI primitives (Radix, QR code, cva/clsx/tailwind-merge) are used
+    // by the session list and the chat. Without their own group they land in
+    // a chat chunk and drag it into the cold start.
+    if (
+        id.includes('/node_modules/@radix-ui/')
+        || id.includes('/node_modules/qrcode/')
+        || id.includes('/node_modules/class-variance-authority/')
+        || id.includes('/node_modules/clsx/')
+        || id.includes('/node_modules/tailwind-merge/')
+    ) {
+        return 'vendor-ui'
+    }
+
     if (id.includes('/node_modules/@xterm/')) {
         return 'vendor-terminal'
     }
 
-    if (
-        id.includes('/node_modules/@assistant-ui/')
-        || id.includes('/node_modules/remark-gfm/')
-        || id.includes('/node_modules/hast-util-to-jsx-runtime/')
-    ) {
-        return 'vendor-assistant'
-    }
+    // @assistant-ui and the markdown stack are deliberately not pinned to a
+    // manual chunk: unclaimed, Rollup places them in the chat's lazy chunks
+    // instead of pulling them (and React) into the entry.
 
     if (id.includes('/node_modules/@elevenlabs/react/')) {
         return 'vendor-voice'
@@ -232,9 +252,10 @@ export default defineConfig({
                 dontCacheBustURLsMatching: /^assets\/(?!fonts\/)/,
                 // Optional syntax grammars are cached after use, not during PWA installation.
                 globIgnores: ['**/shiki-*.js'],
-                // The SPA entry contains the complete multi-agent control surface.
-                // Keep it available offline after adding Pi history import instead
-                // of silently dropping the entry chunk from the PWA precache.
+                // Pages are lazy chunks (SOF-76). They stay in the precache
+                // (globPatterns above) so every page keeps working offline and
+                // an open tab still finds its chunks after an update. The limit
+                // keeps large lazy chunks (mermaid, chat) from being dropped.
                 maximumFileSizeToCacheInBytes: 3 * 1024 * 1024
             },
             devOptions: {

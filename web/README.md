@@ -255,6 +255,16 @@ bun run build:web
 
 The built assets land in `web/dist` and are served by hapi-hub. The single executable can embed these assets.
 
+Code splitting: the entry only contains the session list. Every other page,
+the chat, new session, the workspace browser and the agent terminal (xterm)
+are lazy chunks; the session list warms the chat and new-session chunks on
+idle. Only the English dictionary is in the entry; the initial non-English
+locale loads before the first render, others on switch. The PWA precache
+still contains every lazy chunk (Shiki grammars excepted), so pages work
+offline and an open tab keeps its chunks until it reloads. If a chunk fails
+to load anyway (old tab after a deploy), the app reloads once
+(`src/lib/lazyWithReload.ts`).
+
 ## Standalone hosting
 
 You can host `web/dist` on a static host (GitHub Pages, Cloudflare Pages) and point it at any hapi hub:
