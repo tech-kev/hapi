@@ -490,6 +490,19 @@ class SessionListViewModel(
         }
     }
 
+    /** `PATCH /sessions/:id {name:null}` — remove the custom name, back to the auto-generated title. */
+    fun clearSessionName(sessionId: String) {
+        scope.launch {
+            try {
+                sessionStore.renameSession(sessionId, null)
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Exception) {
+                _errors.tryEmit(SessionListError.RenameFailed(sessionId, error.message))
+            }
+        }
+    }
+
     /** `DELETE /sessions/:id` with optimistic removal; 409 while active gets explicit wording (in the UI). */
     fun deleteSession(sessionId: String) {
         scope.launch {

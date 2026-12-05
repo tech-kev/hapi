@@ -59,8 +59,11 @@ interface SessionListStore {
     /** `POST /sessions/:id/archive`, optimistic removal. */
     suspend fun archiveSession(sessionId: String)
 
-    /** `PATCH /sessions/:id` rename, optimistic `metadata.name`; rolls forward on failure. */
-    suspend fun renameSession(sessionId: String, name: String)
+    /**
+     * `PATCH /sessions/:id` rename, optimistic `metadata.name`; rolls forward on failure.
+     * `null` removes the custom name (back to the auto-generated title).
+     */
+    suspend fun renameSession(sessionId: String, name: String?)
 
     /** `DELETE /sessions/:id`, optimistic removal; 409 while active (restore + rethrow). */
     suspend fun deleteSession(sessionId: String)
@@ -294,7 +297,7 @@ class SessionStore(
         }
     }
 
-    override suspend fun renameSession(sessionId: String, name: String) {
+    override suspend fun renameSession(sessionId: String, name: String?) {
         // Optimistic `metadata.name` on both caches. A summary without
         // metadata is left alone (there is nothing renderable to update);
         // server truth arrives via the session-updated patch.

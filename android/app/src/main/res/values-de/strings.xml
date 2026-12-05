@@ -300,6 +300,7 @@
     <string name="sessions_reopen_failed_fallback">Session konnte nicht wieder geöffnet werden</string>
     <string name="sessions_rename_title">Session umbenennen</string>
     <string name="sessions_rename_placeholder">Session-Name</string>
+    <string name="sessions_rename_clear_hint">Leer speichern, um den eigenen Namen zu entfernen und den automatisch erzeugten Titel zu nutzen</string>
     <string name="sessions_delete_title">Session löschen?</string>
     <string name="sessions_delete_message">„%1$s“ und der Nachrichtenverlauf werden dauerhaft vom Hub entfernt. Aktive Sessions müssen zuerst archiviert werden.</string>
     <string name="sessions_cancel">Abbrechen</string>

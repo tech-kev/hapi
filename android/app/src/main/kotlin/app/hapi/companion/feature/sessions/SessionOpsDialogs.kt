@@ -20,14 +20,21 @@ import app.hapi.companion.ui.theme.HapiTheme
  * and the chat top-bar overflow menu.
  */
 
-/** Rename prompt: prefilled text field, confirm disabled while blank (hub: 1–255 chars). */
+/**
+ * Rename prompt: prefilled text field (hub: 1–255 chars). Confirm is disabled
+ * while blank, unless [onClearName] is set (the session has a custom name):
+ * then saving an empty field removes the custom name and the session returns
+ * to its auto-generated title.
+ */
 @Composable
 fun RenameSessionDialog(
     initialName: String,
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit,
+    onClearName: (() -> Unit)? = null,
 ) {
     var name by remember { mutableStateOf(initialName) }
+    val clearsName = name.isBlank() && onClearName != null
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.sessions_rename_title)) },
@@ -37,12 +44,19 @@ fun RenameSessionDialog(
                 onValueChange = { name = it.take(255) },
                 singleLine = true,
                 placeholder = { Text(stringResource(R.string.sessions_rename_placeholder)) },
+                supportingText = if (clearsName) {
+                    { Text(stringResource(R.string.sessions_rename_clear_hint)) }
+                } else {
+                    null
+                },
             )
         },
         confirmButton = {
             TextButton(
-                enabled = name.isNotBlank(),
-                onClick = { onConfirm(name.trim()) },
+                enabled = name.isNotBlank() || clearsName,
+                onClick = {
+                    if (clearsName) onClearName?.invoke() else onConfirm(name.trim())
+                },
             ) { Text(stringResource(R.string.sessions_action_rename)) }
         },
         dismissButton = {

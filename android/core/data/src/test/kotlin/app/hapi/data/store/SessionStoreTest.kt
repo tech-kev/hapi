@@ -355,6 +355,22 @@ class SessionStoreTest {
     }
 
     @Test
+    fun `rename with null clears the custom name and PATCHes an explicit null`() = runStoreTest { store, server ->
+        server.enqueueJson(sessionsResponseJson(namedSummary("s1", name = "Old")))
+        store.refresh()
+        server.enqueueJson("""{"ok":true}""") // PATCH rename
+
+        store.renameSession("s1", null)
+
+        assertNull(store.sessions.value.single().metadata?.name)
+        server.takeRequest() // GET /sessions
+        val patch = server.takeRequest()
+        assertEquals("PATCH", patch.method)
+        assertEquals("/api/sessions/s1", patch.path)
+        assertEquals("""{"name":null}""", patch.body.readUtf8())
+    }
+
+    @Test
     fun `rename failure rolls forward to server truth`() = runStoreTest { store, server ->
         server.enqueueJson(sessionsResponseJson(namedSummary("s1", name = "Old")))
         store.refresh()

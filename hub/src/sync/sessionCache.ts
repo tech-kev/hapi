@@ -1427,7 +1427,7 @@ export class SessionCache {
         throw new Error('Session was modified concurrently while archiving from hub')
     }
 
-    async renameSession(sessionId: string, name: string | undefined, titleLocked?: boolean): Promise<void> {
+    async renameSession(sessionId: string, name: string | null | undefined, titleLocked?: boolean): Promise<void> {
         // tiann/hapi#919: retry-with-refresh on version-mismatch instead of
         // throwing on the first contention. Mirrors the good pattern in
         // mergeSessions (~L780) and in syncEngine's metadata helpers. Without
@@ -1440,14 +1440,23 @@ export class SessionCache {
             }
 
             const currentMetadata = session.metadata ?? { path: '', host: '' }
-            const newMetadata = name === undefined ? { ...currentMetadata } : { ...currentMetadata, name }
+            // name === null removes the custom name and unlocks the title, so
+            // the auto-generated title (summary/promptTitle) applies again.
+            const newMetadata: Record<string, unknown> = { ...currentMetadata }
+            let lock = titleLocked
+            if (name === null) {
+                delete newMetadata.name
+                lock = false
+            } else if (name !== undefined) {
+                newMetadata.name = name
+            }
 
             const result = this.store.sessions.updateSessionMetadata(
                 sessionId,
                 newMetadata,
                 session.metadataVersion,
                 session.namespace,
-                { touchUpdatedAt: false, allowTitleUpdate: true, titleLocked }
+                { touchUpdatedAt: false, allowTitleUpdate: true, titleLocked: lock }
             )
 
             if (result.result === 'error') {

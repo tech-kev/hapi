@@ -5,6 +5,7 @@ import {
     ListCodexSessionsRpcResponseSchema,
     ListPiSessionsRpcResponseSchema,
     MessagesQuerySchema,
+    RenameSessionRequestSchema,
     SendMessageRequestSchema
 } from './apiTypes'
 
@@ -143,5 +144,16 @@ describe('SendMessageRequestSchema deliveryMode', () => {
             expect(parsed.error.issues.some((issue) => issue.path[0] === 'deliveryMode')).toBe(true)
             expect(parsed.error.issues.some((issue) => issue.message.includes('cannot use steer'))).toBe(true)
         }
+    })
+})
+
+describe('RenameSessionRequestSchema', () => {
+    it('accepts null as an explicit clear of the custom name', () => {
+        expect(RenameSessionRequestSchema.safeParse({ name: null }).success).toBe(true)
+        expect(RenameSessionRequestSchema.parse({ name: null })).toEqual({ name: null })
+    })
+
+    it('still rejects an empty-string name', () => {
+        expect(RenameSessionRequestSchema.safeParse({ name: '' }).success).toBe(false)
     })
 })

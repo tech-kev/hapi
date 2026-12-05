@@ -390,6 +390,14 @@ internal fun ChatScreen(
                 viewModel.renameSession(name)
             },
             onDismiss = { renameDialogOpen = false },
+            onClearName = if (state.header.name.isNullOrBlank()) {
+                null
+            } else {
+                {
+                    renameDialogOpen = false
+                    viewModel.clearSessionName()
+                }
+            },
         )
     }
     if (deleteDialogOpen) {

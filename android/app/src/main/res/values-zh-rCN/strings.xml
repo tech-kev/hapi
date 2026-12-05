@@ -307,6 +307,7 @@
     <string name="sessions_reopen_failed_fallback">无法重新打开会话</string>
     <string name="sessions_rename_title">重命名会话</string>
     <string name="sessions_rename_placeholder">会话名称</string>
+    <string name="sessions_rename_clear_hint">清空并保存即可删除自定义名称，恢复自动生成的标题</string>
     <string name="sessions_delete_title">删除会话？</string>
     <string name="sessions_delete_message">“%1$s”及其消息历史将从 hub 永久移除。运行中的会话必须先归档。</string>
     <string name="sessions_cancel">取消</string>

@@ -300,6 +300,7 @@
     <string name="sessions_reopen_failed_fallback">Не удалось открыть сессию заново</string>
     <string name="sessions_rename_title">Переименовать сессию</string>
     <string name="sessions_rename_placeholder">Имя сессии</string>
+    <string name="sessions_rename_clear_hint">Сохраните пустое имя, чтобы удалить своё название и вернуть автоматический заголовок</string>
     <string name="sessions_delete_title">Удалить сессию?</string>
     <string name="sessions_delete_message">«%1$s» и история её сообщений будут навсегда удалены с хаба. Активные сессии сначала нужно архивировать.</string>
     <string name="sessions_cancel">Отмена</string>

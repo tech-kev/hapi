@@ -15,8 +15,11 @@ type RenameSessionDialogProps = {
     onClose: () => void
     currentName: string
     currentTitleLocked?: boolean
+    /** True while the session has a custom name (metadata.name). */
+    hasCustomName?: boolean
     sessionId?: string
-    onRename: (newName: string | undefined, titleLocked?: boolean) => Promise<void>
+    /** string = set custom name; null = remove it and return to auto naming. */
+    onRename: (newName: string | null | undefined, titleLocked?: boolean) => Promise<void>
     onSuggestTitle?: () => Promise<string>
     onUpdateSummary?: (text: string, titleLocked?: boolean) => Promise<void>
     isPending: boolean
@@ -24,7 +27,7 @@ type RenameSessionDialogProps = {
 
 export function RenameSessionDialog(props: RenameSessionDialogProps) {
     const { t } = useTranslation()
-    const { isOpen, onClose, currentName, currentTitleLocked = false, sessionId, onRename, onSuggestTitle, onUpdateSummary, isPending } = props
+    const { isOpen, onClose, currentName, currentTitleLocked = false, hasCustomName = false, sessionId, onRename, onSuggestTitle, onUpdateSummary, isPending } = props
     const [name, setName] = useState(currentName)
     const [titleLocked, setTitleLocked] = useState(currentTitleLocked)
     const [error, setError] = useState<string | null>(null)
@@ -95,7 +98,10 @@ export function RenameSessionDialog(props: RenameSessionDialogProps) {
         const trimmed = name.trim()
         const lockChanged = titleLocked !== currentTitleLocked
         const untouchedTitle = !draftEdited && draftSource === 'manual'
-        if (!trimmed || (untouchedTitle && !lockChanged)) {
+        // Empty input on a custom-named session = remove the custom name and
+        // return to the auto-generated title.
+        const clearedCustom = hasCustomName && draftEdited && trimmed === ''
+        if ((!trimmed && !clearedCustom) || (untouchedTitle && !lockChanged)) {
             handleClose()
             return
         }
@@ -103,10 +109,17 @@ export function RenameSessionDialog(props: RenameSessionDialogProps) {
         setIsSaving(true)
         const saveGeneration = generationRef.current
         try {
-            if (untouchedTitle && lockChanged) {
+            if (clearedCustom) {
+                await onRename(null, false)
+            } else if (untouchedTitle && lockChanged) {
                 // Preserve summary/name ownership when only the lock changes.
                 await onRename(undefined, titleLocked)
             } else if (draftSource === 'generated' && onUpdateSummary) {
+                // The generated title lands in the summary; a custom name would
+                // keep winning the title chain, so remove it first.
+                if (hasCustomName) {
+                    await onRename(null, false)
+                }
                 await onUpdateSummary(trimmed, titleLocked)
             } else {
                 await onRename(trimmed, titleLocked)
@@ -191,6 +204,10 @@ export function RenameSessionDialog(props: RenameSessionDialogProps) {
                         </div>
                     ) : null}
 
+                    {hasCustomName && draftEdited && !name.trim() && !error ? (
+                        <p className="text-xs text-[var(--app-hint)]">{t('dialog.rename.clearHint')}</p>
+                    ) : null}
+
                     <div className="flex items-center justify-between gap-2">
                         <Button
                             type="button"
@@ -213,7 +230,7 @@ export function RenameSessionDialog(props: RenameSessionDialogProps) {
                             ) : null}
                             <Button
                                 type="submit"
-                                disabled={busy || !name.trim()}
+                                disabled={busy || (!name.trim() && !(hasCustomName && draftEdited))}
                             >
                                 {isPending ? t('dialog.rename.saving') : t('button.save')}
                             </Button>

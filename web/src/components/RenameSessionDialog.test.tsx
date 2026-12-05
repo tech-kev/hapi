@@ -121,3 +121,70 @@ describe('RenameSessionDialog title-lock FUE', () => {
         expect(document.activeElement).toBe(gotIt)
     })
 })
+
+describe('RenameSessionDialog clear-to-auto naming', () => {
+    const hint = 'Save empty to remove the custom name and restore the auto-generated title'
+
+    function renderCustom() {
+        const onRename = vi.fn(async (_name: string | null | undefined, _locked?: boolean) => {})
+        const onUpdateSummary = vi.fn(async (_text: string, _locked?: boolean) => {})
+        render(
+            <I18nProvider>
+                <RenameSessionDialog
+                    isOpen
+                    onClose={vi.fn()}
+                    currentName="My custom name"
+                    currentTitleLocked
+                    hasCustomName
+                    onRename={onRename}
+                    onUpdateSummary={onUpdateSummary}
+                    onSuggestTitle={vi.fn(async () => 'Generated title')}
+                    isPending={false}
+                />
+            </I18nProvider>
+        )
+        return { onRename, onUpdateSummary }
+    }
+
+    it('saving an empty input on a custom-named session clears the name and unlocks', async () => {
+        const { onRename, onUpdateSummary } = renderCustom()
+        fireEvent.change(screen.getByPlaceholderText('Session name'), { target: { value: '' } })
+        const save = screen.getByRole('button', { name: 'Save' })
+        expect(save).not.toBeDisabled()
+        await act(async () => {
+            fireEvent.click(save)
+        })
+        expect(onRename).toHaveBeenCalledWith(null, false)
+        expect(onUpdateSummary).not.toHaveBeenCalled()
+    })
+
+    it('shows the clear hint only while the input is empty', () => {
+        renderCustom()
+        expect(screen.queryByText(hint)).toBeNull()
+        fireEvent.change(screen.getByPlaceholderText('Session name'), { target: { value: '  ' } })
+        expect(screen.getByText(hint)).toBeInTheDocument()
+    })
+
+    it('a generated title on a custom-named session removes the name before writing the summary', async () => {
+        const { onRename, onUpdateSummary } = renderCustom()
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: 'Generate' }))
+        })
+        await screen.findByDisplayValue('Generated title')
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+        })
+        expect(onRename).toHaveBeenCalledWith(null, false)
+        expect(onUpdateSummary).toHaveBeenCalledWith('Generated title', true)
+        expect(onRename.mock.invocationCallOrder[0]).toBeLessThan(onUpdateSummary.mock.invocationCallOrder[0])
+    })
+
+    it('keeps Save disabled on an empty input without a custom name', () => {
+        const onRename = vi.fn(async () => {})
+        renderDialog({ currentName: 'Auto title', hasCustomName: false, onRename })
+        fireEvent.change(screen.getByPlaceholderText('Session name'), { target: { value: '' } })
+        expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+        expect(onRename).not.toHaveBeenCalled()
+        expect(screen.queryByText(hint)).toBeNull()
+    })
+})

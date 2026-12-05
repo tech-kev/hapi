@@ -72,7 +72,7 @@ private class FakeSessionStore : SessionListStore {
     override suspend fun archiveSession(sessionId: String) = record("archive:$sessionId")
 
     var renameFailure: Exception? = null
-    override suspend fun renameSession(sessionId: String, name: String) {
+    override suspend fun renameSession(sessionId: String, name: String?) {
         record("rename:$sessionId:$name")
         renameFailure?.let { throw it }
     }
@@ -567,6 +567,15 @@ class SessionListViewModelTest {
         viewModel.renameSession("s1", "Another")
         collector.join()
         assertTrue(seen is SessionListError.RenameFailed)
+    }
+
+    @Test
+    fun `clearSessionName sends a null name to the store`() = runTest {
+        val (viewModel, sessions, _) = buildViewModel()
+        sessions.set(summary("s1"))
+
+        viewModel.clearSessionName("s1")
+        sessions.calls.first { "rename:s1:null" in it }
     }
 
     @Test

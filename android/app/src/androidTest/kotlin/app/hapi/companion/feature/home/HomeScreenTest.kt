@@ -65,7 +65,7 @@ internal class HomeSessions : SessionListStore {
     override fun applySessionEvent(scope: SseSubscriptionKey, event: SyncEvent) {}
     override suspend fun setPinMode(sessionId: String, mode: String): Unit = error("unexpected action")
     override suspend fun archiveSession(sessionId: String): Unit = error("unexpected action")
-    override suspend fun renameSession(sessionId: String, name: String): Unit = error("unexpected action")
+    override suspend fun renameSession(sessionId: String, name: String?): Unit = error("unexpected action")
     override suspend fun deleteSession(sessionId: String): Unit = error("unexpected action")
     override suspend fun reopenSession(sessionId: String): ReopenSessionResponse = error("unexpected action")
 }

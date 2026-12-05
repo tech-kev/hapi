@@ -300,6 +300,7 @@
     <string name="sessions_reopen_failed_fallback">Failed to reopen session</string>
     <string name="sessions_rename_title">Rename session</string>
     <string name="sessions_rename_placeholder">Session name</string>
+    <string name="sessions_rename_clear_hint">Save empty to remove the custom name and use the auto-generated title</string>
     <string name="sessions_delete_title">Delete session?</string>
     <string name="sessions_delete_message">“%1$s” and its message history will be removed from the hub permanently. Active sessions must be archived first.</string>
     <string name="sessions_cancel">Cancel</string>

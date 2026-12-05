@@ -48,7 +48,7 @@ class FakeSessionListStore : SessionListStore {
         calls += "archive:$sessionId"
     }
 
-    override suspend fun renameSession(sessionId: String, name: String) {
+    override suspend fun renameSession(sessionId: String, name: String?) {
         calls += "rename:$sessionId:$name"
     }
 

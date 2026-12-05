@@ -1534,6 +1534,19 @@ class ChatViewModel(
         }
     }
 
+    /** `PATCH /sessions/:id {name:null}` — remove the custom name, back to the auto-generated title. */
+    fun clearSessionName() {
+        scope.launch {
+            try {
+                sessionStore.renameSession(sessionId, null)
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Exception) {
+                _events.tryEmit(ChatEvent.Notice(ChatNotice.RenameFailed(error.message)))
+            }
+        }
+    }
+
     /** Explicit hub-owned `metadata.translateInput` wins; absent ⇒ the hub default (web parity). */
     private fun effectiveTranslateInput(explicit: Boolean?, hubDefault: Boolean): Boolean = explicit ?: hubDefault
 

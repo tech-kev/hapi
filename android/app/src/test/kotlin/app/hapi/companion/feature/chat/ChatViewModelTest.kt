@@ -123,7 +123,7 @@ private class FakeSessionStore : SessionDetailStore {
 
     override suspend fun setPinMode(sessionId: String, mode: String) = record("pin")
     override suspend fun archiveSession(sessionId: String) = record("archive")
-    override suspend fun renameSession(sessionId: String, name: String) = record("rename")
+    override suspend fun renameSession(sessionId: String, name: String?) = record("rename")
     override suspend fun deleteSession(sessionId: String) = record("delete")
     override suspend fun reopenSession(sessionId: String): app.hapi.protocol.wire.ReopenSessionResponse {
         record("reopen")

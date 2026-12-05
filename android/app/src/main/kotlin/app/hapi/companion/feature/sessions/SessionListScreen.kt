@@ -309,6 +309,14 @@ fun SessionListScreen(
                 renameRow = null
             },
             onDismiss = { renameRow = null },
+            onClearName = if (row.summary.metadata?.name.isNullOrBlank()) {
+                null
+            } else {
+                {
+                    viewModel.clearSessionName(row.id)
+                    renameRow = null
+                }
+            },
         )
     }
     deleteRow?.let { row ->

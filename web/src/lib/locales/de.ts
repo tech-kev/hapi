@@ -415,6 +415,7 @@ export default {
   'dialog.uri.alwaysAllow': '{scheme}: immer erlauben',
   'dialog.rename.title': 'Session umbenennen',
   'dialog.rename.placeholder': 'Session-Name',
+  'dialog.rename.clearHint': 'Leer speichern, um den eigenen Namen zu entfernen und wieder den automatisch erzeugten Titel zu nutzen',
   'dialog.rename.save': 'Speichern',
   'dialog.rename.saving': 'Wird gespeichert…',
   'dialog.rename.error': 'Umbenennen fehlgeschlagen. Bitte erneut versuchen.',

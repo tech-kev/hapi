@@ -39,6 +39,22 @@ describe('explicit per-session title lock', () => {
         } finally { store.close() }
     })
 
+    it('removes a locked custom name on rename(null) so native titles apply again', async () => {
+        const { store, cache, create, write } = setup()
+        try {
+            const session = create('clear-name')
+            await cache.renameSession(session.id, 'User title', true)
+            cache.refreshSession(session.id)
+            await cache.renameSession(session.id, null, true)
+            const cleared = store.sessions.getSession(session.id)?.metadata
+            expect(cleared).not.toHaveProperty('name')
+            expect(cleared).not.toHaveProperty('titleLocked')
+            expect(cleared).toMatchObject({ summary: { text: 'Original summary' } })
+            write(session.id, { summary: { text: 'New native title', updatedAt: 2 } })
+            expect(store.sessions.getSession(session.id)?.metadata).toMatchObject({ summary: { text: 'New native title' } })
+        } finally { store.close() }
+    })
+
     it('allows agent renames after a manual rename unless explicitly locked', async () => {
         const { store, cache, create, write } = setup()
         try {

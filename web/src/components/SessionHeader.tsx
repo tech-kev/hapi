@@ -573,6 +573,7 @@ export function SessionHeader(props: {
                 onClose={() => setRenameOpen(false)}
                 currentName={title}
                 currentTitleLocked={session.metadata?.titleLocked === true}
+                hasCustomName={Boolean(session.metadata?.name)}
                 sessionId={session.id}
                 onRename={renameSession}
                 onSuggestTitle={api && props.titleSuggestionAvailable ? suggestSessionTitle : undefined}

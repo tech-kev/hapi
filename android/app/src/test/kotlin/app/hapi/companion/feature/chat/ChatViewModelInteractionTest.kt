@@ -143,7 +143,7 @@ private class InteractionSessionStore : SessionDetailStore {
     override suspend fun archiveSession(sessionId: String) = record("archive")
 
     var renameFailure: Exception? = null
-    override suspend fun renameSession(sessionId: String, name: String) {
+    override suspend fun renameSession(sessionId: String, name: String?) {
         record("rename:$sessionId:$name")
         renameFailure?.let { throw it }
     }

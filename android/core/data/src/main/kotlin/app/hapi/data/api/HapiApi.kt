@@ -383,9 +383,18 @@ class HapiApi internal constructor(
         request<Unit>("DELETE", url("api", "sessions", sessionId).addQueryParameter("archive", "1").build())
     }
 
-    /** `PATCH /api/sessions/:id` — rename (1–255 chars). */
-    suspend fun renameSession(sessionId: String, name: String) {
-        request<Unit>("PATCH", url("api", "sessions", sessionId).build(), RenameSessionRequest(name).toJsonBody())
+    /**
+     * `PATCH /api/sessions/:id` — rename (1–255 chars). `null` removes the
+     * custom name so the session uses its auto-generated title again; it is
+     * sent as an explicit `{"name":null}` (HapiJson drops null fields).
+     */
+    suspend fun renameSession(sessionId: String, name: String?) {
+        val body = if (name == null) {
+            jsonBody(buildJsonObject { put("name", JsonNull) })
+        } else {
+            RenameSessionRequest(name).toJsonBody()
+        }
+        request<Unit>("PATCH", url("api", "sessions", sessionId).build(), body)
     }
 
     /** `PATCH /api/sessions/:id {translateInput}` — hub-owned per-session input translation. */

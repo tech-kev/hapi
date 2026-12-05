@@ -307,6 +307,7 @@
     <string name="sessions_reopen_failed_fallback">セッションの再開に失敗しました</string>
     <string name="sessions_rename_title">セッション名を変更</string>
     <string name="sessions_rename_placeholder">セッション名</string>
+    <string name="sessions_rename_clear_hint">空のまま保存するとカスタム名を削除し、自動生成されたタイトルに戻します</string>
     <string name="sessions_delete_title">セッションを削除しますか？</string>
     <string name="sessions_delete_message">「%1$s」とそのメッセージ履歴は Hub から完全に削除されます。アクティブなセッションは先にアーカイブする必要があります。</string>
     <string name="sessions_cancel">キャンセル</string>
