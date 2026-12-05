@@ -808,6 +808,153 @@ describe('sessions routes', () => {
         ])
     })
 
+    // Claude allows effort with the model, so the local-mode gate is reached
+    // after the combined payload check and still returns the Claude 409.
+    it('rejects a model change with effort for a locally driven Claude session', async () => {
+        const session = createSession({
+            metadata: { path: '/tmp/project', host: 'localhost', flavor: 'claude' },
+            agentState: {
+                controlledByUser: true,
+                requests: {},
+                completedRequests: {}
+            }
+        })
+        const { app, applySessionConfigCalls } = createApp(session)
+
+        const response = await app.request('/api/sessions/session-1/model', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ model: 'haiku', effort: null })
+        })
+
+        expect(response.status).toBe(409)
+        expect(await response.json()).toEqual({
+            error: 'Model selection can only be changed for remote Claude sessions'
+        })
+        expect(applySessionConfigCalls).toEqual([])
+    })
+
+    // A locally driven session's launcher only receives the model at spawn, so a
+    // later web switch is rejected before it is forwarded. concurrentClients (or
+    // a session that is not locally controlled) keeps the switch valid.
+    it('rejects local model changes for Claude sessions and allows shared or remote switches', async () => {
+        const metadata = { path: '/tmp/project', host: 'localhost', flavor: 'claude' }
+        const model = 'haiku'
+        const local = createSession({
+            metadata,
+            agentState: { controlledByUser: true, requests: {}, completedRequests: {} }
+        })
+        const localApp = createApp(local)
+        const localResponse = await localApp.app.request('/api/sessions/session-1/model', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ model })
+        })
+        expect(localResponse.status).toBe(409)
+        expect(await localResponse.json()).toEqual({ error: 'Model selection can only be changed for remote Claude sessions' })
+        expect(localApp.applySessionConfigCalls).toEqual([])
+
+        const shared = createSession({
+            metadata: { ...metadata, capabilities: { concurrentClients: true } },
+            agentState: { controlledByUser: true, requests: {}, completedRequests: {} }
+        })
+        const sharedApp = createApp(shared)
+        const sharedResponse = await sharedApp.app.request('/api/sessions/session-1/model', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ model })
+        })
+        expect(sharedResponse.status).toBe(200)
+        expect(sharedApp.applySessionConfigCalls).toEqual([['session-1', { model }]])
+
+        const remoteApp = createApp(createSession({ metadata }))
+        const remoteResponse = await remoteApp.app.request('/api/sessions/session-1/model', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ model })
+        })
+        expect(remoteResponse.status).toBe(200)
+        expect(remoteApp.applySessionConfigCalls).toEqual([['session-1', { model }]])
+    })
+
+    it('rejects local model changes when the session has no flavor (treated as Claude)', async () => {
+        const local = createSession({
+            metadata: { path: '/tmp/project', host: 'localhost', flavor: undefined },
+            agentState: { controlledByUser: true, requests: {}, completedRequests: {} }
+        })
+        const { app, applySessionConfigCalls } = createApp(local)
+
+        const response = await app.request('/api/sessions/session-1/model', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ model: 'haiku' })
+        })
+
+        expect(response.status).toBe(409)
+        expect(await response.json()).toEqual({ error: 'Model selection can only be changed for remote Claude sessions' })
+        expect(applySessionConfigCalls).toEqual([])
+    })
+
+    // Effort mirrors model: a locally driven launcher never receives a later
+    // effort change, while shared or remote sessions keep applying it.
+    it('rejects local effort changes for Claude sessions and allows shared or remote changes', async () => {
+        const metadata = { path: '/tmp/project', host: 'localhost', flavor: 'claude' }
+        const effort = 'max'
+        const local = createSession({
+            metadata,
+            agentState: { controlledByUser: true, requests: {}, completedRequests: {} }
+        })
+        const localApp = createApp(local)
+        const localResponse = await localApp.app.request('/api/sessions/session-1/effort', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ effort })
+        })
+        expect(localResponse.status).toBe(409)
+        expect(await localResponse.json()).toEqual({ error: 'Effort can only be changed for remote Claude sessions' })
+        expect(localApp.applySessionConfigCalls).toEqual([])
+
+        const shared = createSession({
+            metadata: { ...metadata, capabilities: { concurrentClients: true } },
+            agentState: { controlledByUser: true, requests: {}, completedRequests: {} }
+        })
+        const sharedApp = createApp(shared)
+        const sharedResponse = await sharedApp.app.request('/api/sessions/session-1/effort', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ effort })
+        })
+        expect(sharedResponse.status).toBe(200)
+        expect(sharedApp.applySessionConfigCalls).toEqual([['session-1', { effort }]])
+
+        const remoteApp = createApp(createSession({ metadata }))
+        const remoteResponse = await remoteApp.app.request('/api/sessions/session-1/effort', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ effort })
+        })
+        expect(remoteResponse.status).toBe(200)
+        expect(remoteApp.applySessionConfigCalls).toEqual([['session-1', { effort }]])
+    })
+
+    it('rejects local effort changes when the session has no flavor (treated as Claude)', async () => {
+        const local = createSession({
+            metadata: { path: '/tmp/project', host: 'localhost', flavor: undefined },
+            agentState: { controlledByUser: true, requests: {}, completedRequests: {} }
+        })
+        const { app, applySessionConfigCalls } = createApp(local)
+
+        const response = await app.request('/api/sessions/session-1/effort', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ effort: 'high' })
+        })
+
+        expect(response.status).toBe(409)
+        expect(await response.json()).toEqual({ error: 'Effort can only be changed for remote Claude sessions' })
+        expect(applySessionConfigCalls).toEqual([])
+    })
+
     it('rejects OpenCode plan mode changes for local sessions', async () => {
         const session = createSession({
             metadata: { path: '/tmp/project', host: 'localhost', flavor: 'opencode' },
@@ -2017,16 +2164,24 @@ describe('per-flavor model and effort config gates', () => {
     // Only Claude (and very old sessions without a flavor) accept config
     // changes; sessions of removed agents are read-only.
     const SUPPORTED = new Set<string | null>(['claude', null])
+    // A locally driven Claude only gets the model/effort at spawn, so a local
+    // change is rejected unless the session accepts concurrent clients.
+    const LOCAL_MESSAGES: Record<'model' | 'effort', string> = {
+        model: 'Model selection can only be changed for remote Claude sessions',
+        effort: 'Effort can only be changed for remote Claude sessions'
+    }
 
     function expected(flavor: string | null, op: ConfigOp, state: SessionState): Expected {
         if (state === 'inactive') return { status: 409, error: 'Session is inactive' }
         if (op === 'model') {
-            return SUPPORTED.has(flavor) ? { status: 200 } : { status: 400, error: 'Model selection is not supported for this session' }
+            if (!SUPPORTED.has(flavor)) return { status: 400, error: 'Model selection is not supported for this session' }
+            return state === 'local' ? { status: 409, error: LOCAL_MESSAGES.model } : { status: 200 }
         }
         if (op === 'modelReasoningEffort') {
             return { status: 400, error: 'Model reasoning effort is not supported for this session' }
         }
-        return SUPPORTED.has(flavor) ? { status: 200 } : { status: 400, error: 'Effort selection is not supported for this session type' }
+        if (!SUPPORTED.has(flavor)) return { status: 400, error: 'Effort selection is not supported for this session type' }
+        return state === 'local' ? { status: 409, error: LOCAL_MESSAGES.effort } : { status: 200 }
     }
 
     function makeSession(flavor: string | null, state: SessionState): Session {

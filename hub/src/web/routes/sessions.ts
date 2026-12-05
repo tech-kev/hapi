@@ -1245,6 +1245,12 @@ export function createSessionsRoutes(
             return c.json({ error: 'Effort can only be sent with a model change for Claude sessions' }, 400)
         }
 
+        // A locally driven Claude passes the model only at spawn and never
+        // forwards a later switch, so reject it instead of reporting success.
+        if (flavor === 'claude' && sessionResult.session.agentState?.controlledByUser === true && !sessionResult.session.metadata?.capabilities?.concurrentClients) {
+            return c.json({ error: 'Model selection can only be changed for remote Claude sessions' }, 409)
+        }
+
         try {
             await engine.applySessionConfig(sessionResult.sessionId, effort === undefined ? { model } : { model, effort })
             return c.json({ ok: true })
@@ -1310,6 +1316,9 @@ export function createSessionsRoutes(
         const flavor = sessionResult.session.metadata?.flavor ?? 'claude'
         if (!supportsEffort(flavor)) {
             return c.json({ error: 'Effort selection is not supported for this session type' }, 400)
+        }
+        if (flavor === 'claude' && sessionResult.session.agentState?.controlledByUser === true && !sessionResult.session.metadata?.capabilities?.concurrentClients) {
+            return c.json({ error: 'Effort can only be changed for remote Claude sessions' }, 409)
         }
 
         try {

@@ -402,6 +402,7 @@ export function HappyComposer(props: {
     terminalUnsupported?: boolean
     autocompletePrefixes?: string[]
     autocompleteSuggestions?: SuggestionHandler
+    autocompleteSkillNames?: readonly string[]
     // Schedule props (lifted from internal state when provided)
     pendingSchedule?: PendingSchedule | null
     onSchedule?: (pending: PendingSchedule) => void
@@ -496,6 +497,7 @@ export function HappyComposer(props: {
         terminalUnsupported = false,
         autocompletePrefixes = ['@', '/', '$'],
         autocompleteSuggestions = defaultSuggestionHandler,
+        autocompleteSkillNames,
         pendingSchedule: pendingScheduleProp,
         onSchedule: onScheduleProp,
         onClearSchedule: onClearScheduleProp,
@@ -867,7 +869,7 @@ export function HappyComposer(props: {
     const { isStandalone, isIOS } = usePWAInstall()
     const isIOSPWA = isIOS && isStandalone
     const bottomPaddingClass = isIOSPWA ? 'pb-0' : 'pb-3'
-    const activeWord = useActiveWord(inputState.text, inputState.selection, autocompletePrefixes)
+    const activeWord = useActiveWord(inputState.text, inputState.selection, autocompletePrefixes, autocompleteSkillNames)
     const [suggestions, selectedIndex, moveUp, moveDown, clearSuggestions] = useActiveSuggestions(
         activeWord,
         autocompleteSuggestions,
@@ -949,7 +951,8 @@ export function HappyComposer(props: {
             } else {
                 richInputRef.current.applyPlainSuggestion(
                     suggestion.text,
-                    autocompletePrefixes
+                    autocompletePrefixes,
+                    autocompleteSkillNames
                 )
             }
             setTimeout(() => {
@@ -966,7 +969,8 @@ export function HappyComposer(props: {
             inputState.selection,
             suggestion.text,
             autocompletePrefixes,
-            true
+            true,
+            autocompleteSkillNames
         )
 
         api.composer().setText(result.text)
@@ -987,7 +991,7 @@ export function HappyComposer(props: {
         }, 0)
 
         haptic('light')
-    }, [api, suggestions, inputState, autocompletePrefixes, haptic, richMentionsEnabled, handleUserEdit])
+    }, [api, suggestions, inputState, autocompletePrefixes, autocompleteSkillNames, haptic, richMentionsEnabled, handleUserEdit])
 
     const abortDisabled = controlsDisabled || isAborting || !threadIsRunning
     const switchDisabled = controlsDisabled || isSwitching || !controlledByUser
@@ -2232,6 +2236,7 @@ export function HappyComposer(props: {
                                     <ComposerPrimitive.Input
                                         asChild
                                         ref={textareaRef}
+                                        value={inputState.text}
                                         autoFocus={!controlsDisabled && !isTouch}
                                         submitOnEnter={false}
                                         cancelOnEscape={false}
@@ -2252,6 +2257,7 @@ export function HappyComposer(props: {
                                 ) : (
                                     <ComposerPrimitive.Input
                                         ref={textareaRef}
+                                        value={inputState.text}
                                         autoFocus={!controlsDisabled && !isTouch}
                                         placeholder={t(resolveComposerPlaceholderKey({
                                             richMentionsEnabled: false,

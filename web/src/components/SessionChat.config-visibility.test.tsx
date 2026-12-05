@@ -133,10 +133,11 @@ const HEAD_VISIBLE: Record<Op, Record<string, boolean>> = {
     modelReasoningEffort: { claude: false, null: false }
 }
 
-// Claude keeps every control while a single local client drives the session.
+// A single local client driving Claude cannot apply a later model or effort
+// change, so those pickers are hidden (the hub answers 409).
 const HEAD_LOCAL_HIDDEN: Record<Op, ReadonlySet<string>> = {
-    model: new Set(),
-    effort: new Set(),
+    model: new Set(['claude', 'null']),
+    effort: new Set(['claude', 'null']),
     modelReasoningEffort: new Set()
 }
 

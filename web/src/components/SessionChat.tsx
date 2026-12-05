@@ -596,6 +596,7 @@ type SessionChatProps = {
     onJumpToTail: () => void
     onRetryMessage?: (localId: string) => void
     autocompleteSuggestions?: SuggestionHandler
+    autocompleteSkillNames?: readonly string[]
     availableSlashCommands?: readonly SlashCommand[]
     // The latest send the hub rejected (4xx/5xx/network).  When set, the
     // composer is asked to restore the typed text and surface an inline
@@ -1047,10 +1048,15 @@ function SessionChatInner(props: SessionChatProps) {
             })
         })
     }, [addToast, inputTranslationToggle, props.session.id, t])
+    // A locally driven Claude passes model and effort only at spawn and never
+    // forwards a later switch (the hub answers 409), so the pickers are hidden
+    // rather than offering a change the runner drops. Inactive sessions keep
+    // them unchanged (as upstream does).
+    const localConfigLocked = props.session.active && controlledByUser
     const claudeModelsState = useClaudeModels({
         api: props.api,
         machineId: sessionMachineId,
-        enabled: agentFlavor === 'claude' && props.session.active && Boolean(sessionMachineId)
+        enabled: agentFlavor === 'claude' && props.session.active && !controlledByUser && Boolean(sessionMachineId)
     })
     // Until the catalog arrives (or on a runner without discovery) this stays
     // undefined and the composer keeps its built-in Claude presets.
@@ -1852,12 +1858,13 @@ function SessionChatInner(props: SessionChatProps) {
                         contextModel={reduced.latestUsage?.model ?? props.session.model}
                         controlledByUser={controlledByUser}
                         onPermissionModeChange={handlePermissionModeChange}
-                        onModelChange={handleModelChange}
-                        onEffortChange={handleEffortChange}
+                        onModelChange={localConfigLocked ? undefined : handleModelChange}
+                        onEffortChange={localConfigLocked ? undefined : handleEffortChange}
                         onSwitchToRemote={handleSwitchToRemote}
                         onTerminal={props.session.active && terminalSupported ? handleViewTerminal : undefined}
                         terminalUnsupported={props.session.active && !terminalSupported}
                         autocompleteSuggestions={props.autocompleteSuggestions}
+                        autocompleteSkillNames={props.autocompleteSkillNames}
                         scratchlistMode={scratchlistMode}
                         scratchlistCount={scratchlist.entries.length}
                         onScratchlistToggle={handleScratchlistToggle}
