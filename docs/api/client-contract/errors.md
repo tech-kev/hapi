@@ -46,7 +46,7 @@ When no `code` is present, branch on status alone and treat the failure generica
 | 413 | `scratchlist_attachment_too_large` | `sessions.ts` scratchlist upload | Reduce attachment |
 | 422 | — | `sessions.ts` reopen with incomplete metadata (`{error, missing[]}`); title-suggestion pass-through (`TitleSuggestionError`, statuses 422/429/500/503) | Not reopenable / feature unavailable |
 | 429 | — | Title suggestion (provider rate limit) | Back off |
-| 500 | — | Catch-all in most routes (`{error: message}`); upstream failures: title suggestion, voice transcription/realtime token, restart-runner and cursor-chat-store unknown errors (with `code` when the source has one), Codex plan implement `failed` | Log; surface the body's `error` |
+| 500 | — | Catch-all in most routes. Hub-side failures and unhandled errors (`app.onError`) return a generic `{error}` (e.g. `Internal server error`, `Failed to read SQLite storage usage`) and log the details on the hub; only Runner-delivered RPC messages pass through verbatim. Upstream failures: title suggestion, voice transcription/realtime token, restart-runner and cursor-chat-store unknown errors (with `code` when the source has one), Codex plan implement `failed` | Log; surface the body's `error` |
 | 503 | — | `guards.ts` `requireSyncEngine` → `{error: 'Not connected'}` — hub subsystems not up (startup/shutdown window); also Telegram-disabled on `/api/auth` initData path | Retry with backoff |
 | 503 | `no_machine_online` | resume/reopen/spawn-flow result mapping (`sessions.ts`) | The machine that owns the session is offline — tell the user to start the runner |
 | 503 | `machine_offline` | `machines.ts` restart-runner | Same |

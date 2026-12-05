@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'bun:test'
+import { afterEach, describe, expect, it, spyOn } from 'bun:test'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -44,6 +44,28 @@ describe('GET /api/storage/sqlite', () => {
             shmBytes: 0,
             totalBytes: 30,
         })
+    })
+
+    it('hides the raw error and path on failure but logs the details', async () => {
+        const directory = await mkdtemp(join(tmpdir(), 'hapi-storage-'))
+        directories.push(directory)
+        const dbPath = join(directory, 'missing', 'hapi.db')
+        const consoleError = spyOn(console, 'error').mockImplementation(() => {})
+        try {
+            const response = await createApp(dbPath).request('/api/storage/sqlite')
+
+            expect(response.status).toBe(500)
+            const body = await response.text()
+            expect(JSON.parse(body)).toEqual({ error: 'Failed to read SQLite storage usage' })
+            expect(body).not.toContain(directory)
+            expect(body).not.toContain('ENOENT')
+            expect(consoleError).toHaveBeenCalledTimes(1)
+            const logged = consoleError.mock.calls[0]!.map(String).join(' ')
+            expect(logged).toContain('/api/storage/sqlite')
+            expect(logged).toContain(dbPath)
+        } finally {
+            consoleError.mockRestore()
+        }
     })
 
     it('rejects non-default namespaces', async () => {

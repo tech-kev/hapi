@@ -19,6 +19,7 @@ import { readPeerSpawnDefaults } from '../../config/peerSpawnDefaults'
 import { getSettingsFile, updateSettings } from '../../config/settings'
 import type { Machine, SyncEngine } from '../../sync/syncEngine'
 import { RpcTargetMissingError } from '../../sync/rpcGateway'
+import { internalErrorResponse } from '../internalError'
 import type { WebAppEnv } from '../middleware/auth'
 import { requireMachine } from './guards'
 import {
@@ -247,7 +248,7 @@ export function createMachinesRoutes(
             if (message.includes('concurrently') || message.includes('version')) {
                 return c.json({ error: message }, 409)
             }
-            return c.json({ error: message }, 500)
+            return internalErrorResponse(c, error, 'Failed to rename machine')
         }
     })
 
@@ -291,8 +292,9 @@ export function createMachinesRoutes(
         try {
             hubDefaults = await loadPeerSpawnDefaultsForSpawn(options)
         } catch (error) {
-            const message = error instanceof Error ? error.message : 'Cannot load hub spawn defaults'
-            return c.json({ error: message, code: 'hub_spawn_defaults_unavailable' as const }, 500)
+            return internalErrorResponse(c, error, 'Cannot load hub spawn defaults', {
+                code: 'hub_spawn_defaults_unavailable' as const
+            })
         }
 
         const effectiveAgent = parsed.data.agent
@@ -461,7 +463,9 @@ export function createMachinesRoutes(
             }
             return c.json(result, result.success ? 200 : 409)
         } catch (error) {
-            return c.json({ success: false, error: error instanceof Error ? error.message : 'Failed to delete directory' }, 500)
+            // Runner-side failures arrive as { success: false, error } (409) above;
+            // a throw here is an unexpected hub-side failure.
+            return internalErrorResponse(c, error, 'Failed to delete directory', { success: false })
         }
     })
 

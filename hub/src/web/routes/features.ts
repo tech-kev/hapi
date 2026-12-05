@@ -3,6 +3,7 @@ import type { PrChipDisplayProfile } from '@hapi/protocol'
 import { Hono } from 'hono'
 import { getConfiguration, type ConfigSource } from '../../configuration'
 import { loadPrChipDisplayProfile } from '../../config/prChipDisplay'
+import { internalErrorResponse } from '../internalError'
 import type { WebAppEnv } from '../middleware/auth'
 import { readTranslationProviderConfig } from '../../sync/inputTranslation'
 
@@ -78,7 +79,7 @@ export function createFeaturesRoutes(deps: FeaturesRouteDeps = defaultDeps()): H
                 if (message.includes('pinned by')) {
                     return c.json({ error: message, code: 'feature_pinned_by_env' }, 409)
                 }
-                return c.json({ error: message }, 500)
+                return internalErrorResponse(c, error, 'Failed to update features')
             }
         }
 

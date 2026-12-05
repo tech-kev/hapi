@@ -9,6 +9,7 @@ import { getConfiguration } from '../configuration'
 import { FOLLOW_SESSION_REDIRECTS_HEADER, PROTOCOL_VERSION } from '@hapi/protocol'
 import { readTitleProviderConfig } from '../sync/titleSuggestion'
 import type { SyncEngine } from '../sync/syncEngine'
+import { handleUnhandledError } from './internalError'
 import { createAuthMiddleware, type WebAppEnv } from './middleware/auth'
 import { createAccountRoutes, createAuthRoutes, createGlobalLoginLimiter } from './routes/auth'
 import { createPasskeyLoginRoutes, createSecondFactorRoutes } from './routes/authFactors'
@@ -179,6 +180,11 @@ export function createWebApp(options: {
     hubId?: string
 }): Hono<WebAppEnv> {
     const app = new Hono<WebAppEnv>()
+
+    // Unhandled route errors: details go to the hub log, never to the client
+    // (exception texts can carry filesystem paths). Sub-apps mounted via
+    // app.route() inherit this handler.
+    app.onError(handleUnhandledError)
 
     app.use('*', logger((message, ...rest) => console.log(redactLogLine(message), ...rest)))
 

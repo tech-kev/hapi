@@ -1,6 +1,7 @@
 import { stat } from 'node:fs/promises'
 import type { SqliteStorageUsageResponse } from '@hapi/protocol/apiTypes'
 import { Hono } from 'hono'
+import { internalErrorResponse } from '../internalError'
 import type { WebAppEnv } from '../middleware/auth'
 
 async function fileSize(path: string, required = false): Promise<number> {
@@ -35,9 +36,7 @@ export function createStorageRoutes(dbPath: string): Hono<WebAppEnv> {
             }
             return c.json(response)
         } catch (error) {
-            return c.json({
-                error: error instanceof Error ? error.message : 'Failed to read SQLite storage usage'
-            }, 500)
+            return internalErrorResponse(c, error, 'Failed to read SQLite storage usage')
         }
     })
 

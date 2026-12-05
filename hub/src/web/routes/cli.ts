@@ -24,6 +24,7 @@ import type { Machine, Session, SyncEngine } from '../../sync/syncEngine'
 import { SessionIdentityConflictError, SessionNotAdoptableError } from '../../store/sessions'
 import { FLAVOR_REMOVED_CODE, removedFlavorMessage } from '../../sync/flavorGate'
 import type { Store } from '../../store'
+import { internalErrorResponse } from '../internalError'
 import type { WebAppEnv } from '../middleware/auth'
 import { registerSessionJobRoutes } from './sessions'
 import { createActivityRoutes } from './activity'
@@ -448,7 +449,7 @@ app.post('/sessions/:id/prepare-local-resume', async (c) => {
             if (message.includes('concurrently') || message.includes('version')) {
                 return c.json({ error: message }, 409)
             }
-            return c.json({ error: message }, 500)
+            return internalErrorResponse(c, error, 'Failed to update external refs')
         }
     })
 

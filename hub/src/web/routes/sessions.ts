@@ -52,6 +52,7 @@ import { getConfiguration } from '../../configuration'
 import { bodyLimit } from 'hono/body-limit'
 import type { SyncEngine, Session } from '../../sync/syncEngine'
 import { RpcTargetMissingError } from '../../sync/rpcGateway'
+import { internalErrorResponse } from '../internalError'
 import type { WebAppEnv } from '../middleware/auth'
 import { loadScratchlistAttachmentLimitsFromEnv } from '../../config/scratchlistAttachmentLimits'
 import { validateScratchlistAttachmentsForWrite, scratchlistSessionBytesBeforeForPut } from '../../scratchlistAttachments/validate'
@@ -1390,7 +1391,7 @@ export function createSessionsRoutes(
             if (message.includes('concurrently') || message.includes('version')) {
                 return c.json({ error: message }, 409)
             }
-            return c.json({ error: message }, 500)
+            return internalErrorResponse(c, error, 'Failed to rename session')
         }
     })
 
@@ -1441,7 +1442,7 @@ export function createSessionsRoutes(
             if (message.includes('concurrently') || message.includes('version')) {
                 return c.json({ error: message }, 409)
             }
-            return c.json({ error: message }, 500)
+            return internalErrorResponse(c, error, 'Failed to update session summary')
         }
     })
 
@@ -1505,7 +1506,7 @@ export function createSessionsRoutes(
             if (message.includes('active') || message.includes('attached job')) {
                 return c.json({ error: message }, 409)
             }
-            return c.json({ error: message }, 500)
+            return internalErrorResponse(c, error, 'Failed to delete session')
         }
     })
 
