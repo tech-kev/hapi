@@ -20,6 +20,13 @@ SHARE="${1:-}"
 [[ $EUID -eq 0 ]] || { echo "install-backup: bitte als root ausführen" >&2; exit 1; }
 [[ "$SHARE" == //* ]] || { echo "usage: bash ops/install-backup.sh //<nas>/<freigabe>[/<pfad>]" >&2; exit 1; }
 command -v mount.cifs >/dev/null || { echo "install-backup: cifs-utils fehlt (apt install cifs-utils)" >&2; exit 1; }
+SHARE="${SHARE%/}"
+NAS_HOST="${SHARE#//}"; NAS_HOST="${NAS_HOST%%/*}"
+if ! timeout 5 bash -c "echo > /dev/tcp/$NAS_HOST/445" 2>/dev/null; then
+    echo "install-backup: $NAS_HOST nimmt auf Port 445 (SMB) keine Verbindung an." >&2
+    echo "  SMB auf dem NAS aktivieren bzw. Firewall öffnen, oder eine andere Freigabe angeben." >&2
+    exit 1
+fi
 
 install -o root -g root -m 755 "$OPS/hapi-backup" /usr/local/sbin/hapi-backup
 echo "installed /usr/local/sbin/hapi-backup"
