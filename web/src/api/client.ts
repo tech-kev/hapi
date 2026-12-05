@@ -1415,6 +1415,11 @@ export class ApiClient {
         })
     }
 
+    /** Approximate API cost of a session from Claude Code's per-round costs (SOF-27). */
+    async getSessionCost(sessionId: string): Promise<{ totalCostUsd: number; rounds: number }> {
+        return await this.request(`/api/sessions/${encodeURIComponent(sessionId)}/cost`)
+    }
+
     /** Deletes a folder on the machine with the HAPI sessions in it (SOF-20). */
     async deleteMachineDirectory(machineId: string, path: string): Promise<{ success: boolean; deletedSessions?: number; keptSessions?: number; error?: string }> {
         return await this.request(`/api/machines/${encodeURIComponent(machineId)}/delete-directory`, {

@@ -7,6 +7,7 @@
  * - No E2E encryption; data is stored as JSON in SQLite
  */
 
+import { SessionCostTracker, type SessionCost } from './sessionCost'
 import { type SessionReadStateRequest, isKnownFlavor, isRemovedFlavor, isRunnableFlavor, matchesClaudeSessionId, isLiveLifecycleState, isSteeringSupportedForSession, hasActiveSteeringTurn, MACHINE_CAPABILITIES, type LocalResumeTarget, type ResumableSession, type SessionEndReason } from '@hapi/protocol'
 import {
     cliBinaryUpdatedOnDisk,
@@ -4406,6 +4407,14 @@ export class SyncEngine {
             }
         }
         return { success: true, deletedSessions, keptSessions: inFolder.length - deletedSessions }
+    }
+
+    private sessionCostTracker: SessionCostTracker | null = null
+
+    /** Approximate API cost of a session from Claude Code's per-round costs (SOF-27). */
+    getSessionCost(sessionId: string): SessionCost {
+        this.sessionCostTracker ??= new SessionCostTracker(this.store)
+        return this.sessionCostTracker.getCost(sessionId)
     }
 
     async listMachineDirectory(machineId: string, path: string, includeHidden?: boolean): Promise<RpcListDirectoryResponse> {

@@ -5,7 +5,7 @@ import type { Session } from '@/types/api'
 import type { ApiClient } from '@/api/client'
 import { I18nProvider } from '@/lib/i18n-context'
 import { ToastProvider, useToast } from '@/lib/toast-context'
-import { resolveSessionHeaderMachineLabel, SessionHeader } from './SessionHeader'
+import { formatSessionCost, resolveSessionHeaderMachineLabel, SessionHeader } from './SessionHeader'
 
 afterEach(() => {
     cleanup()
@@ -202,6 +202,17 @@ describe('SessionHeader', () => {
         }))
 
         expect(screen.queryByTestId('session-header-reasoning')).not.toBeInTheDocument()
+    })
+
+    it('shows the approximate session cost reported by the hub', async () => {
+        const api = {
+            getSessionCost: vi.fn(async () => ({ totalCostUsd: 1.237, rounds: 4 })),
+            getMachines: vi.fn(async () => ({ machines: [] })),
+        } as unknown as ApiClient
+        renderHeaderWithApi(baseSession({ metadata: { flavor: 'claude', path: '/repo', host: 'machine' } }), api)
+
+        expect(await screen.findByTestId('session-header-cost')).toHaveTextContent('≈ $1.24')
+        expect(formatSessionCost(0.004)).toBe('<$0.01')
     })
 
     it('shows machine label and relative last-active age in the meta row', () => {

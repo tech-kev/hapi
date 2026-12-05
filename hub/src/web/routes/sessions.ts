@@ -1577,6 +1577,19 @@ export function createSessionsRoutes(
         })
     })
 
+    app.get('/sessions/:id/cost', (c) => {
+        const engine = requireSyncEngine(c, getSyncEngine)
+        if (engine instanceof Response) {
+            return engine
+        }
+        const sessionResult = requireSessionFromParam(c, engine)
+        if (sessionResult instanceof Response) {
+            return sessionResult
+        }
+        c.header('Cache-Control', 'no-store')
+        return c.json(engine.getSessionCost(sessionResult.sessionId))
+    })
+
     app.get('/sessions/:id/scratchlist', (c) => {
         const engine = requireSyncEngine(c, getSyncEngine)
         if (engine instanceof Response) {

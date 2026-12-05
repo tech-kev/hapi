@@ -1,6 +1,6 @@
 import { isLiveLifecycleState } from '@hapi/protocol/sessionLifecycle'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
-import { useIsMutating, useQueryClient } from '@tanstack/react-query'
+import { useIsMutating, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { Session } from '@/types/api'
 import type { ApiClient } from '@/api/client'
 import { sessionArchiveMutationKey, sessionModelMutationKey, useSessionActions } from '@/hooks/mutations/useSessionActions'
@@ -167,6 +167,12 @@ function ModelChangingStatus() {
     )
 }
 
+/** Approximate API cost, e.g. "$1.24"; tiny amounts stay readable. */
+export function formatSessionCost(usd: number): string {
+    if (usd < 0.01) return '<$0.01'
+    return usd >= 100 ? `$${usd.toFixed(0)}` : `$${usd.toFixed(2)}`
+}
+
 export function SessionHeader(props: {
     session: Session
     serviceTier?: string | null
@@ -215,6 +221,16 @@ export function SessionHeader(props: {
     const showFastBadge = agentFlavor === 'codex' && isFastServiceTier(props.serviceTier ?? session.serviceTier)
     const createdAtLabel = headerMetadata.createdAt ? formatSessionHeaderTimestamp(session.createdAt, locale) : null
     const updatedAtLabel = headerMetadata.updatedAt ? formatSessionHeaderTimestamp(session.updatedAt, locale) : null
+    // SOF-27: refetched whenever the session changes (a finished round bumps updatedAt).
+    const costQuery = useQuery({
+        queryKey: [...queryKeys.sessionCost(session.id), session.updatedAt, session.thinking],
+        queryFn: async () => api!.getSessionCost(session.id),
+        enabled: Boolean(api) && headerMetadata.cost,
+        staleTime: 30_000,
+        retry: false,
+        placeholderData: (previous) => previous,
+    })
+    const costUsd = costQuery.data?.totalCostUsd ?? 0
     const { machines } = useMachines(api, Boolean(api))
     const machineLabelsById = useMachineLabels(machines)
     const machineLabel = useMemo(
@@ -426,6 +442,11 @@ export function SessionHeader(props: {
                             ) : null}
                             {createdAtLabel ? <span>{headerMetadata.showLabels ? `${t('session.header.createdAt')}: ` : ''}{createdAtLabel}</span> : null}
                             {updatedAtLabel ? <span>{headerMetadata.showLabels ? `${t('session.header.updatedAt')}: ` : ''}{updatedAtLabel}</span> : null}
+                            {headerMetadata.cost && costUsd > 0 ? (
+                                <span data-testid="session-header-cost" title={t('session.header.cost.hint')}>
+                                    {headerMetadata.showLabels ? `${t('session.header.cost')}: ` : ''}≈ {formatSessionCost(costUsd)}
+                                </span>
+                            ) : null}
                             {headerMetadata.worktree && worktreeBranch ? (
                                 <span>{headerMetadata.showLabels ? `${t('session.item.worktree')}: ` : ''}{worktreeBranch}</span>
                             ) : null}
