@@ -10,6 +10,7 @@ import { FOLLOW_SESSION_REDIRECTS_HEADER, PROTOCOL_VERSION } from '@hapi/protoco
 import { readTitleProviderConfig } from '../sync/titleSuggestion'
 import type { SyncEngine } from '../sync/syncEngine'
 import { handleUnhandledError } from './internalError'
+import { createSecurityHeadersMiddleware, HTML_PREVIEW_HOST_PATH } from './securityHeaders'
 import { createAuthMiddleware, type WebAppEnv } from './middleware/auth'
 import { createAccountRoutes, createAuthRoutes, createGlobalLoginLimiter } from './routes/auth'
 import { createPasskeyLoginRoutes, createSecondFactorRoutes } from './routes/authFactors'
@@ -131,7 +132,11 @@ export function getStaticCacheHeaders(requestPath: string, options?: { spaFallba
         requestPath === '/' ||
         requestPath === '/index.html' ||
         requestPath === '/404.html' ||
-        requestPath === '/manifest.webmanifest'
+        requestPath === '/manifest.webmanifest' ||
+        // Non-hashed scripts/pages from web/public (formerly inline in HTML).
+        requestPath === '/boot.js' ||
+        requestPath === '/404-redirect.js' ||
+        requestPath === HTML_PREVIEW_HOST_PATH
     ) {
         return {
             'Cache-Control': 'no-cache'
@@ -185,6 +190,10 @@ export function createWebApp(options: {
     // (exception texts can carry filesystem paths). Sub-apps mounted via
     // app.route() inherit this handler.
     app.onError(handleUnhandledError)
+
+    // Outermost middleware: CSP, frame protection, nosniff, Referrer- and
+    // Permissions-Policy on every response (app shell, assets, API, errors).
+    app.use('*', createSecurityHeadersMiddleware())
 
     app.use('*', logger((message, ...rest) => console.log(redactLogLine(message), ...rest)))
 

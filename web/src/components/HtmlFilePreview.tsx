@@ -5,6 +5,27 @@ import { useTranslation } from '@/lib/use-translation'
 
 const MAX_ASSET_FILE_BYTES = 4 * 1024 * 1024
 const PREVIEW_SANDBOX = 'allow-scripts'
+/**
+ * Host page (web/public/html-preview.html) that renders the preview in its own
+ * srcdoc iframe. A srcdoc iframe created here would inherit the app shell's
+ * Content-Security-Policy and block the previewed page's scripts; the hub
+ * serves the host page with a separate, sandboxed policy instead.
+ */
+const PREVIEW_HOST_PATH = `${import.meta.env.BASE_URL}html-preview.html`
+const PREVIEW_MESSAGE_TYPE = 'hapi-html-preview'
+
+function previewHostUrl(): string {
+    return new URL(PREVIEW_HOST_PATH, window.location.href).href
+}
+
+/**
+ * Hands the document to the loaded host frame. The host has an opaque origin
+ * (sandboxed), so the message cannot be addressed to a specific origin; the
+ * host renders only the first message it receives.
+ */
+function postPreview(frame: HTMLIFrameElement, html: string, title: string): void {
+    frame.contentWindow?.postMessage({ type: PREVIEW_MESSAGE_TYPE, html, title }, '*')
+}
 
 /**
  * Opens the preview in a new tab. The tab itself is an inert about:blank
@@ -22,7 +43,8 @@ export function openHtmlPreviewWindow(srcDoc: string, title: string): void {
     const frame = doc.createElement('iframe')
     frame.setAttribute('sandbox', PREVIEW_SANDBOX)
     frame.title = title
-    frame.srcdoc = srcDoc
+    frame.addEventListener('load', () => postPreview(frame, srcDoc, title))
+    frame.src = previewHostUrl()
     doc.head.append(style)
     doc.body.append(frame)
 }
@@ -94,7 +116,10 @@ export function HtmlFilePreview(props: { sessionId: string; filePath: string; ht
                 ref={iframeRef}
                 title={props.filePath}
                 sandbox={PREVIEW_SANDBOX}
-                srcDoc={srcDoc}
+                src={previewHostUrl()}
+                // srcDoc is reset to null (unmounting this frame) before each
+                // new document, so every document gets a fresh host load.
+                onLoad={(event) => postPreview(event.currentTarget, srcDoc, fileName)}
                 className="block h-[75dvh] w-full rounded-md border border-[var(--app-border)] bg-white"
             />
         </div>

@@ -1,0 +1,38 @@
+<!doctype html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>HTML preview</title>
+    <!--
+        Host page for workspace HTML previews (HtmlFilePreview.tsx). The app
+        shell's CSP would also apply to a srcdoc iframe created there, which
+        blocks the previewed page's own scripts. The hub serves this page with
+        its own policy (CSP sandbox allow-scripts, framing only by HAPI), so the
+        nested srcdoc document below inherits that policy instead.
+    -->
+    <style>html,body{margin:0;height:100%}iframe{display:block;width:100%;height:100%;border:0;background:#fff}</style>
+    <script>
+        // event.source is not checked: for the "open in new tab" preview the
+        // sender is the HAPI window that opened the tab, not this frame's
+        // parent. The sender origin must be HAPI's own (this document's URL
+        // origin; location.origin is "null" in the sandbox), so a foreign
+        // site cannot open this page and show its own HTML under HAPI's
+        // address. Only the first message renders, so the previewed page
+        // cannot replace itself. This document is an opaque-origin sandbox
+        // either way, whatever it shows gets no access to HAPI.
+        var hapiOrigin = location.protocol + '//' + location.host
+        window.addEventListener('message', function onPreview(event) {
+            if (event.origin !== hapiOrigin) return
+            var data = event.data
+            if (!data || data.type !== 'hapi-html-preview' || typeof data.html !== 'string') return
+            window.removeEventListener('message', onPreview)
+            var frame = document.createElement('iframe')
+            frame.setAttribute('sandbox', 'allow-scripts')
+            frame.title = typeof data.title === 'string' ? data.title : ''
+            frame.srcdoc = data.html
+            document.body.replaceChildren(frame)
+        })
+    </script>
+</head>
+<body></body>
+</html>

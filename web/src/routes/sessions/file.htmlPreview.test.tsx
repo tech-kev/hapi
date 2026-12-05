@@ -68,8 +68,19 @@ describe('FilePage HTML preview', () => {
             return element!
         })
         expect(iframe.getAttribute('sandbox')).toBe('allow-scripts')
-        expect(iframe.getAttribute('srcdoc')).toContain('<style>h1 { color: red }</style>')
-        expect(iframe.getAttribute('srcdoc')).toContain('<h1>Hi</h1>')
+        // The page is not inlined as srcdoc (that would inherit the app CSP);
+        // it goes to the separately-policed host page once that has loaded.
+        expect(iframe.getAttribute('srcdoc')).toBeNull()
+        expect(new URL(iframe.src).pathname).toBe('/html-preview.html')
+        const postMessage = vi.spyOn(iframe.contentWindow!, 'postMessage').mockImplementation(() => undefined)
+        fireEvent.load(iframe)
+        expect(postMessage).toHaveBeenCalledTimes(1)
+        const [message, targetOrigin] = postMessage.mock.calls[0]! as unknown as [{ type: string; html: string; title: string }, string]
+        expect(targetOrigin).toBe('*')
+        expect(message.type).toBe('hapi-html-preview')
+        expect(message.title).toBe('index.html')
+        expect(message.html).toContain('<style>h1 { color: red }</style>')
+        expect(message.html).toContain('<h1>Hi</h1>')
         expect(readSessionFileMock).toHaveBeenCalledWith('session-1', 'designs/tokens.css', expect.any(Number))
 
         fireEvent.click(screen.getByRole('button', { name: 'Source' }))
@@ -92,7 +103,8 @@ describe('FilePage HTML preview', () => {
         expect(popupDocument.title).toBe('index.html')
         const frame = popupDocument.querySelector('iframe')
         expect(frame?.getAttribute('sandbox')).toBe('allow-scripts')
-        expect(frame?.srcdoc).toContain('<style>h1 { color: red }</style>')
+        expect(frame?.getAttribute('srcdoc')).toBeNull()
+        expect(new URL(frame!.src).pathname).toBe('/html-preview.html')
         expect(popupDocument.querySelectorAll('script')).toHaveLength(0)
         openSpy.mockRestore()
     })

@@ -23,6 +23,7 @@ const MANIFEST_BODY = JSON.stringify({
 })
 const PNG_BYTES = new Uint8Array(3000).fill(0x89)
 const WOFF2_BYTES = new Uint8Array(3000).fill(0x77)
+const PREVIEW_HOST_BODY = '<!doctype html><html><head><title>HTML preview</title></head><body></body></html>'
 
 const stores: Store[] = []
 function newStore(): Store {
@@ -57,6 +58,7 @@ beforeAll(async () => {
     const manifestPath = writeFixture('/manifest.webmanifest', MANIFEST_BODY)
     const pngPath = writeFixture('/pwa-192x192.png', PNG_BYTES)
     const woff2Path = writeFixture('/assets/fonts/test.woff2', WOFF2_BYTES)
+    const previewHostPath = writeFixture('/html-preview.html', PREVIEW_HOST_BODY)
 
     embeddedAssetMap = new Map<string, EmbeddedWebAsset>([
         ['/index.html', { path: '/index.html', sourcePath: indexPath, mimeType: 'text/html; charset=utf-8' }],
@@ -65,7 +67,8 @@ beforeAll(async () => {
         ['/sw.js', { path: '/sw.js', sourcePath: swPath, mimeType: 'text/javascript; charset=utf-8' }],
         ['/manifest.webmanifest', { path: '/manifest.webmanifest', sourcePath: manifestPath, mimeType: 'application/manifest+json; charset=utf-8' }],
         ['/pwa-192x192.png', { path: '/pwa-192x192.png', sourcePath: pngPath, mimeType: 'image/png' }],
-        ['/assets/fonts/test.woff2', { path: '/assets/fonts/test.woff2', sourcePath: woff2Path, mimeType: 'font/woff2' }]
+        ['/assets/fonts/test.woff2', { path: '/assets/fonts/test.woff2', sourcePath: woff2Path, mimeType: 'font/woff2' }],
+        ['/html-preview.html', { path: '/html-preview.html', sourcePath: previewHostPath, mimeType: 'text/html; charset=utf-8' }]
     ])
 })
 
@@ -197,5 +200,96 @@ describe.each(['embeddedAssetMap', 'distDir'] as const)('web static asset servin
             expect(spaRoute.headers.get('Content-Type')).toContain('text/html')
             expect(spaRoute.headers.get('Cache-Control')).toBe('no-cache')
         }
+    })
+})
+
+function cspDirectives(response: Response): Map<string, string> {
+    const header = response.headers.get('Content-Security-Policy') ?? ''
+    const directives = new Map<string, string>()
+    for (const part of header.split(';')) {
+        const [name, ...values] = part.trim().split(/\s+/)
+        if (name) directives.set(name, values.join(' '))
+    }
+    return directives
+}
+
+function expectBaseSecurityHeaders(response: Response): void {
+    expect(response.headers.get('X-Content-Type-Options')).toBe('nosniff')
+    expect(response.headers.get('Referrer-Policy')).toBe('strict-origin-when-cross-origin')
+    const permissions = response.headers.get('Permissions-Policy') ?? ''
+    for (const feature of ['camera', 'microphone', 'geolocation', 'payment', 'usb']) {
+        expect(permissions).toContain(`${feature}=()`)
+    }
+    expect(permissions).not.toContain('fullscreen')
+    // HSTS comes from Cloudflare, not from the hub.
+    expect(response.headers.get('Strict-Transport-Security')).toBeNull()
+}
+
+function expectAppShellPolicy(response: Response): void {
+    expectBaseSecurityHeaders(response)
+    expect(response.headers.get('X-Frame-Options')).toBe('DENY')
+    const csp = cspDirectives(response)
+    expect(csp.get('default-src')).toBe("'self'")
+    expect(csp.get('script-src')).toBe("'self'")
+    expect(csp.get('style-src')).toBe("'self' 'unsafe-inline'")
+    expect(csp.get('img-src')).toBe("'self' data: blob: https:")
+    expect(csp.get('font-src')).toBe("'self' data:")
+    expect(csp.get('connect-src')).toBe("'self' blob: data: ws://hub.test:3006 wss://hub.test:3006")
+    expect(csp.get('worker-src')).toBe("'self'")
+    expect(csp.get('manifest-src')).toBe("'self'")
+    expect(csp.get('object-src')).toBe("'none'")
+    expect(csp.get('base-uri')).toBe("'self'")
+    expect(csp.get('form-action')).toBe("'self'")
+    expect(csp.get('frame-ancestors')).toBe("'none'")
+}
+
+describe.each(['embeddedAssetMap', 'distDir'] as const)('security headers (%s)', (mode) => {
+    const host = { Host: 'hub.test:3006' }
+
+    it('sets the app shell policy on the SPA shell and static assets', async () => {
+        const app = buildApp(mode)
+        for (const path of ['/', '/sessions/abc', '/assets/index-test.js', '/sw.js', '/manifest.webmanifest']) {
+            const res = await app.request(path, { headers: host })
+            expect(res.status).toBe(200)
+            expectAppShellPolicy(res)
+        }
+    })
+
+    it('sets the same headers on API responses, including errors', async () => {
+        const app = buildApp(mode)
+
+        const health = await app.request('/health', { headers: host })
+        expect(health.status).toBe(200)
+        expectAppShellPolicy(health)
+
+        const unauthorized = await app.request('/api/sessions', { headers: host })
+        expect(unauthorized.status).toBe(401)
+        expect(unauthorized.headers.get('Content-Type')).toContain('application/json')
+        expectAppShellPolicy(unauthorized)
+    })
+
+    it('keeps assetlinks.json a plain JSON document', async () => {
+        const app = buildApp(mode)
+        const res = await app.request('/.well-known/assetlinks.json', { headers: host })
+        expect(res.status).toBe(200)
+        expect(res.headers.get('Content-Type')).toContain('application/json')
+        expect(Array.isArray(await res.json())).toBe(true)
+        expectAppShellPolicy(res)
+    })
+
+    it('serves the HTML preview host sandboxed and frameable by HAPI only', async () => {
+        const app = buildApp(mode)
+        const res = await app.request('/html-preview.html', { headers: host })
+        expect(res.status).toBe(200)
+        expect(await res.text()).toBe(PREVIEW_HOST_BODY)
+        expectBaseSecurityHeaders(res)
+        expect(res.headers.get('X-Frame-Options')).toBe('SAMEORIGIN')
+        expect(res.headers.get('Cache-Control')).toBe('no-cache')
+        const csp = cspDirectives(res)
+        expect(csp.get('sandbox')).toBe('allow-scripts')
+        expect(csp.get('frame-ancestors')).toBe("'self'")
+        // Previewed pages keep their own scripts: no script-src restriction.
+        expect(csp.has('script-src')).toBe(false)
+        expect(csp.has('default-src')).toBe(false)
     })
 })

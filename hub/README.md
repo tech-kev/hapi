@@ -360,7 +360,18 @@ Access is controlled by:
 - Telegram initData verification plus bound Telegram users (bound via `CLI_API_TOKEN:<namespace>`).
 - `CLI_API_TOKEN` base secret for CLI and browser access (namespace is appended by clients).
 
-Transport security depends on HTTPS in front of the hub.
+Transport security depends on HTTPS in front of the hub (HSTS is expected from
+the proxy, e.g. Cloudflare, not from the hub).
+
+Every response carries security headers (`src/web/securityHeaders.ts`, Hono
+`secureHeaders`): an enforced CSP (`script-src 'self'`, no inline scripts;
+`frame-ancestors 'none'`), `X-Frame-Options: DENY`, `nosniff`,
+`Referrer-Policy: strict-origin-when-cross-origin` and a Permissions-Policy that
+disables camera, microphone, geolocation and similar features. Early-boot code
+that used to be inline in `web/index.html` lives in `web/public/boot.js`. The
+workspace HTML preview renders through `/html-preview.html`, which gets its own
+policy (`sandbox allow-scripts`, framing by the hub origin only) so previewed
+pages can run their scripts without inheriting the app shell's CSP.
 
 ## Build for deployment
 
