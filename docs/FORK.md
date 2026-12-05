@@ -54,9 +54,11 @@ Upstream: `tiann/hapi`. Basis ist Commit `310bc538` (lokaler Tag `base-upstream`
 
 ### Jira SOF-14, Runde 1 (2026-12-05)
 - [x] SOF-15 bis SOF-26 umgesetzt, auf Dev, Gate grün (siehe Gate-Protokoll und Abschnitt „Jira SOF-14“)
-- [ ] Nach dem nächsten Promote (Kevin): Prod-Schritte aus Abschnitt „Jira SOF-14“ erledigen
+- [ ] Nach dem nächsten Promote (Kevin): Prod-Schritte aus Abschnitt „Jira SOF-14“ erledigen (Schritt 2 Backup erledigt, läuft seit 2026-12-05 auf `//192.168.0.204/Backup_Hapi_Server`)
 - [x] Runde 2: SOF-27, 28, 32, 33, 34 umgesetzt, auf Dev
 - [x] Runde 3: Nacharbeiten aus „Fehlerhaft“ (SOF-15, 20, 23, 25, 28) und SOF-35, 36, 38, 39; Vorab-Release `v0.37.1-kev.3-rc1` für die APK
+- [x] SOF-49 (Hintergrund-Tasks anzeigen und beenden), dazu SOF-47/48 aus dem Security-Review
+- [x] Release `v0.37.1-kev.3` (`2b28e7b7`, Run `release` grün), am 2026-12-05 von Kevin nach Prod promotet; SOF-15 bis 28, 32 bis 36, 38, 39, 47 bis 49 auf „Done“
 
 ## Baseline (Stufe 0.1, 2026-12-04)
 
