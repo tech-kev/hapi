@@ -91,5 +91,11 @@ Run test suites **one after another, never in parallel** (they share
    resume memory, `/clear`, fork)
 6. If `android/` changed: GitHub workflow `android` green on the pushed commit
 
+Test sessions on dev (E2E and ad-hoc checks) go under `~/projekte-dev/e2e/`:
+the E2E script keeps that folder muted on the dev hub, so they send no
+notifications (SOF-54). Only a test that needs notifications runs under
+`~/projekte-dev/e2e-notify/` (`dev-e2e.ts --notify`). Delete test sessions
+afterwards.
+
 Fix rule: max. 3 repair attempts per red check, then `git revert` the task and
 record it under "Offen" in docs/FORK.md.

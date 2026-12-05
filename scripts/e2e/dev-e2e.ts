@@ -2,7 +2,7 @@
 /**
  * G5 end-to-end check against the DEV hub (never prod).
  *
- *   bun scripts/e2e/dev-e2e.ts [--resumes N] [--skip-fork] [--session <id>] [--keep]
+ *   bun scripts/e2e/dev-e2e.ts [--resumes N] [--skip-fork] [--session <id>] [--keep] [--notify]
  *   bun scripts/e2e/dev-e2e.ts --cleanup
  *
  * Steps:
@@ -11,6 +11,11 @@
  *   (c) end the session, resume it, ask for the word (repeated --resumes times, default 1)
  *   (d) /clear, ask again: the word must be gone
  *   (e) fork from the first message and check the fork answers from the first turn
+ *
+ * Test sessions stay silent (SOF-54): the run makes sure ~/projekte-dev/e2e is
+ * muted for good on the dev hub, which covers every session below it, forks
+ * included. Agents put ad-hoc test sessions there too. --notify runs in
+ * ~/projekte-dev/e2e-notify instead, for tests that need the notifications.
  *
  * A passing run deletes its sessions, its workspace dir and Claude's transcripts
  * again (unless --keep); a failing run keeps them for debugging. --cleanup only
@@ -27,7 +32,8 @@ import { join } from 'node:path'
 const HUB = process.env.HAPI_E2E_HUB ?? 'http://127.0.0.1:3007'
 const ENV_FILE = process.env.HAPI_E2E_ENV_FILE ?? '/etc/hapi/dev.env'
 const CRED_FILE = process.env.HAPI_E2E_CREDENTIALS ?? '/var/lib/hapi/dev/dev-credentials'
-const WORKSPACE = join(homedir(), 'projekte-dev', 'e2e')
+const MUTED_WORKSPACE = join(homedir(), 'projekte-dev', 'e2e')
+const NOTIFY_WORKSPACE = join(homedir(), 'projekte-dev', 'e2e-notify')
 const WORD = 'APFELBAUM'
 const TURN_TIMEOUT_MS = 240_000
 
@@ -42,6 +48,8 @@ const skipFork = args.includes('--skip-fork')
 const reuseSession = args.includes('--session') ? args[args.indexOf('--session') + 1] : null
 const keep = args.includes('--keep')
 const cleanupOnly = args.includes('--cleanup')
+const notify = args.includes('--notify')
+const WORKSPACE = notify ? NOTIFY_WORKSPACE : MUTED_WORKSPACE
 
 function readKeyValueFile(path: string): Record<string, string> {
     const out: Record<string, string> = {}
@@ -272,8 +280,17 @@ async function runSpawnAndResume(machine: any, runDir: string): Promise<string> 
     return sessionId
 }
 
+/** Mute the test workspace on the dev hub for good, unless it already is (SOF-54). */
+async function ensureWorkspaceMuted(): Promise<void> {
+    const settings = await api<any>('GET', '/hub-settings')
+    if (settings.mutedFolders?.[MUTED_WORKSPACE] === null) return
+    await api('PUT', '/hub-settings', { mute: { target: 'folder', key: MUTED_WORKSPACE, until: null } })
+    console.log(`muted ${MUTED_WORKSPACE} on the dev hub`)
+}
+
 async function main(): Promise<void> {
     await login()
+    await ensureWorkspaceMuted()
     if (cleanupOnly) {
         await cleanup()
         await logout()
