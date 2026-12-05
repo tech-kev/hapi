@@ -56,6 +56,7 @@ Upstream: `tiann/hapi`. Basis ist Commit `310bc538` (lokaler Tag `base-upstream`
 - [x] SOF-15 bis SOF-26 umgesetzt, auf Dev, Gate grün (siehe Gate-Protokoll und Abschnitt „Jira SOF-14“)
 - [ ] Nach dem nächsten Promote (Kevin): Prod-Schritte aus Abschnitt „Jira SOF-14“ erledigen
 - [x] Runde 2: SOF-27, 28, 32, 33, 34 umgesetzt, auf Dev
+- [x] Runde 3: Nacharbeiten aus „Fehlerhaft“ (SOF-15, 20, 23, 25, 28) und SOF-35, 36, 38, 39; Vorab-Release `v0.37.1-kev.3-rc1` für die APK
 
 ## Baseline (Stufe 0.1, 2026-12-04)
 
@@ -109,6 +110,7 @@ Baseline-Fehlschläge insgesamt: **hub 1, web 8**. Für G2 zählen nur Fehlschl�
 
 | Stufe | G1 | G2 | G3/G4 | G5 | G6 | G7 |
 |---|---|---|---|---|---|---|
+| SOF-14 (Runde 3) | grün | hub 0 (1609 ok), cli 0 (1914 ok), shared 0 (411 ok), web 8 Baseline + 1 Flake (`shiki-loader`) | `0.37.1-kev.3 (f433a3c2825e, clean, tag v0.37.1-kev.3-rc1)` auf Dev, Health ok | 6/6; per Playwright: Archiv-Menü mit Stummschalten, Planen-Dialog mit eigener Dauer und Reset-Knopf | `release` (Run 47485344797), `android` + `ci` grün; Vorab-Release mit beiden APKs | unverändert |
 | SOF-14 (Runde 1) | grün | hub 0 (1602 ok), cli 0 (1914 ok), shared 0 (411 ok), web 8 Baseline | `0.37.1-kev.2 (e20d996de6c4, clean)` auf Dev, Health ok | 6/6; dazu per API: Ordner-Anweisung kommt bei Claude an, Standardaufwand im Katalog, laufende Session löschen; per Playwright: Terminal, Einstellungen, Formular, ⋯-Menü, Archiv, Ordner löschen, Tool-Dialog | `android` + `ci` grün (Runs 47451087952, 47451087894) | unverändert |
 | 7 / Release | grün | hub 0 (1589 ok), cli 0 (1907 ok), shared 0 (410 ok), web 8 Baseline, parity 49/49 | `0.37.1-kev.1 (e3f39d9598ff, clean, tag v0.37.1-kev.1)` vom sauberen Tag-Stand, Health ok | 6/6 | `release` grün (Run 47394792896), `android` + `ci` grün; `hapi-promote --dry-run v0.37.1-kev.1` gegen das Dev-Release ok (Pfade per Umgebung im Scratch, Health gegen 3007) | unverändert; Dev-Hub und -Runner laufen |
 | 6 | grün (nur Android/Workflow geändert, übrige Suites wie Stufe 5) | wie Stufe 5 | `47db22406ab1, clean`, Health ok | 6/6 | `android` grün (Run 47389655964, beide Flavors + Lint), `ci` grün; Release-Testlauf `v0.37.1-kev.0-rc1` grün (Run 47390675290): Binary + sha256 ok, `de.techkev.hapi`/`.dev` signiert mit dem Fork-Keystore (Zertifikat geprüft), Release und Tag danach gelöscht | unverändert |
@@ -290,6 +292,17 @@ Umsetzung der ersten zwölf Einträge unter SOF-14 (Workflow siehe `CLAUDE.md`):
 - **SOF-32:** Ordnerköpfe `text-sm` fett, Session-Titel 13 px.
 - **SOF-33 Arbeitsdauer:** `activeTurnStartedAt` jetzt im Session-Summary und im SSE-Listenpatch; Timer neben dem Spinner und in der Statuszeile. Der Detail-Patch bleibt bewusst unverändert (Fixture `active-turn-started-at-not-applied`, Android-Parität), die Chatseite nimmt den Wert aus der Liste.
 - **SOF-34:** Mit Standardverzeichnis füllt das Formular den letzten Pfad nicht mehr vor.
+
+**Runde 3 (2026-12-05), Nacharbeiten aus „Fehlerhaft“ und neue Einträge:**
+- **SOF-20:** Eine neue Session in einem archivierten Ordner holt ihn aus dem Archiv (nach erfolgreichem Spawn). Session löschen immer im Menü, zusätzlich als Mülleimer-Schnellaktion.
+- **SOF-25:** Die ⋯-Menüs von Ordnern und Sessions werden per Portal in `body` gerendert und nicht mehr von der Seitenleiste abgeschnitten.
+- **SOF-28:** Scrollposition nur noch im Speicher: Chatwechsel stellt sie wieder her, Neuladen landet unten. Der Schalter in den Einstellungen bleibt.
+- **SOF-15:** Signierte APK nur über den `release`-Workflow, daher Vorab-Release `v0.37.1-kev.3-rc1`.
+- **SOF-23:** `install-backup.sh` prüft vorher Port 445 und kürzt einen Schrägstrich am Ende der Freigabe. Der erste Versuch scheiterte an `192.168.0.201` (`cifs_mount` -111, dort nimmt kein Port SMB an).
+- **SOF-35:** Planen-Dialog mit eigener relativer Dauer (`{type:'relative', delayMs}`) und „Nach Reset des Session-Limits“ (Reset + 1 min).
+- **SOF-36:** Abzweig-Dialog ohne Harness-Auswahl, „Standardmodell“.
+- **SOF-38:** Die „fertig“-Meldung wartet, bis die Hintergrund-Tasks durch sind, und danach 15 s (`deferredReadySettleMs`); ein neuer Turn in der Zeit verwirft sie.
+- **SOF-39:** `mutedSessions`/`mutedFolders` in den Hub-Einstellungen (`mute: {target, key, until}`, `until` = Zeitpunkt, `null` = dauerhaft, `'off'`), abgelaufene Einträge werden aufgeräumt. Der NotificationHub prüft `isMuted` für fertig, Rückfrage, Abschluss und Modellfehler. Menü in Web (Ordner, Session, Session-Kopf); die App hat noch kein eigenes Menü, die Stummschaltung wirkt aber auch für FCM.
 
 **Prod-Schritte nach dem Promote (Kevin, root):**
 1. In `prod.env`: `HAPI_TRUST_PROXY=1` und `HAPI_CLIENT_IP_HEADER=cf-connecting-ip`, danach Hub neu starten.
