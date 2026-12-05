@@ -3056,7 +3056,7 @@ export function SessionList(props: {
         return (
             <div key={group.key} data-session-scroll-anchor className="pt-1 first:pt-0">
                 <ProjectGroupRow
-                    className="group/project sticky top-0 z-10 flex min-w-0 w-full select-none items-center gap-1.5 rounded-lg bg-[var(--app-bg)] px-2 py-1.5 text-left transition-colors hover:bg-[var(--app-secondary-bg)]"
+                    className="group/project sticky top-0 z-10 flex min-w-0 w-full select-none items-center gap-1.5 rounded-lg bg-[var(--app-bg)] px-2 py-2 text-left transition-colors hover:bg-[var(--app-secondary-bg)]"
                     directory={group.directory}
                     displayName={fullDisplayName}
                     sessions={projectSessionsByKey.get(group.key) ?? group.sessions}
@@ -3064,9 +3064,9 @@ export function SessionList(props: {
                     onNewSession={getNewSessionInGroup(group)}
                     archived={archivedFolders.has(group.directory)}
                 >
-                    <FolderIcon className="h-3.5 w-3.5 shrink-0 text-[var(--app-hint)]" />
+                    <FolderIcon className="h-4 w-4 shrink-0 text-[var(--app-fg)]/70" />
                     <div className="flex min-w-0 flex-1 items-baseline gap-1.5">
-                        <span className="min-w-0 truncate text-xs font-semibold text-[var(--app-fg)]">
+                        <span className="min-w-0 truncate text-sm font-bold text-[var(--app-fg)]">
                             {projectTitle}
                         </span>
                         {machineLabel ? (
@@ -3244,7 +3244,7 @@ export function SessionList(props: {
         return (
             <div key={group.key} data-session-scroll-anchor className="pt-1 first:pt-0">
                 <ProjectGroupRow
-                    className="group/project sticky top-0 z-10 flex min-w-0 w-full select-none cursor-pointer items-center gap-1.5 rounded-lg bg-[var(--app-bg)] px-2 py-1.5 text-left transition-colors hover:bg-[var(--app-secondary-bg)]"
+                    className="group/project sticky top-0 z-10 flex min-w-0 w-full select-none cursor-pointer items-center gap-1.5 rounded-lg bg-[var(--app-bg)] px-2 py-2 text-left transition-colors hover:bg-[var(--app-secondary-bg)]"
                     directory={group.directory}
                     displayName={fullDisplayName}
                     sessions={projectSessionsByKey.get(group.key) ?? group.sessions}
@@ -3255,9 +3255,9 @@ export function SessionList(props: {
                     archived={archivedFolders.has(group.directory)}
                 >
                     <ChevronIcon className="h-3 w-3 shrink-0 text-[var(--app-hint)]/70" collapsed={isCollapsed} />
-                    <FolderIcon className="h-3.5 w-3.5 shrink-0 text-[var(--app-hint)]" />
+                    <FolderIcon className="h-4 w-4 shrink-0 text-[var(--app-fg)]/70" />
                     <div className="flex min-w-0 flex-1 items-baseline gap-1.5">
-                        <span className="min-w-0 truncate text-xs font-semibold text-[var(--app-fg)]">
+                        <span className="min-w-0 truncate text-sm font-bold text-[var(--app-fg)]">
                             {projectTitle}
                         </span>
                         {machineLabel ? (

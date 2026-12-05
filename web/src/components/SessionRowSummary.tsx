@@ -225,8 +225,8 @@ export function SessionRowSummary(props: {
     useLowRateAnimation(jobStripesRef, 'stripes', attachedJob !== null && !jobStale && jobFraction === null)
 
     const agentIcon = (
-        <span className="relative inline-flex h-6 w-6 shrink-0 items-center justify-center">
-            <AgentFlavorIcon flavor={s.metadata?.flavor} className="h-6 w-6" />
+        <span className="relative inline-flex h-5 w-5 shrink-0 items-center justify-center">
+            <AgentFlavorIcon flavor={s.metadata?.flavor} className="h-5 w-5" />
             <span
                 ref={presenceRef}
                 data-testid="session-presence"
@@ -255,7 +255,7 @@ export function SessionRowSummary(props: {
                 <div className="session-row-header grid grid-cols-[minmax(9rem,1fr)_minmax(0,max-content)] items-center gap-2">
                     <div className="flex min-w-0 items-center gap-2">
                         <div
-                            className={`min-w-0 flex-1 truncate text-sm text-[var(--app-fg)] ${emphasizeUnread ? 'font-semibold' : 'font-normal'} ${!s.active ? 'opacity-50' : ''}`}
+                            className={`min-w-0 flex-1 truncate text-[13px] text-[var(--app-fg)] ${emphasizeUnread ? 'font-semibold' : 'font-normal'} ${!s.active ? 'opacity-50' : ''}`}
                             title={sessionName}
                         >
                             {sessionName}
