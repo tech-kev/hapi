@@ -37,6 +37,8 @@ import app.hapi.companion.di.HubGraph
 import app.hapi.companion.di.LocalAppGraph
 import app.hapi.companion.di.viewModelFactory
 import app.hapi.companion.feature.chat.ChatMedia
+import app.hapi.companion.feature.passkey.CredentialManagerPasskeyPlatform
+import app.hapi.companion.feature.passkey.findActivity
 import app.hapi.companion.feature.chat.ChatHost
 import app.hapi.companion.feature.chat.ChatViewModel
 import app.hapi.companion.feature.chat.attachments.AttachmentPreparer
@@ -649,6 +651,7 @@ fun HapiNavigation() {
                 val viewModel = pairingViewModel(navController, entry)
                 val state by viewModel.state.collectAsState()
                 val notice by graph.pairingNotice.collectAsState()
+                val context = LocalContext.current
                 NavigateHomeOnSuccess(navController, state)
 
                 PairingScreen(
@@ -662,6 +665,12 @@ fun HapiNavigation() {
                     },
                     onSignIn = viewModel::signIn,
                     onDismissError = viewModel::dismissError,
+                    onSignInWithPasskey = { hubUrl, username ->
+                        context.findActivity()?.let { activity ->
+                            viewModel.signInWithPasskey(hubUrl, username, CredentialManagerPasskeyPlatform(activity))
+                        }
+                    },
+                    onCancelTotp = viewModel::cancelTotp,
                 )
             }
         }

@@ -3,7 +3,13 @@ import type { AttachedJob } from '@hapi/protocol'
 import type { BranchConversationRequest, BranchConversationResponse } from '@hapi/protocol/apiTypes'
 import { isAuthRejectionStatus } from '@/lib/authConnection'
 import { describeWebClient } from '@/lib/clientLabel'
-import type { AuthSessionsResponse } from '@hapi/protocol'
+import type {
+    AuthFactorsResponse,
+    AuthSessionsResponse,
+    PasskeySummary,
+    RecoveryCodesResponse,
+    TotpSetupResponse
+} from '@hapi/protocol'
 import type {
     AttachmentMetadata,
     AbortChunkedUploadResponse,
@@ -318,8 +324,24 @@ export class ApiClient {
     }
 
     /** Sign in with the hub's admin account; returns a JWT and a refresh token. */
-    async login(username: string, password: string, options?: { signal?: AbortSignal }): Promise<AuthResponse> {
-        return await this.postAuth<AuthResponse>('/api/auth/login', { username, password, client: describeWebClient() }, options)
+    async login(username: string, password: string, options?: { signal?: AbortSignal; totpCode?: string }): Promise<AuthResponse> {
+        const body = {
+            username,
+            password,
+            client: describeWebClient(),
+            ...(options?.totpCode ? { totpCode: options.totpCode } : {})
+        }
+        return await this.postAuth<AuthResponse>('/api/auth/login', body, options?.signal ? { signal: options.signal } : undefined)
+    }
+
+    /** Options for a passkey sign-in ceremony (`navigator.credentials.get`). */
+    async passkeyLoginOptions(): Promise<Record<string, unknown>> {
+        return await this.postAuth<Record<string, unknown>>('/api/auth/passkey/login/options', {})
+    }
+
+    /** Trade a passkey assertion for a JWT and a refresh token. */
+    async passkeyLoginVerify(response: unknown): Promise<AuthResponse> {
+        return await this.postAuth<AuthResponse>('/api/auth/passkey/login/verify', { response, client: describeWebClient() })
     }
 
     /** Trade a stored refresh token for a fresh JWT. */
@@ -351,6 +373,38 @@ export class ApiClient {
     /** Signed-in browsers and apps (one per refresh token). */
     async getAuthSessions(): Promise<AuthSessionsResponse> {
         return await this.request<AuthSessionsResponse>('/api/auth/sessions')
+    }
+
+    async getAuthFactors(): Promise<AuthFactorsResponse> {
+        return await this.request<AuthFactorsResponse>('/api/auth/factors')
+    }
+
+    async startTotpSetup(currentPassword: string): Promise<TotpSetupResponse> {
+        return await this.request<TotpSetupResponse>('/api/auth/totp/setup', { method: 'POST', body: JSON.stringify({ currentPassword }) })
+    }
+
+    async enableTotp(code: string): Promise<RecoveryCodesResponse> {
+        return await this.request<RecoveryCodesResponse>('/api/auth/totp/enable', { method: 'POST', body: JSON.stringify({ code }) })
+    }
+
+    async disableTotp(currentPassword: string): Promise<void> {
+        await this.request<{ ok: boolean }>('/api/auth/totp/disable', { method: 'POST', body: JSON.stringify({ currentPassword }) })
+    }
+
+    async regenerateRecoveryCodes(currentPassword: string): Promise<RecoveryCodesResponse> {
+        return await this.request<RecoveryCodesResponse>('/api/auth/totp/recovery-codes', { method: 'POST', body: JSON.stringify({ currentPassword }) })
+    }
+
+    async passkeyRegisterOptions(currentPassword: string): Promise<Record<string, unknown>> {
+        return await this.request<Record<string, unknown>>('/api/auth/passkeys/register/options', { method: 'POST', body: JSON.stringify({ currentPassword }) })
+    }
+
+    async passkeyRegisterVerify(response: unknown, name: string): Promise<{ passkey: PasskeySummary }> {
+        return await this.request<{ passkey: PasskeySummary }>('/api/auth/passkeys/register/verify', { method: 'POST', body: JSON.stringify({ response, name }) })
+    }
+
+    async deletePasskey(id: string): Promise<void> {
+        await this.request<{ ok: boolean }>(`/api/auth/passkeys/${encodeURIComponent(id)}`, { method: 'DELETE' })
     }
 
     /** Sign a browser or app out on the hub; its tokens stop working at once. */

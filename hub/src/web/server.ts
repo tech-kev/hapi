@@ -10,8 +10,10 @@ import { FOLLOW_SESSION_REDIRECTS_HEADER, PROTOCOL_VERSION } from '@hapi/protoco
 import { readTitleProviderConfig } from '../sync/titleSuggestion'
 import type { SyncEngine } from '../sync/syncEngine'
 import { createAuthMiddleware, type WebAppEnv } from './middleware/auth'
-import { createAccountRoutes, createAuthRoutes } from './routes/auth'
+import { createAccountRoutes, createAuthRoutes, createGlobalLoginLimiter } from './routes/auth'
+import { createPasskeyLoginRoutes, createSecondFactorRoutes } from './routes/authFactors'
 import { LoginRateLimiter } from '../auth/adminAuth'
+import { PasskeyChallenges, assetLinks, readAndroidAppIdentity } from '../auth/passkeys'
 import { createEventsRoutes } from './routes/events'
 import { createFeaturesRoutes } from './routes/features'
 import { createSessionsRoutes } from './routes/sessions'
@@ -234,20 +236,33 @@ export function createWebApp(options: {
 
     app.route('/cli', createCliRoutes(options.getSyncEngine, options.store))
 
+    const androidIdentity = readAndroidAppIdentity()
+    // Digital Asset Links: lets the Android app use passkeys of this domain.
+    app.get('/.well-known/assetlinks.json', (c) => c.json(assetLinks(androidIdentity)))
+
     const authOptions = {
         jwtSecret: options.jwtSecret,
         store: options.store,
         limiter: new LoginRateLimiter(),
+        globalLimiter: createGlobalLoginLimiter(),
         trustProxy: process.env.HAPI_TRUST_PROXY === '1',
         clientIpHeader: process.env.HAPI_CLIENT_IP_HEADER?.trim().toLowerCase() || undefined
     }
+    const secondFactorOptions = {
+        ...authOptions,
+        allowedOrigins: corsOrigins.filter((origin) => origin !== '*'),
+        challenges: new PasskeyChallenges(),
+        android: androidIdentity
+    }
     app.route('/api', createAuthRoutes(authOptions))
+    app.route('/api', createPasskeyLoginRoutes(secondFactorOptions))
 
     app.use('/api/*', createAuthMiddleware(
         options.jwtSecret,
         (sessionId) => options.store.adminAccount.isRefreshTokenActive(sessionId, Date.now())
     ))
     app.route('/api', createAccountRoutes(authOptions))
+    app.route('/api', createSecondFactorRoutes(secondFactorOptions))
     app.route('/api', createFeaturesRoutes())
     app.route('/api', createEventsRoutes(options.getSseManager, options.getSyncEngine, options.getVisibilityTracker))
     app.route('/api', createSessionsRoutes(options.getSyncEngine))

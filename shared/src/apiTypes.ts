@@ -1142,7 +1142,12 @@ export const LoginRequestSchema = z.object({
     username: z.string().min(1).max(64),
     password: z.string().min(1).max(1024),
     /** Free-form client label stored with the refresh token (e.g. "web", "android"). */
-    client: z.string().max(120).optional()
+    client: z.string().max(120).optional(),
+    /**
+     * Second factor when TOTP is on: a 6-digit code or a recovery code. A
+     * login without it answers 401 `totp_required`, a wrong one `invalid_totp`.
+     */
+    totpCode: z.string().max(32).optional()
 })
 export type LoginRequest = z.infer<typeof LoginRequestSchema>
 
@@ -1160,7 +1165,67 @@ export const ChangePasswordRequestSchema = z.object({
 })
 export type ChangePasswordRequest = z.infer<typeof ChangePasswordRequestSchema>
 
-export type AuthStatusResponse = { setupRequired: boolean }
+export type AuthStatusResponse = {
+    setupRequired: boolean
+    /** True when at least one passkey is registered (login screens offer passkey sign-in). */
+    passkeys?: boolean
+}
+
+/** Body of the second-factor management calls that need the password again. */
+export const PasswordConfirmRequestSchema = z.object({
+    currentPassword: z.string().min(1).max(1024)
+})
+export type PasswordConfirmRequest = z.infer<typeof PasswordConfirmRequestSchema>
+
+/** `POST /api/auth/totp/enable`: first code from the authenticator app. */
+export const TotpEnableRequestSchema = z.object({
+    code: z.string().min(1).max(16)
+})
+export type TotpEnableRequest = z.infer<typeof TotpEnableRequestSchema>
+
+/** WebAuthn response JSON as produced by the browser or Credential Manager. */
+const WebAuthnResponseJsonSchema = z.looseObject({
+    id: z.string().min(1).max(1024),
+    rawId: z.string().max(1024).optional(),
+    type: z.literal('public-key'),
+    response: z.record(z.string(), z.unknown()),
+    clientExtensionResults: z.record(z.string(), z.unknown()).optional(),
+    authenticatorAttachment: z.string().max(32).nullable().optional()
+})
+
+/** `POST /api/auth/passkeys/register/verify`. */
+export const PasskeyRegisterVerifyRequestSchema = z.object({
+    response: WebAuthnResponseJsonSchema,
+    name: z.string().max(64).optional()
+})
+export type PasskeyRegisterVerifyRequest = z.infer<typeof PasskeyRegisterVerifyRequestSchema>
+
+/** `POST /api/auth/passkey/login/verify`. */
+export const PasskeyLoginVerifyRequestSchema = z.object({
+    response: WebAuthnResponseJsonSchema,
+    client: z.string().max(120).optional()
+})
+export type PasskeyLoginVerifyRequest = z.infer<typeof PasskeyLoginVerifyRequestSchema>
+
+export type TotpSetupResponse = { secret: string; otpauthUri: string }
+export type RecoveryCodesResponse = { recoveryCodes: string[] }
+
+export type PasskeySummary = {
+    id: string
+    name: string | null
+    /** Domain the passkey belongs to; it only works when the hub is opened there. */
+    rpId: string
+    createdAt: number
+    lastUsedAt: number | null
+}
+
+/** `GET /api/auth/factors`. */
+export type AuthFactorsResponse = {
+    totp: { enabled: boolean; recoveryCodesLeft: number }
+    passkeys: PasskeySummary[]
+    /** Whether this client can register a passkey here (needs a domain over HTTPS). */
+    passkeyAvailability: { available: true; rpId: string } | { available: false; reason: string }
+}
 
 /** `GET /api/auth/sessions`: one entry per signed-in client (refresh token). */
 export type AuthSessionSummary = {

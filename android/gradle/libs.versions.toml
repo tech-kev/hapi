@@ -45,6 +45,8 @@ appcompat = "1.7.1"
 robolectric = "4.17"
 # 1.61+ ships Kotlin 2.3 metadata, unreadable by this Kotlin 2.1 build.
 roborazzi = "1.60.0"
+# Passkey sign-in (SOF-48): Credential Manager; RP ID = the hub's own domain.
+credentials = "1.6.0"
 
 [libraries]
 # AndroidX
@@ -52,6 +54,8 @@ androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = 
 androidx-activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activityCompose" }
 # Per-app locales (B-M5a): AppCompatActivity + AppCompatDelegate locale APIs.
 androidx-appcompat = { group = "androidx.appcompat", name = "appcompat", version.ref = "appcompat" }
+androidx-credentials = { group = "androidx.credentials", name = "credentials", version.ref = "credentials" }
+androidx-credentials-play-services-auth = { group = "androidx.credentials", name = "credentials-play-services-auth", version.ref = "credentials" }
 androidx-security-crypto = { group = "androidx.security", name = "security-crypto", version.ref = "securityCrypto" }
 androidx-datastore-preferences = { group = "androidx.datastore", name = "datastore-preferences", version.ref = "datastore" }
 androidx-navigation-compose = { group = "androidx.navigation", name = "navigation-compose", version.ref = "navigationCompose" }

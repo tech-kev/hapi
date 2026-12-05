@@ -8,10 +8,12 @@ type SetupArgs = {
     resetPassword: boolean
     username?: string
     passwordStdin: boolean
+    disable2fa: boolean
+    removePasskeys: boolean
 }
 
 export function parseSetupArgs(args: string[]): SetupArgs {
-    const result: SetupArgs = { help: false, resetPassword: false, passwordStdin: false }
+    const result: SetupArgs = { help: false, resetPassword: false, passwordStdin: false, disable2fa: false, removePasskeys: false }
     for (let i = 0; i < args.length; i++) {
         const arg = args[i]
         if (arg === '-h' || arg === '--help') {
@@ -20,6 +22,10 @@ export function parseSetupArgs(args: string[]): SetupArgs {
             result.resetPassword = true
         } else if (arg === '--password-stdin') {
             result.passwordStdin = true
+        } else if (arg === '--disable-2fa') {
+            result.disable2fa = true
+        } else if (arg === '--remove-passkeys') {
+            result.removePasskeys = true
         } else if (arg === '--username') {
             const value = args[i + 1]
             if (!value || value.startsWith('--')) throw new Error('--username needs a value')
@@ -41,6 +47,11 @@ ${chalk.bold('Usage:')}
   hapi setup                                     Interactive (username, password twice)
   hapi setup --reset-password                    Keep the username, set a new password
   hapi setup --username <name> --password-stdin  Non-interactive (password from stdin)
+  hapi setup --disable-2fa                       Turn two-factor (TOTP) off, e.g. phone lost
+  hapi setup --remove-passkeys                   Remove every passkey
+
+${chalk.bold('Emergency access:')} --disable-2fa and --remove-passkeys can be combined
+and do not touch the password. They sign out every web and app session.
 
 Works on the database in HAPI_HOME (default ~/.hapi), also while the hub is
 stopped. Run it as the user the hub runs as, with the hub's environment.
@@ -147,8 +158,25 @@ export async function runSetup(args: string[]): Promise<void> {
         showHelp()
         return
     }
-    const { readAdminAccountStatus, writeAdminAccount } = await import('hapi-hub/adminSetup')
+    const { readAdminAccountStatus, writeAdminAccount, resetSecondFactors } = await import('hapi-hub/adminSetup')
     const status = readAdminAccountStatus()
+
+    if (parsed.disable2fa || parsed.removePasskeys) {
+        if (parsed.resetPassword || parsed.passwordStdin || parsed.username) {
+            throw new Error('--disable-2fa and --remove-passkeys cannot be combined with password options.')
+        }
+        const reset = resetSecondFactors({ totp: parsed.disable2fa, passkeys: parsed.removePasskeys })
+        if (parsed.disable2fa) {
+            console.log(reset.totpDisabled ? chalk.green('Two-factor authentication turned off.') : 'Two-factor authentication was not on.')
+        }
+        if (parsed.removePasskeys) {
+            console.log(reset.passkeysRemoved > 0 ? chalk.green(`Removed ${reset.passkeysRemoved} passkey(s).`) : 'No passkeys were registered.')
+        }
+        if (reset.totpDisabled || reset.passkeysRemoved > 0) {
+            console.log('All web and app sessions have been signed out.')
+        }
+        return
+    }
 
     let username: string
     let password: string
@@ -179,6 +207,9 @@ export async function runSetup(args: string[]): Promise<void> {
     console.log(chalk.green(`${result.replaced ? 'Updated' : 'Created'} admin account "${result.username}".`))
     if (result.replaced) {
         console.log('All web and app sessions have been signed out.')
+    }
+    if (result.totpEnabled) {
+        console.log('Two-factor authentication stays on; turn it off with `hapi setup --disable-2fa`.')
     }
 }
 

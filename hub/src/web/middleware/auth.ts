@@ -11,7 +11,14 @@ export type WebAppEnv = {
 }
 
 /** Login flow endpoints that run before a JWT exists. */
-const PUBLIC_AUTH_PATHS = new Set(['/api/auth/status', '/api/auth/login', '/api/auth/refresh', '/api/auth/logout'])
+const PUBLIC_AUTH_PATHS = new Set([
+    '/api/auth/status',
+    '/api/auth/login',
+    '/api/auth/refresh',
+    '/api/auth/logout',
+    '/api/auth/passkey/login/options',
+    '/api/auth/passkey/login/verify'
+])
 
 export function isPublicAuthPath(path: string): boolean {
     return PUBLIC_AUTH_PATHS.has(path)

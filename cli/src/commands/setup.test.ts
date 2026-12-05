@@ -3,12 +3,12 @@ import { parseSetupArgs } from './setup'
 
 describe('parseSetupArgs', () => {
     it('defaults to the interactive mode', () => {
-        expect(parseSetupArgs([])).toEqual({ help: false, resetPassword: false, passwordStdin: false })
+        expect(parseSetupArgs([])).toEqual({ help: false, resetPassword: false, passwordStdin: false, disable2fa: false, removePasskeys: false })
     })
 
     it('reads the non-interactive form', () => {
         expect(parseSetupArgs(['--username', 'dev', '--password-stdin'])).toEqual({
-            help: false, resetPassword: false, passwordStdin: true, username: 'dev'
+            help: false, resetPassword: false, passwordStdin: true, username: 'dev', disable2fa: false, removePasskeys: false
         })
         expect(parseSetupArgs(['--username=dev', '--password-stdin']).username).toBe('dev')
     })
@@ -16,6 +16,10 @@ describe('parseSetupArgs', () => {
     it('reads --reset-password and --help', () => {
         expect(parseSetupArgs(['--reset-password']).resetPassword).toBe(true)
         expect(parseSetupArgs(['-h']).help).toBe(true)
+    })
+
+    it('reads the emergency resets for second factors', () => {
+        expect(parseSetupArgs(['--disable-2fa', '--remove-passkeys'])).toMatchObject({ disable2fa: true, removePasskeys: true })
     })
 
     it('rejects unknown options and a missing username value', () => {

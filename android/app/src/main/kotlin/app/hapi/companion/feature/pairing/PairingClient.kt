@@ -16,8 +16,15 @@ interface PairingClient {
     /**
      * `POST /api/auth/login` — JWT + refresh token; 401 wrong credentials,
      * 429 rate limited, 503 `setup_required` when the hub has no account.
+     * With TOTP on, 401 `totp_required` (no code) or `invalid_totp`.
      */
-    suspend fun login(username: String, password: String): AuthResponse
+    suspend fun login(username: String, password: String, totpCode: String? = null): AuthResponse
+
+    /** `POST /api/auth/passkey/login/options` — WebAuthn request options JSON. */
+    suspend fun passkeyLoginOptions(): String
+
+    /** `POST /api/auth/passkey/login/verify` — assertion JSON in, JWT + refresh token out. */
+    suspend fun passkeyLoginVerify(authenticationResponseJson: String): AuthResponse
 }
 
 /** Builds a [PairingClient] for one candidate hub (normalized origin). */

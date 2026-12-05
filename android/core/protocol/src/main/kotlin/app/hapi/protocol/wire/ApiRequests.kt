@@ -24,6 +24,21 @@ data class LoginRequest(
     val username: String,
     val password: String,
     val client: String? = null,
+    /**
+     * Second factor when the hub has TOTP on: the 6-digit code or a recovery
+     * code. Without it the hub answers 401 `totp_required`.
+     */
+    val totpCode: String? = null,
+)
+
+/**
+ * `POST /api/auth/passkey/login/verify` (`PasskeyLoginVerifyRequestSchema`):
+ * the `AuthenticationResponseJSON` from Credential Manager, passed through.
+ */
+@Serializable
+data class PasskeyLoginVerifyRequest(
+    val response: kotlinx.serialization.json.JsonElement,
+    val client: String? = null,
 )
 
 /**

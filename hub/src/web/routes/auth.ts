@@ -9,6 +9,7 @@ import {
 import type { Store } from '../../store'
 import type { WebAppEnv } from '../middleware/auth'
 import { signWebJwt } from '../authTokens'
+import { verifySecondFactor } from './authFactors'
 import {
     ADMIN_USER_ID,
     DEFAULT_NAMESPACE,
@@ -58,6 +59,17 @@ export type AuthRouteOptions = {
 
 type AuthBindings = { requestIP?: string }
 
+/** Looser limit over all addresses, so many addresses together cannot brute-force the account. */
+export function createGlobalLoginLimiter(): LoginRateLimiter {
+    return new LoginRateLimiter({
+        windowMs: 15 * 60 * 1000,
+        maxAttempts: 300,
+        freeFailures: 20,
+        baseLockMs: 1000,
+        maxLockMs: 5 * 60 * 1000
+    })
+}
+
 export function clientAddress(c: Context, trustProxy: boolean, clientIpHeader?: string): string {
     if (clientIpHeader) {
         const value = c.req.header(clientIpHeader)?.trim()
@@ -83,18 +95,15 @@ function authUser() {
 export function createAuthRoutes(options: AuthRouteOptions): Hono<WebAppEnv> {
     const app = new Hono<WebAppEnv>()
     const limiter = options.limiter ?? new LoginRateLimiter()
-    const globalLimiter = options.globalLimiter ?? new LoginRateLimiter({
-        windowMs: 15 * 60 * 1000,
-        maxAttempts: 300,
-        freeFailures: 20,
-        baseLockMs: 1000,
-        maxLockMs: 5 * 60 * 1000
-    })
+    const globalLimiter = options.globalLimiter ?? createGlobalLoginLimiter()
     const accounts = options.store.adminAccount
 
     app.use('/auth/*', authBodyLimit())
 
-    app.get('/auth/status', (c) => c.json({ setupRequired: !accounts.hasAccount() }))
+    app.get('/auth/status', (c) => c.json({
+        setupRequired: !accounts.hasAccount(),
+        passkeys: options.store.adminMfa.listPasskeys().length > 0
+    }))
 
     app.post('/auth/login', async (c) => {
         const address = clientAddress(c, options.trustProxy ?? false, options.clientIpHeader)
@@ -127,6 +136,18 @@ export function createAuthRoutes(options: AuthRouteOptions): Hono<WebAppEnv> {
             limiter.recordFailure(address)
             globalLimiter.recordFailure(GLOBAL_LIMITER_KEY)
             return c.json({ error: INVALID_CREDENTIALS }, 401)
+        }
+        if (options.store.adminMfa.isTotpEnabled()) {
+            const code = parsed.data.totpCode?.trim()
+            if (!code) {
+                // Not a failure: the client asks for the code and sends the login again.
+                return c.json({ error: 'Two-factor code required', code: 'totp_required' }, 401)
+            }
+            if (!verifySecondFactor(options.store.adminMfa, code)) {
+                limiter.recordFailure(address)
+                globalLimiter.recordFailure(GLOBAL_LIMITER_KEY)
+                return c.json({ error: 'Invalid two-factor code', code: 'invalid_totp' }, 401)
+            }
         }
         limiter.recordSuccess(address)
         globalLimiter.recordSuccess(GLOBAL_LIMITER_KEY)

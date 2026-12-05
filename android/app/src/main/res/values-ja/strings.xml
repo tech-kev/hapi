@@ -662,6 +662,15 @@
     <string name="login_error_invalid_credentials">ユーザー名またはパスワードが正しくありません。</string>
     <string name="login_error_setup_required">この Hub には管理者アカウントがまだありません。Hub のホストで `hapi setup` を実行してからサインインしてください。</string>
     <string name="login_error_rate_limited">試行回数が多すぎます。しばらく待ってからもう一度お試しください。</string>
+    <string name="login_totp_prompt">認証アプリに表示されたコードを入力してください。</string>
+    <string name="login_totp_label">2要素認証コード</string>
+    <string name="login_totp_recovery_hint">アプリを使えない場合は、リカバリーコードも使えます。</string>
+    <string name="login_totp_invalid">コードが無効です。現在のコードを入力してください。</string>
+    <string name="login_totp_back">戻る</string>
+    <string name="login_passkey_button">パスキーでサインイン</string>
+    <string name="login_passkey_unavailable">パスキーには HTTPS のドメインのハブ URL が必要です。</string>
+    <string name="login_passkey_none">このデバイスにはこのハブのパスキーがありません。Web アプリの「設定 → アカウント」で追加してください。</string>
+    <string name="login_passkey_failed">パスキーでのサインインに失敗しました。</string>
     <string name="notice_signed_out">サインアウトされました（パスワード変更またはサインインの期限切れ）。もう一度サインインしてください。</string>
     <string name="pairing_notice_token_revoked">このデバイスのペアリングは取り消されました。Hub のアクセストークンが変更されています。続行するには、もう一度ペアリングしてください。</string>
     <string name="pairing_notice_retry_exhausted">Hub がこのデバイスのセッションを拒否し続けました。続行するには、もう一度ペアリングしてください。</string>

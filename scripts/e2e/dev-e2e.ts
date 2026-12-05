@@ -54,6 +54,7 @@ function readKeyValueFile(path: string): Record<string, string> {
 }
 
 let jwt = ''
+let refreshToken = ''
 
 async function login(): Promise<void> {
     if (!existsSync(CRED_FILE)) {
@@ -77,15 +78,24 @@ async function login(): Promise<void> {
     if (!res.ok) throw new Error(`login failed: HTTP ${res.status}`)
     const body = await res.json() as { token?: string; refreshToken?: string }
     jwt = body.token ?? ''
+    refreshToken = body.refreshToken ?? ''
     if (!jwt) throw new Error('login returned no token')
-    // Drop the refresh token again; the E2E run only needs the JWT.
-    if (body.refreshToken) {
-        await fetch(`${HUB}/api/auth/logout`, {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ refreshToken: body.refreshToken })
-        })
-    }
+}
+
+/**
+ * Signs the run out again. The JWT is bound to its sign-in (SOF-47), so it
+ * must stop working right after the logout.
+ */
+async function logout(): Promise<boolean> {
+    if (!refreshToken) return false
+    await fetch(`${HUB}/api/auth/logout`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ refreshToken })
+    })
+    refreshToken = ''
+    const after = await fetch(`${HUB}/api/sessions`, { headers: { authorization: `Bearer ${jwt}` } })
+    return after.status === 401
 }
 
 async function api<T = any>(method: string, path: string, body?: unknown): Promise<T> {
@@ -266,6 +276,7 @@ async function main(): Promise<void> {
     await login()
     if (cleanupOnly) {
         await cleanup()
+        await logout()
         return
     }
     // The runner may still be registering right after a deploy.
@@ -322,12 +333,14 @@ async function main(): Promise<void> {
 
     await api('POST', `/sessions/${sessionId}/archive`).catch(() => undefined)
 
-    const failed = results.filter((r) => !r.ok)
-    if (runDir && failed.length === 0 && !keep) {
+    const kept = results.filter((r) => !r.ok).length > 0
+    if (runDir && !kept && !keep) {
         await cleanup([runDir])
     } else if (runDir) {
         console.log(`kept ${runDir} and its sessions (remove later with --cleanup)`)
     }
+    check('f logout revokes the JWT', await logout(), 'old JWT on GET /api/sessions after logout must get 401')
+    const failed = results.filter((r) => !r.ok)
     console.log(`\nE2E ${failed.length === 0 ? 'PASSED' : 'FAILED'} (${results.length - failed.length}/${results.length})`)
     process.exit(failed.length === 0 ? 0 : 1)
 }

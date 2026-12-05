@@ -10,6 +10,11 @@ function renderAccount(api: Partial<ApiClient>, extra: { signOut?: () => Promise
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const withDefaults: Partial<ApiClient> = {
         getAuthSessions: vi.fn(async () => ({ sessions: [] })),
+        getAuthFactors: vi.fn(async () => ({
+            totp: { enabled: false, recoveryCodesLeft: 0 },
+            passkeys: [],
+            passkeyAvailability: { available: false as const, reason: 'Passkeys need the hub to be opened under a domain name over HTTPS (or localhost).' }
+        })),
         ...api
     }
     return render(
@@ -98,5 +103,33 @@ describe('AccountSettings', () => {
         fireEvent.click(screen.getAllByRole('button', { name: 'Sign out' })[0])
         await waitFor(() => expect(revokeAuthSession).toHaveBeenCalledWith('a'))
         await waitFor(() => expect(signOut).toHaveBeenCalled())
+    })
+
+    it('turns TOTP on: password, code from the app, then shows the recovery codes once', async () => {
+        let enabled = false
+        const getAuthFactors = vi.fn(async () => ({
+            totp: { enabled, recoveryCodesLeft: enabled ? 10 : 0 },
+            passkeys: [],
+            passkeyAvailability: { available: false as const, reason: 'no domain' }
+        }))
+        const startTotpSetup = vi.fn(async () => ({ secret: 'JBSWY3DPEHPK3PXP', otpauthUri: 'otpauth://totp/HAPI:admin?secret=JBSWY3DPEHPK3PXP' }))
+        const enableTotp = vi.fn(async () => {
+            enabled = true
+            return { recoveryCodes: ['aaaa-bbbb', 'cccc-dddd'] }
+        })
+        renderAccount({ getAuthFactors, startTotpSetup, enableTotp })
+
+        fireEvent.change(await screen.findByLabelText('Current password to change two-factor sign-in'), { target: { value: 'correct-horse-battery' } })
+        fireEvent.click(screen.getByRole('button', { name: 'Set up' }))
+        await waitFor(() => expect(startTotpSetup).toHaveBeenCalledWith('correct-horse-battery'))
+        expect(await screen.findByText('JBSWY3DPEHPK3PXP')).toBeInTheDocument()
+
+        fireEvent.change(screen.getByLabelText('6-digit code'), { target: { value: '123456' } })
+        fireEvent.click(screen.getByRole('button', { name: 'Turn on' }))
+        await waitFor(() => expect(enableTotp).toHaveBeenCalledWith('123456'))
+        expect(await screen.findByText('aaaa-bbbb')).toBeInTheDocument()
+        fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+        expect(await screen.findByText('On. 10 recovery codes left.')).toBeInTheDocument()
+        expect(screen.queryByText('aaaa-bbbb')).not.toBeInTheDocument()
     })
 })

@@ -676,6 +676,15 @@
     <string name="login_error_invalid_credentials">Неверное имя пользователя или пароль.</string>
     <string name="login_error_setup_required">На этом хабе ещё нет учётной записи администратора. Выполните `hapi setup` на хосте хаба, затем войдите.</string>
     <string name="login_error_rate_limited">Слишком много попыток. Подождите немного и попробуйте снова.</string>
+    <string name="login_totp_prompt">Введите код из приложения-аутентификатора.</string>
+    <string name="login_totp_label">Код двухфакторной аутентификации</string>
+    <string name="login_totp_recovery_hint">Нет доступа к приложению? Подойдёт и код восстановления.</string>
+    <string name="login_totp_invalid">Код недействителен. Введите текущий.</string>
+    <string name="login_totp_back">Назад</string>
+    <string name="login_passkey_button">Войти с ключом доступа</string>
+    <string name="login_passkey_unavailable">Для ключей доступа адрес хаба должен быть доменом с HTTPS.</string>
+    <string name="login_passkey_none">На этом устройстве нет ключа доступа для этого хаба. Добавьте его в веб-приложении: Настройки → Аккаунт.</string>
+    <string name="login_passkey_failed">Не удалось войти с ключом доступа.</string>
     <string name="notice_signed_out">Вы вышли из системы (пароль изменён или вход истёк). Войдите снова.</string>
     <string name="pairing_notice_token_revoked">Сопряжение этого устройства отозвано — токен доступа хаба изменился. Сопрягите заново, чтобы продолжить.</string>
     <string name="pairing_notice_retry_exhausted">Хаб продолжал отклонять сессию этого устройства. Сопрягите заново, чтобы продолжить.</string>

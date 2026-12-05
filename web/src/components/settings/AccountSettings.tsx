@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { ApiError } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import { AuthSessionsSettings } from '@/components/settings/AuthSessionsSettings'
+import { SecondFactorSettings } from '@/components/settings/SecondFactorSettings'
 import { useAppContext } from '@/lib/app-context'
 import { useTranslation } from '@/lib/use-translation'
 
@@ -105,6 +106,9 @@ export function AccountSettings() {
                     {t('settings.account.password.submit')}
                 </Button>
             </form>
+            <div className="border-t border-[var(--app-divider)] pt-4">
+                <SecondFactorSettings />
+            </div>
             <div className="border-t border-[var(--app-divider)] pt-4">
                 <AuthSessionsSettings />
             </div>

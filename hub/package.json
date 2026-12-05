@@ -26,6 +26,7 @@
     },
     "dependencies": {
         "@hapi/protocol": "workspace:*",
+        "@simplewebauthn/server": "^14.1.0",
         "@socket.io/bun-engine": "^0.1.0",
         "hono": "^4.11.2",
         "jose": "^6.1.3",

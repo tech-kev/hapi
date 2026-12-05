@@ -34,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.foundation.text.KeyboardOptions
 import app.hapi.companion.R
 
@@ -50,14 +51,19 @@ fun PairingScreen(
     initialHubUrl: String,
     initialUsername: String,
     onDismissNotice: () -> Unit,
-    onSignIn: (hubUrl: String, username: String, password: String) -> Unit,
+    onSignIn: (hubUrl: String, username: String, password: String, totpCode: String?) -> Unit,
     onDismissError: () -> Unit,
+    onSignInWithPasskey: (hubUrl: String, username: String) -> Unit = { _, _ -> },
+    onCancelTotp: () -> Unit = {},
 ) {
     var hubUrl by rememberSaveable { mutableStateOf(initialHubUrl) }
     var username by rememberSaveable { mutableStateOf(initialUsername) }
-    // Not saveable on purpose: the password never outlives the screen.
+    // Not saveable on purpose: the password never outlives the screen. It is
+    // kept in memory for the code step, which sends the login again.
     var password by remember { mutableStateOf("") }
+    var totpCode by remember { mutableStateOf("") }
     val validating = state is PairingUiState.Validating
+    val totpStep = state as? PairingUiState.TotpRequired
 
     Surface(modifier = Modifier.fillMaxSize()) {
         Column(
@@ -86,6 +92,7 @@ fun PairingScreen(
             )
             Spacer(modifier = Modifier.height(24.dp))
 
+            if (totpStep == null) {
             OutlinedTextField(
                 value = hubUrl,
                 onValueChange = { hubUrl = it },
@@ -129,16 +136,65 @@ fun PairingScreen(
                 ),
                 modifier = Modifier.fillMaxWidth(),
             )
+            } else {
+                Text(
+                    text = stringResource(R.string.login_totp_prompt),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = totpCode,
+                    onValueChange = { totpCode = it },
+                    label = { Text(stringResource(R.string.login_totp_label)) },
+                    singleLine = true,
+                    isError = totpStep.invalidCode,
+                    supportingText = {
+                        Text(
+                            stringResource(
+                                if (totpStep.invalidCode) R.string.login_totp_invalid else R.string.login_totp_recovery_hint,
+                            ),
+                        )
+                    },
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.None,
+                        autoCorrectEnabled = false,
+                        keyboardType = KeyboardType.Ascii,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
             Spacer(modifier = Modifier.height(24.dp))
 
             PairingStatus(state = state, onDismissError = onDismissError)
 
             Button(
-                onClick = { onSignIn(hubUrl, username, password) },
-                enabled = !validating && hubUrl.isNotBlank() && username.isNotBlank() && password.isNotEmpty(),
+                onClick = { onSignIn(hubUrl, username, password, totpCode.takeIf { totpStep != null }) },
+                enabled = !validating && hubUrl.isNotBlank() && username.isNotBlank() && password.isNotEmpty() &&
+                    (totpStep == null || totpCode.isNotBlank()),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(stringResource(R.string.login_sign_in_button))
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            if (totpStep != null) {
+                OutlinedButton(
+                    onClick = {
+                        totpCode = ""
+                        password = ""
+                        onCancelTotp()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(stringResource(R.string.login_totp_back))
+                }
+            } else {
+                OutlinedButton(
+                    onClick = { onSignInWithPasskey(hubUrl, username) },
+                    enabled = !validating && hubUrl.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(stringResource(R.string.login_passkey_button))
+                }
             }
         }
     }
@@ -215,6 +271,9 @@ internal fun pairingErrorText(error: PairingError): String = when (error) {
     PairingError.InvalidCredentials -> stringResource(R.string.login_error_invalid_credentials)
     PairingError.SetupRequired -> stringResource(R.string.login_error_setup_required)
     PairingError.RateLimited -> stringResource(R.string.login_error_rate_limited)
+    PairingError.PasskeyUnavailable -> stringResource(R.string.login_passkey_unavailable)
+    PairingError.NoPasskey -> stringResource(R.string.login_passkey_none)
+    is PairingError.PasskeyFailed -> stringResource(R.string.login_passkey_failed)
     is PairingError.Unreachable -> stringResource(R.string.pairing_error_unreachable, error.hubUrl)
     is PairingError.NotAHub -> stringResource(R.string.pairing_error_not_a_hub, error.hubUrl)
     is PairingError.ProtocolMismatch -> stringResource(

@@ -46,7 +46,7 @@ describe('admin login', () => {
     it('refuses every login until an account exists and points at hapi setup', async () => {
         const app = createApp(store)
         const status = await app.request('/api/auth/status')
-        expect(await status.json()).toEqual({ setupRequired: true })
+        expect(await status.json()).toEqual({ setupRequired: true, passkeys: false })
 
         const response = await login(app)
         expect(response.status).toBe(503)

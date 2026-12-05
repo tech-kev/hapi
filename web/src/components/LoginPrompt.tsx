@@ -6,6 +6,7 @@ import { Spinner } from '@/components/Spinner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { useTranslation } from '@/lib/use-translation'
+import { passkeysSupported, signInWithPasskey } from '@/lib/passkey'
 import type { ServerUrlResult } from '@/hooks/useServerUrl'
 
 type LoginPromptProps = {
@@ -28,6 +29,11 @@ export function LoginPrompt(props: LoginPromptProps) {
     const [username, setUsername] = useState('')
     const [password, setPassword] = useState('')
     const [setupRequired, setSetupRequired] = useState(false)
+    /** The hub has passkeys and this browser can use them. */
+    const [passkeyLogin, setPasskeyLogin] = useState(false)
+    /** Password was right; the hub wants the second factor. */
+    const [needsTotp, setNeedsTotp] = useState(false)
+    const [totpCode, setTotpCode] = useState('')
     const [isLoading, setIsLoading] = useState(false)
     const [error, setError] = useState<string | null>(null)
     const [isServerDialogOpen, setIsServerDialogOpen] = useState(false)
@@ -39,7 +45,11 @@ export function LoginPrompt(props: LoginPromptProps) {
         if (isReconnecting) return
         let cancelled = false
         new ApiClient('', { baseUrl: props.baseUrl }).getAuthStatus()
-            .then((status) => { if (!cancelled) setSetupRequired(status.setupRequired) })
+            .then((status) => {
+                if (cancelled) return
+                setSetupRequired(status.setupRequired)
+                setPasskeyLogin(Boolean(status.passkeys) && passkeysSupported())
+            })
             .catch(() => { /* the login attempt reports reachability */ })
         return () => { cancelled = true }
     }, [isReconnecting, props.baseUrl])
@@ -59,29 +69,68 @@ export function LoginPrompt(props: LoginPromptProps) {
             return
         }
 
+        const code = totpCode.trim()
+        if (needsTotp && !code) {
+            setError(t('login.totp.enterCode'))
+            return
+        }
+
         setIsLoading(true)
         setError(null)
 
         try {
             const client = new ApiClient('', { baseUrl: props.baseUrl })
-            const auth = await client.login(trimmedUsername, password)
+            const auth = await client.login(trimmedUsername, password, needsTotp ? { totpCode: code } : undefined)
             if (!props.onLogin || !auth.refreshToken) {
                 setError(t('login.error.loginUnavailable'))
                 return
             }
             setPassword('')
+            setTotpCode('')
             props.onLogin(auth.refreshToken)
         } catch (e) {
             if (e instanceof ApiError && e.code === 'setup_required') {
                 setSetupRequired(true)
                 setError(null)
+            } else if (e instanceof ApiError && e.code === 'totp_required') {
+                setNeedsTotp(true)
+                setError(null)
+            } else if (e instanceof ApiError && e.code === 'invalid_totp') {
+                setTotpCode('')
+                setError(t('login.totp.invalid'))
             } else {
                 setError(e instanceof Error ? e.message : t('login.error.authFailed'))
             }
         } finally {
             setIsLoading(false)
         }
-    }, [username, password, props, t])
+    }, [username, password, totpCode, needsTotp, props, t])
+
+    const handlePasskey = useCallback(async () => {
+        if (!props.onLogin) return
+        setIsLoading(true)
+        setError(null)
+        try {
+            const auth = await signInWithPasskey(new ApiClient('', { baseUrl: props.baseUrl }))
+            if (!auth) return
+            if (!auth.refreshToken) {
+                setError(t('login.error.loginUnavailable'))
+                return
+            }
+            props.onLogin(auth.refreshToken)
+        } catch (e) {
+            setError(e instanceof Error ? e.message : t('login.passkey.failed'))
+        } finally {
+            setIsLoading(false)
+        }
+    }, [props, t])
+
+    const leaveTotpStep = useCallback(() => {
+        setNeedsTotp(false)
+        setTotpCode('')
+        setPassword('')
+        setError(null)
+    }, [])
 
     useEffect(() => {
         if (!isServerDialogOpen) {
@@ -154,6 +203,26 @@ export function LoginPrompt(props: LoginPromptProps) {
                             {t('login.setupRequired')}
                         </div>
                     ) : null}
+                    {needsTotp ? (
+                    <div className="space-y-3">
+                        <div className="text-sm text-[var(--app-hint)] text-center">{t('login.totp.prompt')}</div>
+                        <input
+                            type="text"
+                            name="totp"
+                            inputMode="numeric"
+                            autoComplete="one-time-code"
+                            autoFocus
+                            value={totpCode}
+                            onChange={(e) => setTotpCode(e.target.value)}
+                            placeholder={t('login.totp.placeholder')}
+                            aria-label={t('login.totp.label')}
+                            spellCheck={false}
+                            disabled={isLoading}
+                            className="w-full px-3 py-2.5 rounded-lg border border-[var(--app-border)] bg-[var(--app-bg)] text-[var(--app-fg)] text-center tracking-widest placeholder:text-[var(--app-hint)] placeholder:tracking-normal focus:outline-none focus:ring-2 focus:ring-[var(--app-button)] focus:border-transparent disabled:opacity-50"
+                        />
+                        <div className="text-xs text-[var(--app-hint)] text-center">{t('login.totp.recoveryHint')}</div>
+                    </div>
+                    ) : (
                     <div className="space-y-3">
                         <input
                             type="text"
@@ -180,6 +249,7 @@ export function LoginPrompt(props: LoginPromptProps) {
                             className="w-full px-3 py-2.5 rounded-lg border border-[var(--app-border)] bg-[var(--app-bg)] text-[var(--app-fg)] placeholder:text-[var(--app-hint)] focus:outline-none focus:ring-2 focus:ring-[var(--app-button)] focus:border-transparent disabled:opacity-50"
                         />
                     </div>
+                    )}
 
                     {displayError && (
                         <div className="text-sm text-red-500 text-center">
@@ -200,7 +270,7 @@ export function LoginPrompt(props: LoginPromptProps) {
 
                     <button
                         type="submit"
-                        disabled={isLoading || !username.trim() || !password}
+                        disabled={isLoading || !username.trim() || !password || (needsTotp && !totpCode.trim())}
                         aria-busy={isLoading}
                         className="w-full py-2.5 rounded-lg bg-[var(--app-button)] text-[var(--app-button-text)] font-medium disabled:opacity-50 hover:opacity-90 transition-opacity inline-flex items-center justify-center gap-2"
                     >
@@ -213,6 +283,18 @@ export function LoginPrompt(props: LoginPromptProps) {
                             submitLabel
                         )}
                     </button>
+
+                    {needsTotp ? (
+                        <Button type="button" variant="secondary" className="w-full" onClick={leaveTotpStep} disabled={isLoading}>
+                            {t('login.totp.back')}
+                        </Button>
+                    ) : null}
+
+                    {passkeyLogin && !needsTotp ? (
+                        <Button type="button" variant="secondary" className="w-full" onClick={() => void handlePasskey()} disabled={isLoading}>
+                            {t('login.passkey.submit')}
+                        </Button>
+                    ) : null}
 
                 </form>}
 

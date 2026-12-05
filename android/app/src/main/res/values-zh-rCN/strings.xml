@@ -662,6 +662,15 @@
     <string name="login_error_invalid_credentials">用户名或密码错误。</string>
     <string name="login_error_setup_required">此 hub 尚未设置管理员账户。请先在 hub 主机上运行 `hapi setup`，然后登录。</string>
     <string name="login_error_rate_limited">尝试次数过多，请稍后再试。</string>
+    <string name="login_totp_prompt">请输入身份验证器应用中的验证码。</string>
+    <string name="login_totp_label">双重验证码</string>
+    <string name="login_totp_recovery_hint">无法使用应用？也可以输入恢复码。</string>
+    <string name="login_totp_invalid">验证码无效，请输入当前验证码。</string>
+    <string name="login_totp_back">返回</string>
+    <string name="login_passkey_button">使用通行密钥登录</string>
+    <string name="login_passkey_unavailable">通行密钥要求 Hub 地址是使用 HTTPS 的域名。</string>
+    <string name="login_passkey_none">此设备上没有该 Hub 的通行密钥。请在网页版的“设置 → 账户”中添加。</string>
+    <string name="login_passkey_failed">通行密钥登录失败。</string>
     <string name="notice_signed_out">您已退出登录（密码已修改或登录已过期）。请重新登录。</string>
     <string name="pairing_notice_token_revoked">此设备的配对已被撤销 — hub 的访问令牌已更改。请重新配对以继续。</string>
     <string name="pairing_notice_retry_exhausted">Hub 持续拒绝此设备的会话。请重新配对以继续。</string>

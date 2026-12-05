@@ -174,3 +174,58 @@ describe('LoginPrompt redirected hub requests', () => {
         expect(screen.queryByRole('button', { name: /^Open / })).not.toBeInTheDocument()
     })
 })
+
+describe('LoginPrompt two-factor step', () => {
+    let originalFetch: typeof globalThis.fetch
+
+    beforeEach(() => {
+        originalFetch = globalThis.fetch
+        Object.defineProperty(window, 'localStorage', {
+            value: { getItem: vi.fn(() => 'en'), setItem: vi.fn(), removeItem: vi.fn(), clear: vi.fn(), key: vi.fn(() => null), length: 0 },
+            configurable: true,
+        })
+    })
+
+    afterEach(() => {
+        globalThis.fetch = originalFetch
+    })
+
+    it('asks for the code after a correct password and sends it with the login', async () => {
+        const bodies: Array<Record<string, unknown>> = []
+        globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+            const url = String(input)
+            if (url.endsWith('/api/auth/status')) {
+                return new Response(JSON.stringify({ setupRequired: false, passkeys: false }), { status: 200 })
+            }
+            const body = JSON.parse(String(init?.body)) as Record<string, unknown>
+            bodies.push(body)
+            if (!body.totpCode) {
+                return new Response(JSON.stringify({ error: 'Two-factor code required', code: 'totp_required' }), { status: 401 })
+            }
+            if (body.totpCode !== '123456') {
+                return new Response(JSON.stringify({ error: 'Invalid two-factor code', code: 'invalid_totp' }), { status: 401 })
+            }
+            return new Response(JSON.stringify({ token: 'jwt', refreshToken: 'refresh-1', user: { id: 1 } }), { status: 200 })
+        }) as typeof fetch
+        const onLogin = vi.fn()
+        renderWithProviders(
+            <LoginPrompt baseUrl="https://hub.example.com" serverUrl={null} setServerUrl={vi.fn()} clearServerUrl={vi.fn()} onLogin={onLogin} />
+        )
+
+        fireEvent.change(screen.getByPlaceholderText('Username'), { target: { value: 'admin' } })
+        fireEvent.change(screen.getByPlaceholderText('Password'), { target: { value: 'correct-horse-battery' } })
+        fireEvent.click(screen.getByRole('button', { name: 'Sign In' }))
+
+        const codeInput = await screen.findByLabelText('Two-factor code')
+        expect(screen.queryByPlaceholderText('Password')).not.toBeInTheDocument()
+        fireEvent.change(codeInput, { target: { value: '000000' } })
+        fireEvent.click(screen.getByRole('button', { name: 'Sign In' }))
+        expect(await screen.findByText('The code is not valid. Try the current one.')).toBeInTheDocument()
+
+        fireEvent.change(screen.getByLabelText('Two-factor code'), { target: { value: '123456' } })
+        fireEvent.click(screen.getByRole('button', { name: 'Sign In' }))
+        await vi.waitFor(() => expect(onLogin).toHaveBeenCalledWith('refresh-1'))
+        expect(bodies.at(-1)).toMatchObject({ username: 'admin', password: 'correct-horse-battery', totpCode: '123456' })
+        expect(screen.queryByRole('button', { name: 'Sign in with a passkey' })).not.toBeInTheDocument()
+    })
+})

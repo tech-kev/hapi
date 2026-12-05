@@ -186,6 +186,10 @@ dependencies {
     // FCM push + notification actions (B-M4a). firebase-messaging is always on
     // the classpath; whether it *activates* depends on google-services.json
     // (conditional plugin above) — PushBinding gates every use at runtime.
+    // Passkey sign-in (SOF-48): Credential Manager, RP ID = the hub's domain.
+    implementation(libs.androidx.credentials)
+    implementation(libs.androidx.credentials.play.services.auth)
+
     implementation(libs.firebase.messaging)
     implementation(libs.androidx.work.runtime.ktx)
     constraints {

@@ -23,7 +23,7 @@ describe('migration v38 → v39 (admin account)', () => {
                 store.adminAccount.setAccount('admin', 'hash')
                 expect(store.adminAccount.getAccount()?.username).toBe('admin')
                 const version = (store as unknown as { db: Database }).db.prepare('PRAGMA user_version').get() as { user_version: number }
-                expect(version.user_version).toBe(39)
+                expect(version.user_version).toBe(40)
                 const redirects = (store as unknown as { db: Database }).db.prepare('SELECT COUNT(*) AS n FROM session_redirects').get() as { n: number }
                 expect(redirects.n).toBe(1)
             } finally {

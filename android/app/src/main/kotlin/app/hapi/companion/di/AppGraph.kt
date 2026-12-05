@@ -185,8 +185,11 @@ class AppGraph(context: Context) {
         val api = HapiApi(hubUrl = hubUrl, client = pairingHttpClient)
         object : PairingClient {
             override suspend fun health(): HubHealthResponse = api.health()
-            override suspend fun login(username: String, password: String): AuthResponse =
-                api.login(username, password)
+            override suspend fun login(username: String, password: String, totpCode: String?): AuthResponse =
+                api.login(username, password, totpCode)
+            override suspend fun passkeyLoginOptions(): String = api.passkeyLoginOptions()
+            override suspend fun passkeyLoginVerify(authenticationResponseJson: String): AuthResponse =
+                api.passkeyLoginVerify(authenticationResponseJson)
         }
     }
 

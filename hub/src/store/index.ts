@@ -17,6 +17,7 @@ import { SessionRedirectStore } from './sessionRedirectStore'
 import { SessionStore } from './sessionStore'
 import { PASSKEY_CREDENTIALS_TABLE_SQL } from './passkeyStore'
 import { ADMIN_AUTH_TABLES_SQL, AdminAccountStore } from './adminAccountStore'
+import { ADMIN_MFA_TABLES_SQL, AdminMfaStore } from './adminMfaStore'
 import { TurnStore } from './turnStore'
 import { UsageStore } from './usageStore'
 import {
@@ -50,7 +51,7 @@ export { TurnStore } from './turnStore'
 export type { SessionTurn, SessionTurnEndReason, SessionTurnTrigger } from './turns'
 export { UsageStore } from './usageStore'
 
-const SCHEMA_VERSION: number = 39
+const SCHEMA_VERSION: number = 40
 const REQUIRED_TABLES = [
     'sessions',
     'machines',
@@ -72,7 +73,9 @@ const REQUIRED_TABLES = [
     'session_redirects',
     'passkey_credentials',
     'admin_account',
-    'auth_refresh_tokens'
+    'auth_refresh_tokens',
+    'admin_totp',
+    'admin_recovery_codes'
 ] as const
 
 export class Store {
@@ -90,6 +93,7 @@ export class Store {
     readonly sessionRedirects: SessionRedirectStore
     readonly usage: UsageStore
     readonly adminAccount: AdminAccountStore
+    readonly adminMfa: AdminMfaStore
     readonly turns: TurnStore
 
     /**
@@ -146,6 +150,7 @@ export class Store {
         this.sessionRedirects = new SessionRedirectStore(this.db)
         this.usage = new UsageStore(this.db)
         this.adminAccount = new AdminAccountStore(this.db)
+        this.adminMfa = new AdminMfaStore(this.db)
         this.turns = new TurnStore(this.db)
     }
 
@@ -395,7 +400,8 @@ export class Store {
             // #1489 wake-on-terminal at v33→v34; session_redirects at v34→v35;
             // passkey_credentials at v35→v36; null run_id backfill at v36→v37;
             // per-device push preferences_json at v37→v38;
-            // fork: admin account + refresh tokens at v38→v39
+            // fork: admin account + refresh tokens at v38→v39;
+            // fork: TOTP + recovery codes at v39→v40
             // (jobs remapped again after upstream took 28/29/30).
             21: () => this.migrateFromV21ToV22(),
             22: () => this.migrateFromV22ToV23(),
@@ -415,6 +421,7 @@ export class Store {
             36: () => this.migrateFromV36ToV37(),
             37: () => this.migrateFromV37ToV38(),
             38: () => this.migrateFromV38ToV39(),
+            39: () => this.migrateFromV39ToV40(),
         }
 
         if (currentVersion !== 0 && (currentVersion > SCHEMA_VERSION || !stepMigrations[currentVersion])) {
@@ -448,6 +455,7 @@ export class Store {
             this.migrateFromV36ToV37()
             this.migrateFromV37ToV38()
             this.migrateFromV38ToV39()
+            this.migrateFromV39ToV40()
         } else {
             for (let v = currentVersion; v < SCHEMA_VERSION; v++) {
                 const step = stepMigrations[v]
@@ -635,6 +643,8 @@ export class Store {
             ${PASSKEY_CREDENTIALS_TABLE_SQL}
 
             ${ADMIN_AUTH_TABLES_SQL}
+
+            ${ADMIN_MFA_TABLES_SQL}
 
             CREATE TABLE IF NOT EXISTS usage_events (
                 session_id TEXT NOT NULL,
@@ -1424,6 +1434,13 @@ export class Store {
      */
     private migrateFromV38ToV39(): void {
         this.db.exec(ADMIN_AUTH_TABLES_SQL)
+    }
+
+    /**
+     * v39→v40 (fork, SOF-48): TOTP second factor and recovery codes.
+     */
+    private migrateFromV39ToV40(): void {
+        this.db.exec(ADMIN_MFA_TABLES_SQL)
     }
 
     private ensureUsageScanParserVersion(): void {

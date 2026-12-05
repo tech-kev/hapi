@@ -19,6 +19,19 @@ the password. A 401 refreshes the JWT once (`POST /api/auth/refresh`); a
 rejected refresh token (logout, password change, expiry) returns to the
 sign-in screen. Sign-out revokes the refresh token on the hub.
 
+With two-factor sign-in on, the hub answers the password with 401
+`totp_required`; the screen then asks for the authenticator code (or a
+recovery code) and sends the login again. The password stays in memory only
+for that step.
+
+"Sign in with a passkey" uses Credential Manager (Android 9+). The RP ID is the
+hub's domain, so the hub URL must be a domain over HTTPS. Passkeys are created
+in the web app (Settings → Account) and reach the phone through the password
+manager's sync. The hub serves `/.well-known/assetlinks.json` for
+`de.techkev.hapi` and `de.techkev.hapi.dev` with the release signing
+certificate; a build signed with another key needs `HAPI_ANDROID_CERT_SHA256`
+on the hub.
+
 HTTPS is required, except for loopback hubs in the dev flavor
 (`127.0.0.1`, `localhost`, `10.0.2.2`; see
 `app/src/dev/res/xml/network_security_config.xml`). On a phone, reach the dev

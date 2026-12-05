@@ -662,6 +662,15 @@
     <string name="login_error_invalid_credentials">Wrong username or password.</string>
     <string name="login_error_setup_required">This hub has no admin account yet. Run `hapi setup` on the hub host, then sign in.</string>
     <string name="login_error_rate_limited">Too many attempts. Wait a moment and try again.</string>
+    <string name="login_totp_prompt">Enter the code from your authenticator app.</string>
+    <string name="login_totp_label">Two-factor code</string>
+    <string name="login_totp_recovery_hint">No access to the app? A recovery code works too.</string>
+    <string name="login_totp_invalid">The code is not valid. Use the current one.</string>
+    <string name="login_totp_back">Back</string>
+    <string name="login_passkey_button">Sign in with a passkey</string>
+    <string name="login_passkey_unavailable">Passkeys need the hub URL to be a domain over HTTPS.</string>
+    <string name="login_passkey_none">No passkey for this hub on this device. Add one in the web app under Settings → Account.</string>
+    <string name="login_passkey_failed">Passkey sign-in failed.</string>
     <string name="notice_signed_out">You were signed out (password changed or sign-in expired). Please sign in again.</string>
     <string name="pairing_notice_token_revoked">This device’s pairing was revoked — the hub’s access token changed. Pair again to continue.</string>
     <string name="pairing_notice_retry_exhausted">The hub kept rejecting this device’s session. Pair again to continue.</string>

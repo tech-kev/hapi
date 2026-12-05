@@ -3,6 +3,8 @@
 
 package app.hapi.companion.feature.pairing
 
+import app.hapi.companion.feature.passkey.PasskeyCeremonyException
+import app.hapi.companion.feature.passkey.PasskeyPlatform
 import app.hapi.data.api.ApiError
 import app.hapi.data.auth.HubRegistry
 import app.hapi.data.auth.InMemoryCredentialStore
@@ -36,7 +38,15 @@ private class FakePairingClient : PairingClient {
     var loginResult: (String, String) -> AuthResponse =
         { _, _ -> AuthResponse(token = "jwt-1", refreshToken = "refresh-1", user = AuthUser(id = 1)) }
 
+    /** Hub with TOTP on: logins without the right code fail like the real hub. */
+    var requiredTotp: String? = null
+    var passkeyOptions: () -> String = { """{"challenge":"c1","rpId":"hub.example"}""" }
+    var passkeyVerify: (String) -> AuthResponse =
+        { AuthResponse(token = "jwt-pk", refreshToken = "refresh-pk", user = AuthUser(id = 1)) }
+
     val loginCalls = mutableListOf<Pair<String, String>>()
+    val totpCodes = mutableListOf<String?>()
+    val verifiedAssertions = mutableListOf<String>()
     var healthCalls = 0
 
     override suspend fun health(): HubHealthResponse {
@@ -44,9 +54,30 @@ private class FakePairingClient : PairingClient {
         return healthResult()
     }
 
-    override suspend fun login(username: String, password: String): AuthResponse {
+    override suspend fun login(username: String, password: String, totpCode: String?): AuthResponse {
         loginCalls += username to password
+        totpCodes += totpCode
+        requiredTotp?.let { expected ->
+            if (totpCode == null) throw ApiError(status = 401, code = "totp_required", message = "Two-factor code required")
+            if (totpCode != expected) throw ApiError(status = 401, code = "invalid_totp", message = "Invalid two-factor code")
+        }
         return loginResult(username, password)
+    }
+
+    override suspend fun passkeyLoginOptions(): String = passkeyOptions()
+
+    override suspend fun passkeyLoginVerify(authenticationResponseJson: String): AuthResponse {
+        verifiedAssertions += authenticationResponseJson
+        return passkeyVerify(authenticationResponseJson)
+    }
+}
+
+/** Scripted Credential Manager: records the options it got, then answers or throws. */
+private class FakePasskeyPlatform(var result: (String) -> String) : PasskeyPlatform {
+    val requests = mutableListOf<String>()
+    override suspend fun getPasskey(requestJson: String): String {
+        requests += requestJson
+        return result(requestJson)
     }
 }
 
@@ -143,5 +174,81 @@ class PairingViewModelTest {
         val state = assertIs<PairingUiState.Error>(viewModel.state.value)
         assertIs<PairingError.ProtocolMismatch>(state.error)
         assertTrue(client.loginCalls.isEmpty())
+    }
+
+    @Test
+    fun `TOTP on - asks for the code, retries with it, and keeps the code step after a wrong one`() = runTest(dispatcher) {
+        val (viewModel, registry) = newViewModel()
+        client.requiredTotp = "123456"
+
+        viewModel.signIn(HUB, "admin", "correct-horse-battery")
+        advanceUntilIdle()
+        assertEquals(PairingUiState.TotpRequired(), viewModel.state.value)
+        assertNull(credentialStore.get(HUB))
+
+        viewModel.signIn(HUB, "admin", "correct-horse-battery", " 000000 ")
+        advanceUntilIdle()
+        assertEquals(PairingUiState.TotpRequired(invalidCode = true), viewModel.state.value)
+
+        viewModel.signIn(HUB, "admin", "correct-horse-battery", "123456")
+        advanceUntilIdle()
+        assertEquals(PairingUiState.Success(HUB), viewModel.state.value)
+        assertEquals(listOf(null, "000000", "123456"), client.totpCodes)
+        assertEquals("refresh-1", credentialStore.get(HUB)?.refreshToken)
+        assertEquals(HUB, registry.state.value.activeHubUrl)
+    }
+
+    @Test
+    fun `cancelling the code step goes back to the password form`() = runTest(dispatcher) {
+        val (viewModel, _) = newViewModel()
+        client.requiredTotp = "123456"
+        viewModel.signIn(HUB, "admin", "pw")
+        advanceUntilIdle()
+        viewModel.cancelTotp()
+        assertEquals(PairingUiState.Idle, viewModel.state.value)
+    }
+
+    @Test
+    fun `passkey sign-in hands the hub options to Credential Manager and stores the result`() = runTest(dispatcher) {
+        val (viewModel, registry) = newViewModel()
+        val platform = FakePasskeyPlatform { """{"id":"cred","type":"public-key"}""" }
+
+        viewModel.signInWithPasskey("$HUB/", " admin ", platform)
+        advanceUntilIdle()
+
+        assertEquals(PairingUiState.Success(HUB), viewModel.state.value)
+        assertEquals(listOf("""{"challenge":"c1","rpId":"hub.example"}"""), platform.requests)
+        assertEquals(listOf("""{"id":"cred","type":"public-key"}"""), client.verifiedAssertions)
+        assertEquals("refresh-pk", credentialStore.get(HUB)?.refreshToken)
+        assertEquals("admin", credentialStore.get(HUB)?.username)
+        assertTrue(client.loginCalls.isEmpty())
+        assertEquals(HUB, registry.state.value.activeHubUrl)
+    }
+
+    @Test
+    fun `passkey failures map to errors, a dismissed sheet is silent`() = runTest(dispatcher) {
+        val (viewModel, _) = newViewModel()
+
+        viewModel.signInWithPasskey(HUB, "", FakePasskeyPlatform { throw PasskeyCeremonyException.Cancelled() })
+        advanceUntilIdle()
+        assertEquals(PairingUiState.Idle, viewModel.state.value)
+
+        viewModel.signInWithPasskey(HUB, "", FakePasskeyPlatform { throw PasskeyCeremonyException.NoCredential() })
+        advanceUntilIdle()
+        assertEquals(PairingUiState.Error(PairingError.NoPasskey), viewModel.state.value)
+        viewModel.dismissError()
+
+        client.passkeyOptions = { throw ApiError(status = 400, code = "passkey_unavailable", message = "needs a domain") }
+        viewModel.signInWithPasskey(HUB, "", FakePasskeyPlatform { "{}" })
+        advanceUntilIdle()
+        assertEquals(PairingUiState.Error(PairingError.PasskeyUnavailable), viewModel.state.value)
+        viewModel.dismissError()
+
+        client.passkeyOptions = { "{}" }
+        client.passkeyVerify = { throw ApiError(status = 401, code = "passkey_invalid", message = "nope") }
+        viewModel.signInWithPasskey(HUB, "", FakePasskeyPlatform { "{}" })
+        advanceUntilIdle()
+        assertEquals(PairingUiState.Error(PairingError.PasskeyFailed("passkey_invalid")), viewModel.state.value)
+        assertNull(credentialStore.get(HUB))
     }
 }

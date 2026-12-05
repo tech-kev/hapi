@@ -662,6 +662,15 @@
     <string name="login_error_invalid_credentials">Benutzername oder Passwort falsch.</string>
     <string name="login_error_setup_required">Dieser Hub hat noch kein Admin-Konto. Führe `hapi setup` auf dem Hub-Host aus und melde dich dann an.</string>
     <string name="login_error_rate_limited">Zu viele Versuche. Warte kurz und versuche es erneut.</string>
+    <string name="login_totp_prompt">Gib den Code aus deiner Authenticator-App ein.</string>
+    <string name="login_totp_label">Zwei-Faktor-Code</string>
+    <string name="login_totp_recovery_hint">Kein Zugriff auf die App? Ein Wiederherstellungscode geht auch.</string>
+    <string name="login_totp_invalid">Der Code ist ungültig. Nimm den aktuellen.</string>
+    <string name="login_totp_back">Zurück</string>
+    <string name="login_passkey_button">Mit Passkey anmelden</string>
+    <string name="login_passkey_unavailable">Passkeys brauchen als Hub-URL eine Domain mit HTTPS.</string>
+    <string name="login_passkey_none">Auf diesem Gerät gibt es keinen Passkey für diesen Hub. Lege einen in der Web-App unter Einstellungen → Konto an.</string>
+    <string name="login_passkey_failed">Anmeldung mit Passkey fehlgeschlagen.</string>
     <string name="notice_signed_out">Du wurdest abgemeldet (Passwort geändert oder Anmeldung abgelaufen). Bitte melde dich erneut an.</string>
     <string name="pairing_notice_token_revoked">Die Kopplung dieses Geräts wurde widerrufen – das Zugriffstoken des Hubs hat sich geändert. Koppel erneut, um fortzufahren.</string>
     <string name="pairing_notice_retry_exhausted">Der Hub hat die Sitzung dieses Geräts wiederholt abgelehnt. Koppel erneut, um fortzufahren.</string>

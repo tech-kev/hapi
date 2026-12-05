@@ -22,6 +22,7 @@ import app.hapi.protocol.wire.GrokModelsResponse
 import app.hapi.protocol.wire.HapiJson
 import app.hapi.protocol.wire.HubHealthResponse
 import app.hapi.protocol.wire.LoginRequest
+import app.hapi.protocol.wire.PasskeyLoginVerifyRequest
 import app.hapi.protocol.wire.RefreshRequest
 import app.hapi.protocol.wire.ListDirectoryResponse
 import app.hapi.protocol.wire.MachineListDirectoryRequest
@@ -193,11 +194,32 @@ class HapiApi internal constructor(
      * and the refresh token the app stores (never the password). 401 = wrong
      * credentials, 429 = rate limited, 503 `setup_required` = no account yet.
      */
-    suspend fun login(username: String, password: String): AuthResponse =
+    suspend fun login(username: String, password: String, totpCode: String? = null): AuthResponse =
         request(
             "POST",
             url("api", "auth", "login").build(),
-            LoginRequest(username = username, password = password, client = "android").toJsonBody(),
+            LoginRequest(username = username, password = password, client = "android", totpCode = totpCode).toJsonBody(),
+            authClient,
+        )
+
+    /**
+     * `POST /api/auth/passkey/login/options` — WebAuthn request options for
+     * Credential Manager, as JSON text. 400 `passkey_unavailable` when the hub
+     * URL is not a domain over HTTPS.
+     */
+    suspend fun passkeyLoginOptions(): String =
+        request<JsonObject>("POST", url("api", "auth", "passkey", "login", "options").build(), jsonBody(JsonObject(emptyMap())), authClient)
+            .toString()
+
+    /** `POST /api/auth/passkey/login/verify` — trades the passkey assertion for a JWT + refresh token. */
+    suspend fun passkeyLoginVerify(authenticationResponseJson: String): AuthResponse =
+        request(
+            "POST",
+            url("api", "auth", "passkey", "login", "verify").build(),
+            PasskeyLoginVerifyRequest(
+                response = HapiJson.parseToJsonElement(authenticationResponseJson),
+                client = "android",
+            ).toJsonBody(),
             authClient,
         )
 

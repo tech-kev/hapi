@@ -21,6 +21,34 @@ printf '%s\n' "$PW" | hapi setup --username admin --password-stdin   # scripts
 Until an account exists, login answers `503 setup_required` and the web/app
 sign-in screens show a hint to run `hapi setup`.
 
+## Two-factor sign-in and passkeys
+
+Settings → General → Account has two optional factors:
+
+- **TOTP:** after the password, login also asks for the 6-digit code of an
+  authenticator app. Setup shows a QR code and ten one-time recovery codes;
+  a recovery code works in place of the app code. Each code works once.
+- **Passkeys:** sign-in without password or code (the passkey checks the
+  user itself). The relying party is the hub's own domain, so passkeys only
+  work when the hub is opened under a domain over HTTPS (or `localhost`), not
+  by LAN IP. A passkey belongs to the domain it was created on.
+
+Turning TOTP on or off, new recovery codes and adding a passkey need the
+password again.
+
+Emergency access from the hub host (signs out every client, keeps the password):
+
+```bash
+hapi setup --disable-2fa        # authenticator lost
+hapi setup --remove-passkeys    # remove every passkey
+```
+
+The Android app uses passkeys of the hub's domain through Credential Manager.
+For that the hub serves `/.well-known/assetlinks.json` for the fork's app ids
+and release signing certificate. Override with `HAPI_ANDROID_CERT_SHA256`
+(SHA-256 fingerprints, comma separated) and `HAPI_ANDROID_PACKAGES` for a build
+signed with another key.
+
 ## Login endpoints
 
 - `POST /api/auth/login` `{ username, password }` → `{ token, refreshToken, user }`
@@ -28,7 +56,13 @@ sign-in screens show a hint to run `hapi setup`.
 - `POST /api/auth/logout` `{ refreshToken }` revokes that refresh token
 - `POST /api/auth/password` (JWT) `{ currentPassword, newPassword }` revokes all
   refresh tokens and returns a new one for the caller
-- `GET /api/auth/status` → `{ setupRequired }`
+- `GET /api/auth/status` → `{ setupRequired, passkeys }`
+- With TOTP on, `POST /api/auth/login` needs `totpCode` (6 digits or a recovery
+  code); without it the answer is 401 `totp_required`, a wrong one 401 `invalid_totp`
+- `POST /api/auth/passkey/login/options` → WebAuthn request options;
+  `POST /api/auth/passkey/login/verify` `{ response, client? }` → `{ token, refreshToken, user }`
+- (JWT) `GET /api/auth/factors`, `POST /api/auth/totp/setup|enable|disable|recovery-codes`,
+  `POST /api/auth/passkeys/register/options|verify`, `DELETE /api/auth/passkeys/:id`
 - `GET /api/auth/sessions` (JWT) → `{ sessions: [{ id, client, createdAt, lastUsedAt, expiresAt, current }] }`,
   one entry per signed-in browser or app
 - `DELETE /api/auth/sessions/:id` (JWT) signs that client out
