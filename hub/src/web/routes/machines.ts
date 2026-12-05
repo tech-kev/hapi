@@ -16,6 +16,7 @@ import {
 import { getPermissionModesForFlavor } from '@hapi/protocol/modes'
 import { RPC_TARGET_MISSING_ERROR_CODE } from '@hapi/protocol/rpcMethods'
 import { readPeerSpawnDefaults } from '../../config/peerSpawnDefaults'
+import { getSettingsFile, updateSettings } from '../../config/settings'
 import type { Machine, SyncEngine } from '../../sync/syncEngine'
 import { RpcTargetMissingError } from '../../sync/rpcGateway'
 import type { WebAppEnv } from '../middleware/auth'
@@ -59,6 +60,23 @@ async function loadPeerSpawnDefaultsForSpawn(
         return await readPeerSpawnDefaults(options.dataDir)
     }
     return null
+}
+
+/** A deleted folder leaves no archive flag or folder instructions behind (SOF-20/22). */
+async function forgetFolderSettings(dataDir: string, path: string): Promise<void> {
+    const folder = path.length > 1 ? path.replace(/\/+$/, '') : path
+    const inside = (candidate: string) => candidate === folder || candidate.startsWith(`${folder}/`)
+    await updateSettings(getSettingsFile(dataDir), (current) => {
+        const archived = (current.archivedFolders ?? []).filter((candidate) => !inside(candidate))
+        const prompts = Object.fromEntries(Object.entries(current.folderPrompts ?? {}).filter(([candidate]) => !inside(candidate)))
+        const changed = archived.length !== (current.archivedFolders ?? []).length
+            || Object.keys(prompts).length !== Object.keys(current.folderPrompts ?? {}).length
+        return {
+            settings: { ...current, archivedFolders: archived, folderPrompts: prompts },
+            result: undefined,
+            write: changed
+        }
+    })
 }
 
 export function createMachinesRoutes(
@@ -421,6 +439,9 @@ export function createMachinesRoutes(
         }
         try {
             const result = await engine.deleteMachineDirectoryWithSessions(machineId, c.get('namespace'), path)
+            if (result.success && options?.dataDir) {
+                await forgetFolderSettings(options.dataDir, path).catch(() => {})
+            }
             return c.json(result, result.success ? 200 : 409)
         } catch (error) {
             return c.json({ success: false, error: error instanceof Error ? error.message : 'Failed to delete directory' }, 500)
