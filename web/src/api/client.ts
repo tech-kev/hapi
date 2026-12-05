@@ -407,6 +407,11 @@ export class ApiClient {
         await this.request<{ ok: boolean }>(`/api/auth/passkeys/${encodeURIComponent(id)}`, { method: 'DELETE' })
     }
 
+    /** Sign out every browser and app, this one included. */
+    async revokeAllAuthSessions(): Promise<void> {
+        await this.request<{ ok: boolean }>('/api/auth/sessions', { method: 'DELETE' })
+    }
+
     /** Sign a browser or app out on the hub; its tokens stop working at once. */
     async revokeAuthSession(id: string): Promise<void> {
         await this.request<{ ok: boolean }>(`/api/auth/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' })

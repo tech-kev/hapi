@@ -210,6 +210,23 @@ describe('admin login', () => {
         expect((await whoami(b.token)).status).toBe(401)
     })
 
+    it('signs out every device at once, the caller included', async () => {
+        store.adminAccount.setAccount('admin', await hashPassword(PASSWORD))
+        const app = createApp(store)
+        const whoami = (token: string) => app.request('/api/whoami', { headers: { authorization: `Bearer ${token}` } })
+        const a = await (await login(app)).json() as { token: string; refreshToken: string }
+        const b = await (await login(app)).json() as { token: string; refreshToken: string }
+
+        expect((await app.request('/api/auth/sessions', { method: 'DELETE' })).status).toBe(401)
+        const all = await app.request('/api/auth/sessions', { method: 'DELETE', headers: { authorization: `Bearer ${a.token}` } })
+        expect(await all.json()).toEqual({ ok: true, revoked: 2 })
+        for (const s of [a, b]) {
+            expect((await whoami(s.token)).status).toBe(401)
+            expect((await post(app, '/api/auth/refresh', { refreshToken: s.refreshToken })).status).toBe(401)
+        }
+        expect((await login(app)).status).toBe(200)
+    })
+
     it('rejects a validly signed JWT without a bound sign-in', async () => {
         store.adminAccount.setAccount('admin', await hashPassword(PASSWORD))
         const app = createApp(store)

@@ -66,6 +66,7 @@ signed with another key.
 - `GET /api/auth/sessions` (JWT) → `{ sessions: [{ id, client, createdAt, lastUsedAt, expiresAt, current }] }`,
   one entry per signed-in browser or app
 - `DELETE /api/auth/sessions/:id` (JWT) signs that client out
+- `DELETE /api/auth/sessions` (JWT) signs out every client, the caller included
 
 Every web JWT carries the id of the sign-in (refresh token) it came from as
 `sid`. The hub rejects a JWT whose sign-in no longer exists, so logout, signing

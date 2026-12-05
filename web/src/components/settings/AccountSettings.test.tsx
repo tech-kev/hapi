@@ -105,6 +105,23 @@ describe('AccountSettings', () => {
         await waitFor(() => expect(signOut).toHaveBeenCalled())
     })
 
+    it('signs out everywhere after a confirmation, this browser included', async () => {
+        const now = Date.now()
+        const getAuthSessions = vi.fn(async () => ({ sessions: [
+            { id: 'a', client: 'Web · Firefox · Linux', createdAt: now, lastUsedAt: now, expiresAt: now + 1000, current: true },
+            { id: 'b', client: 'android', createdAt: now, lastUsedAt: now, expiresAt: now + 1000, current: false }
+        ] }))
+        const revokeAllAuthSessions = vi.fn(async () => {})
+        const signOut = vi.fn(async () => {})
+        renderAccount({ getAuthSessions, revokeAllAuthSessions }, { signOut })
+
+        fireEvent.click(await screen.findByRole('button', { name: 'Sign out everywhere' }))
+        expect(revokeAllAuthSessions).not.toHaveBeenCalled()
+        fireEvent.click(screen.getByRole('button', { name: 'Yes, sign out everywhere' }))
+        await waitFor(() => expect(revokeAllAuthSessions).toHaveBeenCalled())
+        await waitFor(() => expect(signOut).toHaveBeenCalled())
+    })
+
     it('turns TOTP on: password, code from the app, then shows the recovery codes once', async () => {
         let enabled = false
         const getAuthFactors = vi.fn(async () => ({

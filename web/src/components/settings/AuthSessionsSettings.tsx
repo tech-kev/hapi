@@ -16,6 +16,7 @@ export function AuthSessionsSettings() {
     const { api, signOut } = useAppContext()
     const queryClient = useQueryClient()
     const [busyId, setBusyId] = useState<string | null>(null)
+    const [confirmAll, setConfirmAll] = useState(false)
     const [error, setError] = useState<string | null>(null)
     const query = useQuery({
         queryKey: queryKeys.authSessions,
@@ -35,6 +36,19 @@ export function AuthSessionsSettings() {
         } catch (e) {
             setError(apiErrorMessage(e, t('settings.account.sessions.revokeFailed')))
         } finally {
+            setBusyId(null)
+        }
+    }
+
+    const revokeAll = async () => {
+        setError(null)
+        setBusyId('*')
+        try {
+            await api.revokeAllAuthSessions()
+            // This browser is signed out too; clear its local sign-in.
+            await signOut?.()
+        } catch (e) {
+            setError(apiErrorMessage(e, t('settings.account.sessions.revokeFailed')))
             setBusyId(null)
         }
     }
@@ -71,6 +85,25 @@ export function AuthSessionsSettings() {
                     </li>
                 ))}
             </ul>
+            {sessions.length > 0 ? (
+                confirmAll ? (
+                    <div className="space-y-2">
+                        <div className="text-xs text-[var(--app-hint)]">{t('settings.account.sessions.revokeAllConfirm')}</div>
+                        <div className="flex gap-2">
+                            <Button type="button" onClick={() => void revokeAll()} disabled={busyId !== null}>
+                                {t('settings.account.sessions.revokeAllYes')}
+                            </Button>
+                            <Button type="button" variant="secondary" onClick={() => setConfirmAll(false)} disabled={busyId !== null}>
+                                {t('settings.account.totp.cancel')}
+                            </Button>
+                        </div>
+                    </div>
+                ) : (
+                    <Button type="button" variant="secondary" onClick={() => setConfirmAll(true)} disabled={busyId !== null}>
+                        {t('settings.account.sessions.revokeAll')}
+                    </Button>
+                )
+            ) : null}
             {error ? <div role="alert" className="text-sm text-red-500">{error}</div> : null}
         </div>
     )

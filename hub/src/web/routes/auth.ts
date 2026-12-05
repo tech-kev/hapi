@@ -243,6 +243,12 @@ export function createAccountRoutes(options: AuthRouteOptions): Hono<WebAppEnv> 
         return c.json({ sessions })
     })
 
+    // Signs out every browser and app, the caller included.
+    app.delete('/auth/sessions', (c) => {
+        const revoked = accounts.revokeAllRefreshTokens()
+        return c.json({ ok: true, revoked })
+    })
+
     app.delete('/auth/sessions/:id', (c) => {
         const removed = accounts.revokeRefreshTokenById(c.req.param('id'))
         if (!removed) {
