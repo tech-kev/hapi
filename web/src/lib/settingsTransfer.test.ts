@@ -13,8 +13,6 @@ const NOT_SETTINGS_KEYS = new Set([
     // Credentials, hub, device-bound state
     'hapi_refresh_token::',
     'hapi_access_token::',
-    // Per-tab scroll positions of chats (SOF-28), not a setting
-    'hapi:chat-scroll',
     'hapi_passkey_session::',
     'hapi_hub_url',
     'hapi.push.disabled',
