@@ -18,6 +18,7 @@ import {
 } from '@hapi/protocol/apiTypes'
 import { RPC_METHODS } from '@hapi/protocol/rpcMethods'
 import { RUNNER_CAPABILITIES } from '@hapi/protocol'
+import { machineSocketReconnectOptions } from './socketReconnect'
 import type { RunnerState, Machine, MachineMetadata } from './types'
 import { RunnerStateSchema, MachineMetadataSchema } from './types'
 import { getInstalledCliMtimeMs } from '@/runner/controlClient'
@@ -506,9 +507,7 @@ export class ApiMachineClient {
                 machineId: this.machine.id
             },
             path: '/socket.io/',
-            reconnection: true,
-            reconnectionDelay: 1000,
-            reconnectionDelayMax: 5000,
+            ...machineSocketReconnectOptions(),
             ...buildSocketIoExtraHeaderOptions()
         })
 

@@ -215,6 +215,15 @@ export class SessionCache {
     private readonly deduplicateInProgress: Set<string> = new Set()
     private readonly deduplicatePending: Map<string, Set<string>> = new Map()
     private readonly pendingThinkingUntilBySessionId: Map<string, number> = new Map()
+    /**
+     * Sessions whose `thinking=true` is currently unconfirmed — set only by the
+     * queued-prompt grace (`markMessageQueued` from idle, or kept true across a
+     * CLI `keepAlive(thinking=false)` while inside the grace window). Once the
+     * grace expires without a confirming `keepAlive(thinking=true)`,
+     * `expireInactive` flips `thinking` back to false so a dead CLI does not
+     * linger for the 5-minute thinking offline timeout.
+     */
+    private readonly queuedThinkingOnlySessionIds: Set<string> = new Set()
     private readonly runtimeConfigUpdatedAtBySessionId: Map<string, Partial<Record<RuntimeConfigKey, number>>> = new Map()
     /**
      * Last time the hub saw real agent progress per session (tiann/hapi#1820).
@@ -411,6 +420,7 @@ export class SessionCache {
             const namespace = cached?.namespace
             const existed = this.sessions.delete(sessionId)
             this.pendingThinkingUntilBySessionId.delete(sessionId)
+            this.queuedThinkingOnlySessionIds.delete(sessionId)
             this.runtimeConfigUpdatedAtBySessionId.delete(sessionId)
             this.agentProgressAtBySessionId.delete(sessionId)
             if (existed) {
@@ -646,7 +656,14 @@ export class SessionCache {
             session.agentState = patch.agentState.value
             session.agentStateVersion = patch.agentState.version
         }
-        if (patch.thinking === false) this.forgetInterruptedTurn(session.id)
+        // Thinking reported by the agent's own events confirms the turn: what
+        // is on from here is no longer the queued-prompt grace alone.
+        if (patch.thinking === true) {
+            this.queuedThinkingOnlySessionIds.delete(session.id)
+        } else if (patch.thinking === false) {
+            this.forgetInterruptedTurn(session.id)
+            this.queuedThinkingOnlySessionIds.delete(session.id)
+        }
         this.recordTurn(session, wasThinking, Date.now(), 'patch', 'idle')
         // The caller forwards the patch as-is; publish the derived start separately.
         if (this.syncWorkStartedAt(session, Date.now())) {
@@ -706,8 +723,14 @@ export class SessionCache {
         } else if (wasThinking && !session.thinking) {
             session.activeTurnStartedAt = null
         }
-        if (requestedThinking || pendingThinkingUntil <= hubNow) {
+        if (requestedThinking) {
             this.pendingThinkingUntilBySessionId.delete(session.id)
+            this.queuedThinkingOnlySessionIds.delete(session.id)
+        } else if (preserveQueuedThinking) {
+            this.queuedThinkingOnlySessionIds.add(session.id)
+        } else {
+            this.pendingThinkingUntilBySessionId.delete(session.id)
+            this.queuedThinkingOnlySessionIds.delete(session.id)
         }
         // The agent says it's idle: whatever it does next is a new turn.
         if (!requestedThinking) this.forgetInterruptedTurn(session.id)
@@ -811,6 +834,7 @@ export class SessionCache {
      */
     clearQueuedThinkingGrace(sessionId: string): void {
         this.pendingThinkingUntilBySessionId.delete(sessionId)
+        this.queuedThinkingOnlySessionIds.delete(sessionId)
     }
 
     markMessageQueued(
@@ -828,7 +852,10 @@ export class SessionCache {
 
         session.thinking = true
         session.thinkingAt = nextTime
-        if (!wasThinking) session.activeTurnStartedAt = activeTurnStartedAt
+        if (!wasThinking) {
+            session.activeTurnStartedAt = activeTurnStartedAt
+            this.queuedThinkingOnlySessionIds.add(session.id)
+        }
         this.recordTurn(session, wasThinking, session.activeTurnStartedAt ?? nextTime, 'hub_prompt', 'idle')
         const workBoundaryChanged = this.syncWorkStartedAt(session, nextTime)
         session.updatedAt = Math.max(session.updatedAt, nextTime)
@@ -1222,6 +1249,7 @@ export class SessionCache {
         session.derivedToolWork = false
         session.workStartedAt = null
         this.pendingThinkingUntilBySessionId.delete(session.id)
+        this.queuedThinkingOnlySessionIds.delete(session.id)
 
         this.publisher.emit({
             type: 'session-updated',
@@ -1251,9 +1279,44 @@ export class SessionCache {
 
         for (const session of this.sessions.values()) {
             if (!session.active) continue
+            // A queued prompt's 15s thinking grace is synthetic until the CLI
+            // confirms thinking=true. If the CLI died or blacked out before
+            // confirming, clear it when the grace elapses so the session drops
+            // back to idle (and uses the 30s offline timeout rather than 5m).
+            let clearedGraceThinkingAt: number | null = null
+            const pendingUntil = this.pendingThinkingUntilBySessionId.get(session.id)
+            if (pendingUntil !== undefined && pendingUntil <= now) {
+                this.pendingThinkingUntilBySessionId.delete(session.id)
+                const graceOnly = this.queuedThinkingOnlySessionIds.delete(session.id)
+                if (graceOnly && session.thinking) {
+                    session.thinking = false
+                    session.thinkingAt = pendingUntil
+                    session.activeTurnStartedAt = null
+                    clearedGraceThinkingAt = pendingUntil
+                }
+            }
+
             const timeoutMs = session.thinking ? thinkingSessionTimeoutMs : sessionTimeoutMs
-            if (now - session.activeAt <= timeoutMs) continue
-            const wasThinking = session.thinking
+            if (now - session.activeAt <= timeoutMs) {
+                if (clearedGraceThinkingAt !== null) {
+                    this.recordTurn(session, true, clearedGraceThinkingAt, 'agent', 'idle')
+                    // Background work may still run; otherwise the work stretch ends here (SOF-82).
+                    this.syncWorkStartedAt(session, clearedGraceThinkingAt)
+                    this.lastBroadcastAtBySessionId.set(session.id, now)
+                    this.publisher.emit({
+                        type: 'session-updated',
+                        sessionId: session.id,
+                        data: {
+                            thinking: false,
+                            activeTurnStartedAt: null,
+                            workStartedAt: session.workStartedAt ?? null
+                        } satisfies SessionPatch
+                    })
+                }
+                continue
+            }
+
+            const wasThinking = session.thinking || clearedGraceThinkingAt !== null
             session.active = false
             // Persist the last keepalive, the value the cache and the inactive
             // patch carry, not the sweep time: a reloaded cache must keep the
@@ -1270,9 +1333,14 @@ export class SessionCache {
             session.backgroundTasks = []
             session.derivedToolWork = false
             session.workStartedAt = null
-            // The last keepalive is the last time the agent was known to be working.
-            this.recordTurn(session, wasThinking, session.activeAt, 'agent', 'expired')
+            // The last keepalive is the last time the agent was known to be working
+            // (or when an unconfirmed queued-prompt grace expired if later).
+            const turnEndedAt = clearedGraceThinkingAt !== null
+                ? Math.max(session.activeAt, clearedGraceThinkingAt)
+                : session.activeAt
+            this.recordTurn(session, wasThinking, turnEndedAt, 'agent', 'expired')
             this.pendingThinkingUntilBySessionId.delete(session.id)
+            this.queuedThinkingOnlySessionIds.delete(session.id)
             expired.push(session.id)
             this.publisher.emit({
                 type: 'session-updated',
@@ -2136,6 +2204,7 @@ export class SessionCache {
         this.lastBroadcastAtBySessionId.delete(sessionId)
         this.todoBackfillAttemptedSessionIds.delete(sessionId)
         this.pendingThinkingUntilBySessionId.delete(sessionId)
+        this.queuedThinkingOnlySessionIds.delete(sessionId)
         this.agentProgressAtBySessionId.delete(sessionId)
         this.attachedJobEmitVersion.delete(sessionId)
 
@@ -2508,6 +2577,8 @@ export class SessionCache {
             }
             this.lastBroadcastAtBySessionId.delete(oldSessionId)
             this.todoBackfillAttemptedSessionIds.delete(oldSessionId)
+            this.pendingThinkingUntilBySessionId.delete(oldSessionId)
+            this.queuedThinkingOnlySessionIds.delete(oldSessionId)
             // The merged history is the new row's progress too — carry the
             // clock over so a resume-rotated id does not start out stale.
             const oldProgressAt = this.agentProgressAtBySessionId.get(oldSessionId)

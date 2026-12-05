@@ -7,7 +7,8 @@ import { useQueryClient } from '@tanstack/react-query'
 import { PRESERVE_SESSION_SIDEBAR_SCROLL } from '@/lib/sessionNavigation'
 import { AssistantRuntimeProvider, useAui, useAuiState } from '@assistant-ui/react'
 import { DragDropZone } from '@/components/AssistantChat/DragDropZone'
-import { ApiError, apiErrorMessage, type ApiClient } from '@/api/client'
+import { ApiError, type ApiClient } from '@/api/client'
+import { requestFailureMessage } from '@/lib/requestFailure'
 import type {
     AgyModelSummary,
     AttachmentMetadata,
@@ -1325,6 +1326,35 @@ function SessionChatInner(props: SessionChatProps) {
         [reconciled.blocks]
     )
 
+    /**
+     * Says of a setting that the hub did not confirm its change: the hub's reason when it gave one, and
+     * otherwise what the page says of a request it stopped waiting for or that could not be sent — with a
+     * way to ask again. The session is asked for as well: a change whose answer was lost may have been made,
+     * and the picker is to show the model and the effort the session has.
+     */
+    const reportChangeNotConfirmed = useCallback((error: unknown, tryAgain: () => Promise<unknown>) => {
+        // The hub's own sentence when it gave one. When it gave nothing to read (an error page a proxy
+        // put in the way), the page's sentence with the status: a bare "operation failed" says too little.
+        const fallback = t('dialog.error.default')
+        const sentence = requestFailureMessage(error, fallback, t)
+        const body = error instanceof ApiError && sentence === fallback
+            ? `${fallback} (HTTP ${error.status})`
+            : sentence
+        addToast?.({
+            title: t('session.configChange.unconfirmed'),
+            body,
+            action: {
+                label: t('button.retry'),
+                onClick: () => {
+                    void tryAgain().catch((againError: unknown) => reportChangeNotConfirmed(againError, tryAgain))
+                },
+            },
+            sessionId: props.session.id,
+            url: `/sessions/${props.session.id}`,
+        })
+        props.onRefresh()
+    }, [addToast, props.onRefresh, props.session.id, t])
+
     // Permission mode change handler
     const handlePermissionModeChange = useCallback(async (mode: PermissionMode) => {
         try {
@@ -1334,8 +1364,9 @@ function SessionChatInner(props: SessionChatProps) {
         } catch (e) {
             haptic.notification('error')
             console.error('Failed to set permission mode:', e)
+            reportChangeNotConfirmed(e, () => setPermissionMode(mode).then(() => props.onRefresh()))
         }
-    }, [setPermissionMode, props.onRefresh, haptic])
+    }, [setPermissionMode, props.onRefresh, haptic, reportChangeNotConfirmed])
 
     // Model mode change handler
     const handleModelChange = useCallback(async (model: SessionModelSelection) => {
@@ -1346,6 +1377,7 @@ function SessionChatInner(props: SessionChatProps) {
             model,
             claudeModels: claudeModelsState.availableModels
         })
+        const apply = () => setModel(model, effortChange).then(() => props.onRefresh())
         try {
             await setModel(model, effortChange)
             haptic.notification('success')
@@ -1353,13 +1385,15 @@ function SessionChatInner(props: SessionChatProps) {
         } catch (e) {
             haptic.notification('error')
             console.error('Failed to set model:', e)
+            reportChangeNotConfirmed(e, apply)
         }
     }, [
         claudeModelsState.availableModels,
         props.session.effort,
         setModel,
         props.onRefresh,
-        haptic
+        haptic,
+        reportChangeNotConfirmed
     ])
 
     const handleEffortChange = useCallback(async (effort: string | null) => {
@@ -1370,8 +1404,9 @@ function SessionChatInner(props: SessionChatProps) {
         } catch (e) {
             haptic.notification('error')
             console.error('Failed to set effort:', e)
+            reportChangeNotConfirmed(e, () => setEffort(effort).then(() => props.onRefresh()))
         }
-    }, [setEffort, props.onRefresh, haptic])
+    }, [setEffort, props.onRefresh, haptic, reportChangeNotConfirmed])
 
     // Abort handler
     const handleAbort = useCallback(async () => {
@@ -1384,9 +1419,9 @@ function SessionChatInner(props: SessionChatProps) {
         try {
             await props.api.stopBackgroundTask(props.session.id, taskId)
         } catch (e) {
-            throw new Error(apiErrorMessage(e, String(e)))
+            throw new Error(requestFailureMessage(e, String(e), t))
         }
-    }, [props.api, props.session.id])
+    }, [props.api, props.session.id, t])
 
     // Switch to remote handler
     const handleSwitchToRemote = useCallback(async () => {

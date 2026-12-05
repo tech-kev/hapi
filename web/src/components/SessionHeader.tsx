@@ -13,6 +13,7 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { ArchiveSessionDialog } from '@/components/ArchiveSessionDialog'
 import { DeleteSessionDialog } from '@/components/DeleteSessionDialog'
 import { useScratchlistCount } from '@/lib/use-scratchlist-count'
+import { requestFailureMessage } from '@/lib/requestFailure'
 import { formatReopenError } from '@/lib/reopenError'
 import { formatReasoningLabel, getReasoningEffortForFlavor } from '@/lib/codexStatusLabels'
 import { retargetSharePendingTransfer } from '@/lib/sharePendingState'
@@ -343,7 +344,8 @@ export function SessionHeader(props: {
                 await onSessionReopened?.(result.sessionId)
             }
         } catch (error) {
-            setReopenError(formatReopenError(error))
+            // The hub's sentence when it gave one; of a request it never answered, what the page says of that.
+            setReopenError(formatReopenError(error) ?? requestFailureMessage(error, t('dialog.error.default'), t))
         }
     }
 

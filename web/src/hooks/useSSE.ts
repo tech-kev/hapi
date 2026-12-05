@@ -67,11 +67,13 @@ type VisibilityState = 'visible' | 'hidden'
 
 type ToastEvent = Extract<SyncEvent, { type: 'toast' }>
 
-const HEARTBEAT_STALE_MS = 90_000
+// 60s = two missed heartbeats against the hub's 30s contract (was 90s): a
+// connection that died without a FIN is noticed a third sooner.
+const HEARTBEAT_STALE_MS = 60_000
 // The hub sends a heartbeat every 30s. When a suspended mobile tab returns to
 // the foreground, the connection may have been silently killed (no FIN/RST
 // ever reaches the browser), so a single missed heartbeat interval is already
-// enough to distrust it on resume. The watchdog keeps the longer 90s
+// enough to distrust it on resume. The watchdog keeps the longer 60s
 // threshold for tabs that stayed visible throughout.
 const VISIBILITY_RESUME_STALE_MS = 45_000
 // A new EventSource that hasn't opened within this window is likely hung on a
@@ -86,7 +88,15 @@ const RECONNECT_JITTER_MS = 500
 // Retrying every 30s forever costs a full TLS handshake per attempt through
 // the relay, so widen the ceiling once the fast retries have clearly failed.
 const RECONNECT_SLOW_AFTER_ATTEMPTS = 8
-const RECONNECT_SLOW_MAX_DELAY_MS = 300_000
+// To a minute, not five: on a line that comes and goes without the browser
+// saying so, the next try is a wait of whatever the ladder has left, and five
+// minutes of a page standing still is more than the handshakes cost.
+const RECONNECT_SLOW_MAX_DELAY_MS = 60_000
+// What follows a connect-timeout is not put on the ladder (a hub slow to
+// accept is not a hub that is down), and is not made at once either: a line
+// that swallows every connection would otherwise be knocked on ten times a
+// minute, each try a full handshake. Two seconds between tries.
+const CONNECT_TIMEOUT_RETRY_DELAY_MS = 2_000
 const INVALIDATION_BATCH_MS = 16
 
 function isSessionRecord(value: unknown): value is Session {
@@ -346,7 +356,8 @@ export function useSSE(options: {
         eventSourceRef.current = eventSource
         lastActivityAtRef.current = Date.now()
 
-        const scheduleReconnect = () => {
+        /** Waits the ladder's turn before the next try, or `notBeforeMs` should that be longer. */
+        const scheduleReconnect = (notBeforeMs = 0) => {
             // Nobody is looking at a hidden tab, and every retry through the
             // relay costs a TLS handshake. Defer until the tab is visible
             // again; onVisibilityChange reconnects immediately at that point.
@@ -368,6 +379,7 @@ export function useSSE(options: {
             const exponentialDelay = attempt === 0
                 ? 0
                 : Math.min(maxDelay, RECONNECT_BASE_DELAY_MS * (2 ** (attempt - 1)))
+            const delay = Math.max(exponentialDelay, notBeforeMs)
             const jitter = Math.floor(Math.random() * (RECONNECT_JITTER_MS + 1))
             reconnectAttemptRef.current = attempt + 1
             if (reconnectTimerRef.current) {
@@ -376,7 +388,7 @@ export function useSSE(options: {
             reconnectTimerRef.current = setTimeout(() => {
                 reconnectTimerRef.current = null
                 setReconnectNonce((value) => value + 1)
-            }, exponentialDelay + jitter)
+            }, delay + jitter)
         }
 
         const notifyDisconnect = (reason: string) => {
@@ -392,13 +404,20 @@ export function useSSE(options: {
                 return
             }
             reconnectRequested = true
+            // A connect-timeout is a hub slow to accept the handshake (a proxied
+            // entry point under load), not a hub that is down: it does not climb
+            // the backoff ladder, which is kept for connections that opened and
+            // then dropped. The retry still waits CONNECT_TIMEOUT_RETRY_DELAY_MS.
+            if (reason === 'connect-timeout') {
+                reconnectAttemptRef.current = 0
+            }
             notifyDisconnect(reason)
             eventSource.close()
             if (eventSourceRef.current === eventSource) {
                 eventSourceRef.current = null
             }
             setSubscriptionId(null)
-            scheduleReconnect()
+            scheduleReconnect(reason === 'connect-timeout' ? CONNECT_TIMEOUT_RETRY_DELAY_MS : 0)
         }
 
         const flushInvalidations = () => {
@@ -943,7 +962,16 @@ export function useSSE(options: {
         // browser ever noticing, so a missed heartbeat interval at resume
         // already warrants a proactive reconnect.
         const onVisibilityChange = () => {
-            if (getVisibilityState() !== 'visible') return
+            if (getVisibilityState() !== 'visible') {
+                // A retry that was given its turn while the page was visible is not made under a hidden
+                // page: its turn came, or the page went before it did. It is the first thing on coming back.
+                if (reconnectTimerRef.current) {
+                    clearTimeout(reconnectTimerRef.current)
+                    reconnectTimerRef.current = null
+                    reconnectDeferredRef.current = true
+                }
+                return
+            }
             // A retry fell due while the tab was hidden and was deliberately
             // not scheduled. Run it now, before the identity guard below:
             // requestReconnect has already cleared eventSourceRef.
@@ -952,17 +980,45 @@ export function useSSE(options: {
                 setReconnectNonce((value) => value + 1)
                 return
             }
-            if (eventSourceRef.current !== eventSource) return
+            if (eventSourceRef.current !== eventSource) {
+                // A retry that was given its turn on the ladder is still waiting for it. Someone is
+                // looking again: it is made now.
+                if (reconnectTimerRef.current) {
+                    clearTimeout(reconnectTimerRef.current)
+                    reconnectTimerRef.current = null
+                    setReconnectNonce((value) => value + 1)
+                }
+                return
+            }
             if (Date.now() - lastActivityAtRef.current >= VISIBILITY_RESUME_STALE_MS) {
+                // The reconnect takes a full handshake and subscription round
+                // trip; the list is read from REST in parallel, so the page
+                // shows what changed by whichever path arrives first.
+                if (scope === 'global') {
+                    void queryClient.invalidateQueries({ queryKey: queryKeys.sessions })
+                    void queryClient.invalidateQueries({ queryKey: queryKeys.machines })
+                }
                 requestReconnect('visibility-recovery')
             }
         }
         document.addEventListener('visibilitychange', onVisibilityChange)
 
+        // The browser says the network is back. A retry waiting for its turn on the ladder is made now:
+        // on a line that drops and returns without a FIN reaching the page, that turn could be a minute off.
+        const onOnline = () => {
+            if (getVisibilityState() === 'hidden') return
+            if (!reconnectTimerRef.current) return
+            clearTimeout(reconnectTimerRef.current)
+            reconnectTimerRef.current = null
+            setReconnectNonce((value) => value + 1)
+        }
+        window.addEventListener('online', onOnline)
+
         return () => {
             clearInterval(watchdogTimer)
             clearTimeout(connectDeadlineTimer)
             document.removeEventListener('visibilitychange', onVisibilityChange)
+            window.removeEventListener('online', onOnline)
             if (invalidationTimerRef.current) {
                 clearTimeout(invalidationTimerRef.current)
                 invalidationTimerRef.current = null

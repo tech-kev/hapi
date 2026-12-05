@@ -1794,14 +1794,21 @@ export class SyncEngine {
         // A prompt scheduled for later must not show the agent as working now;
         // the release tick marks the turn when it is delivered.
         const deferred = payload.scheduledAt != null && payload.scheduledAt > Date.now()
-        if (!deferred && !this.sessionCache.getSession(sessionId)?.thinking) {
+        // A repeat (weak-network retry) of a row the agent took already starts
+        // no turn either.
+        const duplicateOfInvoked = Boolean(
+            payload.localId
+            && this.store.messages.lookupQueuedMessage(sessionId, payload.localId).status === 'invoked'
+        )
+        if (!deferred && !duplicateOfInvoked && !this.sessionCache.getSession(sessionId)?.thinking) {
             this.automaticTitleSuggestionService.onTurnStarted(sessionId)
         }
-        const steer = await this.followUpSteers(sessionId, payload)
-        const { actualSessionId, createdAt: activeTurnStartedAt, inserted } = await this.messageService.sendMessage(sessionId, {
+        const steer = duplicateOfInvoked ? false : await this.followUpSteers(sessionId, payload)
+        const { actualSessionId, createdAt: activeTurnStartedAt, inserted, alreadyInvoked } = await this.messageService.sendMessage(sessionId, {
             ...payload,
             deliveryMode: steer || payload.deliveryMode === 'default' ? 'queue' : payload.deliveryMode
         })
+        if (alreadyInvoked) return
         // A replayed localId reuses its row, which an earlier steer may already have delivered.
         if (steer && inserted) this.steerFollowUp(actualSessionId, payload.localId!)
         const current = this.store.sessions.getSession(actualSessionId)
