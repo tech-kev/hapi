@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { MutationObserver, useMutation, useQueryClient } from '@tanstack/react-query'
 import { isLiveLifecycleState } from '@hapi/protocol'
 import type { ApiClient } from '@/api/client'
@@ -154,7 +155,8 @@ export function ProjectGroupRow(props: {
                 </button>
             </div>
 
-            {menuPoint ? (
+            {/* Portaled: the archive section's collapsible panel clips fixed children (SOF-25). */}
+            {menuPoint ? createPortal(
                 <div
                     ref={menuRef}
                     role="menu"
@@ -204,7 +206,8 @@ export function ProjectGroupRow(props: {
                             {t('sessions.group.archiveFolder')}
                         </button>
                     ) : null}
-                </div>
+                </div>,
+                document.body
             ) : null}
 
             {instructionsOpen && api ? (

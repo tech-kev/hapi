@@ -1,4 +1,5 @@
 import { useCallback, useId, useLayoutEffect, useRef } from 'react'
+import { createPortal } from 'react-dom'
 import { useTranslation } from '@/lib/use-translation'
 import { safeCopyToClipboard } from '@/lib/clipboard'
 import { buildSessionReferenceText } from '@/lib/sessionReference'
@@ -338,7 +339,8 @@ export function SessionActionMenu(props: SessionActionMenuProps) {
 
     const linkedPrHeadingId = `${resolvedMenuId}-linked-pr`
 
-    return (
+    // Portaled so collapsible list sections (e.g. the archive) cannot clip it.
+    return createPortal(
         <div
             ref={menuRef}
             className="fixed z-50 box-border w-max max-w-[calc(100vw-16px)] max-h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom)-16px)] overflow-y-auto rounded-lg border border-[var(--app-border)] bg-[var(--app-bg)] p-1 shadow-lg animate-menu-pop"
@@ -541,6 +543,7 @@ export function SessionActionMenu(props: SessionActionMenuProps) {
                     {t('session.action.delete')}
                 </button>
             </div>
-        </div>
+        </div>,
+        document.body
     )
 }
