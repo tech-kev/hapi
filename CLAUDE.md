@@ -33,29 +33,14 @@ with the next open item.
 
 ## Jira workflow (bugs and features)
 
-Bugs and features for this fork are tracked in Jira (Atlassian MCP), project
-"Softwareideen" (key `SOF`), under **SOF-14**. This applies to hapi only, not to
-other projects on this VM.
+The epic for this fork is **SOF-14**. The general Jira workflow (statuses,
+assumptions, short comments, screenshots) lives in `~/.claude/CLAUDE.md`.
+hapi-specific differences:
 
-1. Items under SOF-14 in status **"Starte Entwicklung"** are ready for review:
-   read them, then tell Kevin how you would implement each one. Do not start yet.
-2. Only after Kevin's explicit go for an item: set it to **"In Entwicklung"**,
-   then implement it (normal gate, commit rules above).
-3. When the work is finished and deployed to dev: set it to **"Bereit zum Testen"**.
-4. When it runs in prod (Kevin promoted a release that contains it; agents
-   never promote): set it to **"Done"**.
-5. Items in **"Fehlerhaft"** came back from Kevin's test: his latest comment
-   says what is broken or still to do. Rework them (status "In Entwicklung"),
-   then set them to "Bereit zum Testen" again.
-
-Never change the status of items without Kevin's go, and never transition
-items outside SOF-14.
-
-**Screenshots are essential**, always look at them before proposing anything.
-Images in descriptions only appear as `blob:` URLs (not fetchable). Instead:
-`getJiraIssue` with `fields: ["attachment"]` → attachment ids →
-`executeRead` `downloadJiraIssueAttachment` → run the returned short-lived
-`curl` into `/tmp/jira-sof/` → view the file with the Read tool.
+- "Fertig" means: normal gate passed (commit rules above) and deployed to
+  **dev**. Then set "Bereit zum Testen" with a short comment.
+- "Done" only once it runs in **prod**, i.e. Kevin promoted a release that
+  contains it. Agents never promote.
 
 ## Secrets
 
