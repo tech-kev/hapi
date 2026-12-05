@@ -214,6 +214,30 @@ export function isRedundantGoalStatusEventContent(value: unknown): boolean {
 }
 
 /**
+ * Completion line the Claude CLI emits once a `/clear` actually rotated the
+ * conversation. A timed-out clear appends a wait notice after a period.
+ */
+export const CONTEXT_RESET_MESSAGE = 'Context was reset'
+
+/**
+ * True for the stored session event that marks a successful `/clear` (SOF-81):
+ * `{ role: 'agent', content: { type: 'event', data: { type: 'message', message: 'Context was reset' } } }`.
+ * A compaction or a failed clear ("Could not reset context") does not match.
+ */
+export function isContextResetEventContent(value: unknown): boolean {
+    const record = unwrapRoleWrappedRecordEnvelope(value)
+    if (record?.role !== 'agent') return false
+
+    const eventContent = record.content
+    if (!isObject(eventContent) || eventContent.type !== 'event') return false
+
+    const data = isObject(eventContent.data) ? eventContent.data : null
+    if (!data || data.type !== 'message' || typeof data.message !== 'string') return false
+
+    return data.message === CONTEXT_RESET_MESSAGE || data.message.startsWith(`${CONTEXT_RESET_MESSAGE}.`)
+}
+
+/**
  * Best-effort plain-text extraction from a stored agent message's `content`.
  *
  * Two structural shapes are common in this fork:

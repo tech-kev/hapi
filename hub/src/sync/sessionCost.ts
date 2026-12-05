@@ -1,3 +1,4 @@
+import { isContextResetEventContent } from '@hapi/protocol/messages'
 import type { Store } from '../store'
 import type { StoredMessage } from '../store/types'
 
@@ -27,8 +28,9 @@ export function roundCostUsd(message: StoredMessage): number | null {
 
 /**
  * Approximate API cost of a session (SOF-27): the sum of the per-round costs
- * Claude Code reported. Scanned incrementally; a rewritten history (new
- * message epoch) is rescanned from the start.
+ * Claude Code reported since the latest `/clear` (SOF-81; a compaction keeps
+ * the sum). Scanned incrementally; a rewritten history (new message epoch) is
+ * rescanned from the start.
  */
 export class SessionCostTracker {
     private readonly states = new Map<string, CostState>()
@@ -43,7 +45,10 @@ export class SessionCostTracker {
         }
         for (const message of this.store.messages.getMessagesAfterSeq(sessionId, state.lastSeq)) {
             const cost = roundCostUsd(message)
-            if (cost !== null) {
+            if (cost === null && isContextResetEventContent(message.content)) {
+                state.totalCostUsd = 0
+                state.rounds = 0
+            } else if (cost !== null) {
                 state.totalCostUsd += cost
                 state.rounds += 1
             }

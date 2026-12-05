@@ -208,6 +208,45 @@ describe('useSSE scratchlist status invalidation', () => {
     })
 })
 
+describe('useSSE session cost invalidation (SOF-81)', () => {
+    beforeEach(() => {
+        vi.useFakeTimers()
+        FakeEventSource.instances = []
+        vi.stubGlobal('EventSource', FakeEventSource)
+    })
+
+    afterEach(() => {
+        vi.unstubAllGlobals()
+        vi.useRealTimers()
+    })
+
+    function eventMessage(message: string) {
+        return {
+            type: 'message-received',
+            sessionId: 'session-1',
+            message: {
+                id: `m-${message}`,
+                seq: 1,
+                localId: null,
+                createdAt: 1,
+                content: { role: 'agent', content: { id: 'e', type: 'event', data: { type: 'message', message } } }
+            }
+        }
+    }
+
+    it('refetches the cost once a /clear marker arrives, not for other events', () => {
+        const { unmount, queryClient } = renderUseSSE()
+        const invalidateQueries = vi.spyOn(queryClient, 'invalidateQueries').mockResolvedValue(undefined)
+
+        act(() => { FakeEventSource.instances[0]?.simulateMessage(eventMessage('📦 Compacted')) })
+        expect(invalidateQueries).not.toHaveBeenCalledWith({ queryKey: queryKeys.sessionCost('session-1') })
+
+        act(() => { FakeEventSource.instances[0]?.simulateMessage(eventMessage('Context was reset')) })
+        expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: queryKeys.sessionCost('session-1') })
+        unmount()
+    })
+})
+
 function makeSummary(overrides: Partial<SessionSummary> = {}): SessionSummary {
     return {
         id: 'session-1',

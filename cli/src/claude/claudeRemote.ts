@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { statSync } from 'node:fs';
 import { getClaudeNativeSlashCommand, parseSpecialCommand } from "@/parsers/specialCommands";
+import { CONTEXT_RESET_MESSAGE } from "@hapi/protocol/messages";
 import { logger } from "@/lib";
 import { PushableAsyncIterable } from "@/utils/PushableAsyncIterable";
 import { getProjectPath } from "./utils/path";
@@ -392,7 +393,7 @@ export async function claudeRemote(opts: {
         specialCommand = parseSpecialCommand(next.message);
         if (specialCommand.type === 'clear') {
             if (opts.onCompletionEvent) {
-                opts.onCompletionEvent('Context was reset');
+                opts.onCompletionEvent(CONTEXT_RESET_MESSAGE);
             }
             if (opts.onSessionReset) {
                 opts.onSessionReset();
@@ -830,7 +831,7 @@ export async function claudeRemote(opts: {
                     const waitNotice = 'Waiting for Claude to exit so background tasks can finish.';
                     if (rotatedId) {
                         bindClearSession(rotatedId, clear?.init);
-                        await opts.onReady(`Context was reset. ${waitNotice}`, undefined, 0);
+                        await opts.onReady(`${CONTEXT_RESET_MESSAGE}. ${waitNotice}`, undefined, 0);
                     } else {
                         await opts.onReady(`${unidentifiedCommandResult(clear ? 'clear' : 'compact')}. ${waitNotice}`);
                     }
@@ -1099,7 +1100,7 @@ export async function claudeRemote(opts: {
                         // The suppressed /clear result rebases usage for the rotated session.
                         opts.onDroppedResult?.(message as SDKResultMessage);
                     }
-                    const completion = clear.nativeAlias ? undefined : rotatedId ? 'Context was reset' : 'Could not reset context';
+                    const completion = clear.nativeAlias ? undefined : rotatedId ? CONTEXT_RESET_MESSAGE : 'Could not reset context';
                     await opts.onReady(completion, undefined, rotatedId ? 0 : undefined);
                     scheduleNextMessage();
                     continue;
@@ -1236,7 +1237,7 @@ export async function claudeRemote(opts: {
         if (rotatedId) {
             opts.onResultAccepted?.();
             bindClearSession(rotatedId, clear?.init);
-            await opts.onReady('Context was reset', undefined, 0);
+            await opts.onReady(CONTEXT_RESET_MESSAGE, undefined, 0);
         }
         if (compactCompletion) {
             compactCompletionAbort.abort();

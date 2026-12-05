@@ -11,6 +11,7 @@ import {
     toSessionSummary,
     toSessionSummaryMetadata
 } from '@hapi/protocol'
+import { isContextResetEventContent } from '@hapi/protocol/messages'
 import { MachinePatchSchema, MachineSchema, SessionPatchSchema, SessionSchema } from '@hapi/protocol/schemas'
 import type {
     Machine,
@@ -709,6 +710,12 @@ export function useSSE(options: {
 
             if (shouldInvalidateSessionListForEvent(scope, event.type)) {
                 queueSessionListInvalidation()
+            }
+
+            // SOF-81: a /clear resets the header cost; refetch it as soon as
+            // the marker is stored instead of waiting for the next round.
+            if (event.type === 'message-received' && isContextResetEventContent(event.message.content)) {
+                void queryClient.invalidateQueries({ queryKey: queryKeys.sessionCost(event.sessionId) })
             }
 
             if (scope === 'global' && MESSAGE_STREAM_EVENT_TYPES.has(event.type)) {
