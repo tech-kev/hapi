@@ -31,6 +31,7 @@ export const SETTINGS_STORAGE_KEYS: readonly string[] = [
     // Chat and composer
     CHAT_SHORTCUTS_STORAGE_KEY,
     'hapi-composer-enter-behavior',
+    'hapi-restore-chat-scroll',
     'hapi-composer-toolbar-layout',
     'hapi.composer.richMentions',
     'hapi-open-external-links-in-new-tab',

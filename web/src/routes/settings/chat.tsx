@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useRestoreChatScroll } from '@/hooks/useRestoreChatScroll'
 import { useTranslation } from '@/lib/use-translation'
 import { useAppContext } from '@/lib/app-context'
 import { getComposerEnterBehaviorOptions, useComposerEnterBehavior } from '@/hooks/useComposerEnterBehavior'
@@ -53,6 +54,7 @@ function ChatSurfaceColorControl(props: {
 }
 
 export default function SettingsChatPage() {
+    const { restoreChatScroll, setRestoreChatScroll } = useRestoreChatScroll()
     const { t } = useTranslation()
     const { api, token } = useAppContext()
     const isOwner = Boolean(token) && getNamespaceFromToken(token) === 'default'
@@ -114,6 +116,14 @@ export default function SettingsChatPage() {
                     />
                 ) : null}
                 <ComposerToolbarLayoutControl />
+            </SettingsSection>
+            <SettingsSection title={t('settings.chat.scroll')}>
+                <SettingsSwitch
+                    label={t('settings.chat.restoreScroll')}
+                    description={t('settings.chat.restoreScroll.desc')}
+                    checked={restoreChatScroll}
+                    onChange={setRestoreChatScroll}
+                />
             </SettingsSection>
             <SettingsSection title={t('settings.chat.tools')}>
                 <SettingsSwitch

@@ -1,4 +1,6 @@
 import { useSelectedSessionSeen } from '@/hooks/useSelectedSessionSeen'
+import { useRestoreChatScroll } from '@/hooks/useRestoreChatScroll'
+import { peekChatScroll, rememberChatScroll } from '@/components/AssistantChat/chatScrollMemory'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ThreadPrimitive, unstable_useThreadMessageIds, useAuiState } from '@assistant-ui/react'
 import type { ComponentProps } from 'react'
@@ -459,7 +461,7 @@ export function getHistoryCoverageRetryDelay(deadline: number, now: number): num
     return Math.max(0, deadline - now) + 16
 }
 
-const SCROLL_TO_BOTTOM_BUTTON_CLASS = 'absolute bottom-0 right-2 z-10 h-6 w-6 rounded-full border-[var(--app-border)] bg-[var(--app-secondary-bg)] px-0 text-[var(--app-fg)] hover:bg-[var(--app-bg)]'
+const SCROLL_TO_BOTTOM_BUTTON_CLASS = 'absolute bottom-0 left-1/2 z-10 h-6 w-6 -translate-x-1/2 rounded-full border-[var(--app-border)] bg-[var(--app-secondary-bg)] px-0 text-[var(--app-fg)] hover:bg-[var(--app-bg)]'
 
 function ScrollToBottomButton(props: { onClick: () => void; count?: number }) {
     const { t } = useTranslation()
@@ -468,7 +470,7 @@ function ScrollToBottomButton(props: { onClick: () => void; count?: number }) {
         ? `${t('misc.newMessage', { n: props.count! })} — ${t('misc.scrollToBottom')}`
         : t('misc.scrollToBottom')
     const buttonClass = hasCount
-        ? 'absolute bottom-0 right-2 z-10 h-6 w-6 rounded-full border-[var(--app-button)] bg-[var(--app-button)] px-0 text-[var(--app-button-text)] hover:opacity-90'
+        ? 'absolute bottom-0 left-1/2 z-10 h-6 w-6 -translate-x-1/2 rounded-full border-[var(--app-button)] bg-[var(--app-button)] px-0 text-[var(--app-button-text)] hover:opacity-90'
         : SCROLL_TO_BOTTOM_BUTTON_CLASS
 
     return (
@@ -921,6 +923,9 @@ export function HappyThread(props: {
         !props.isSyncingTail && !props.messagesWarning ? props.readThroughRevision : undefined,
         props.session.readState?.version, viewportRef, messagesRef)
     const atBottomRef = useRef(true)
+    const { restoreChatScroll } = useRestoreChatScroll()
+    const restoreChatScrollRef = useRef(restoreChatScroll)
+    restoreChatScrollRef.current = restoreChatScroll
     const onViewModeChangeRef = useRef(props.onViewModeChange)
     const forceScrollTokenRef = useRef(props.forceScrollToken)
     const lastScrollTopRef = useRef(0)
@@ -1293,6 +1298,32 @@ export function HappyThread(props: {
         }
         settlePendingLoad('transient-stop')
     }, [clearCoverageCheckTimer, clearFailureRetryTimer, settlePendingLoad])
+
+    // SOF-28: remember where the user left this chat (nothing when at the end).
+    useEffect(() => {
+        const viewport = viewportRef.current
+        if (!viewport) return
+        let timer: number | null = null
+        const save = () => {
+            timer = null
+            if (!restoreChatScrollRef.current || !viewport.isConnected) return
+            // Until this session's opening position is applied, scroll events
+            // belong to the switch, not to the reader.
+            if (initialScrollSessionRef.current !== sessionIdRef.current) return
+            rememberChatScroll(sessionIdRef.current, atBottomRef.current ? null : captureScrollAnchor(viewport))
+        }
+        const onScroll = () => {
+            if (timer === null) timer = window.setTimeout(save, 150)
+        }
+        viewport.addEventListener('scroll', onScroll, { passive: true })
+        return () => {
+            viewport.removeEventListener('scroll', onScroll)
+            if (timer !== null) {
+                window.clearTimeout(timer)
+                save()
+            }
+        }
+    }, [])
 
     // Track scroll position to toggle autoScroll (stable listener using refs)
     useEffect(() => {
@@ -1881,6 +1912,20 @@ export function HappyThread(props: {
 
         initialScrollSessionRef.current = props.sessionId
         if (userCancelledInitialTailRef.current) {
+            initialScrollDeadlineRef.current = 0
+            clearInitialScrollTimers()
+            return
+        }
+        // SOF-28: back to where the reader left this chat, if that message is loaded.
+        const savedScroll = restoreChatScrollRef.current ? peekChatScroll(props.sessionId) : null
+        const restoreViewport = viewportRef.current
+        if (savedScroll && restoreViewport && restoreScrollAnchor(restoreViewport, savedScroll)) {
+            userCancelledInitialTailRef.current = true
+            autoScrollEnabledRef.current = false
+            atBottomRef.current = false
+            onViewModeChangeRef.current('history')
+            setShowScrollToBottom(true)
+            lastScrollTopRef.current = restoreViewport.scrollTop
             initialScrollDeadlineRef.current = 0
             clearInitialScrollTimers()
             return
