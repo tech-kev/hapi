@@ -48,7 +48,10 @@ export interface Settings {
     followUpDefault?: 'queue' | 'steer'
     /** Directory new sessions start in (the form asks only for the folder below it). */
     defaultSessionBaseDir?: string
-    /** Instructions every session gets in its system prompt (SOF-22). */
+    /**
+     * Former global instructions (SOF-22). Unused since SOF-52: the global
+     * instructions live in ~/.claude/CLAUDE.md again; a stored value stays.
+     */
     systemPrompt?: string
     /** Folder path → instructions for sessions in that folder or below it. */
     folderPrompts?: Record<string, string>

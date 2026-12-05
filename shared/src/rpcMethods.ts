@@ -16,6 +16,7 @@ export const RPC_METHODS = {
     StopRunner: 'stop-runner',
     ListMachineDirectory: 'list-directory',
     DeleteMachineDirectory: 'delete-directory',
+    ReadClaudeInstructions: 'read-claude-instructions',
     PathExists: 'path-exists',
     AgentAvailability: 'agent-availability',
     AgentQuotas: 'agent-quotas',

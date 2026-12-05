@@ -39,7 +39,8 @@ import type {
     WorkspaceGitStatusRequest,
     WorkspaceGitDiffNumstatRequest,
     WorkspaceGitDiffFileRequest,
-    WorkspaceRipgrepRequest
+    WorkspaceRipgrepRequest,
+    ClaudeInstructionsResponse
 } from '@hapi/protocol/apiTypes'
 import type { Server } from 'socket.io'
 import type { RpcRegistry } from '../socket/rpcRegistry'
@@ -360,6 +361,14 @@ export class RpcGateway {
         return result.success
             ? { success: true }
             : { success: false, error: typeof result.error === 'string' ? result.error : 'Failed to delete directory' }
+    }
+
+    async readClaudeInstructions(machineId: string): Promise<ClaudeInstructionsResponse> {
+        const result = await this.machineRpc(machineId, RPC_METHODS.ReadClaudeInstructions, {}) as ClaudeInstructionsResponse | null
+        if (!result || typeof result !== 'object' || typeof result.success !== 'boolean') {
+            return { success: false, error: 'Unexpected read-claude-instructions result' }
+        }
+        return result
     }
 
     async listMachineDirectory(machineId: string, path: string, includeHidden?: boolean): Promise<RpcListDirectoryResponse> {

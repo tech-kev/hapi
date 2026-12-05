@@ -22,7 +22,6 @@ function toHubSettings(settings: Settings): HubSettingsResponse {
         followUpDefault: settings.followUpDefault === 'queue' ? 'queue' : 'steer',
         peerSpawnDefaults: mergePeerSpawnDefaults(settings.peerSpawnDefaults),
         ...(settings.defaultSessionBaseDir ? { defaultSessionBaseDir: settings.defaultSessionBaseDir } : {}),
-        ...(settings.systemPrompt ? { systemPrompt: settings.systemPrompt } : {}),
         ...(settings.folderPrompts && Object.keys(settings.folderPrompts).length > 0
             ? { folderPrompts: settings.folderPrompts }
             : {}),
@@ -67,7 +66,6 @@ export function createHubSettingsRoutes(
             parsed.data.translateInputByDefault,
             parsed.data.followUpDefault,
             parsed.data.defaultSessionBaseDir,
-            parsed.data.systemPrompt,
             parsed.data.folderPrompt,
             parsed.data.archivedFolder,
             parsed.data.mute
@@ -94,14 +92,6 @@ export function createHubSettingsRoutes(
             }
             if (parsed.data.followUpDefault !== undefined) {
                 settings.followUpDefault = parsed.data.followUpDefault
-            }
-            if (parsed.data.systemPrompt !== undefined) {
-                const prompt = parsed.data.systemPrompt?.trim() ?? ''
-                if (prompt) {
-                    settings.systemPrompt = prompt
-                } else {
-                    delete settings.systemPrompt
-                }
             }
             if (parsed.data.mute !== undefined) {
                 const { target, until } = parsed.data.mute

@@ -83,6 +83,7 @@ import type {
     OpencodeModelVariantsResponse,
     OpencodeReasoningEffortResponse,
     PiModelsResponse,
+    ClaudeInstructionsResponse,
     ClaudeModelsResponse,
     QueuedStateResponse,
     ReopenSessionResponse,
@@ -1249,6 +1250,12 @@ export class ApiClient {
         const query = options?.refresh ? '?refresh=true' : ''
         return await this.request<AgyModelsResponse>(
             `/api/machines/${encodeURIComponent(machineId)}/agy-models${query}`
+        )
+    }
+
+    async getMachineClaudeInstructions(machineId: string): Promise<ClaudeInstructionsResponse> {
+        return await this.request<ClaudeInstructionsResponse>(
+            `/api/machines/${encodeURIComponent(machineId)}/claude-instructions`
         )
     }
 

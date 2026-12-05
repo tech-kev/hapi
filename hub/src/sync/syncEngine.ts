@@ -72,7 +72,7 @@ import { AutomaticTitleSuggestionService } from './automaticTitleSuggestion'
 import { extractMessageEventType } from '../notifications/eventParsing'
 import { SessionEnumerationCache } from './sessionEnumerationCache'
 import { MetadataSchema, type OpenCodeRewindOperation } from '@hapi/protocol/schemas'
-import type { OpenCodeRewindReport } from '@hapi/protocol/apiTypes'
+import type { ClaudeInstructionsResponse, OpenCodeRewindReport } from '@hapi/protocol/apiTypes'
 import { extractTodoWriteTodosFromMessageContent } from './todos'
 import {
     FLAVOR_REMOVED_CODE,
@@ -4419,6 +4419,10 @@ export class SyncEngine {
     getSessionCost(sessionId: string): SessionCost {
         this.sessionCostTracker ??= new SessionCostTracker(this.store)
         return this.sessionCostTracker.getCost(sessionId)
+    }
+
+    async readClaudeInstructions(machineId: string): Promise<ClaudeInstructionsResponse> {
+        return await this.rpcGateway.readClaudeInstructions(machineId)
     }
 
     async listMachineDirectory(machineId: string, path: string, includeHidden?: boolean): Promise<RpcListDirectoryResponse> {

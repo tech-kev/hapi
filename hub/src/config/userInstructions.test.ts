@@ -12,9 +12,8 @@ describe('buildUserInstructions', () => {
         }
     }
 
-    it('combines the global prompt with every enclosing folder, outermost first', () => {
+    it('combines every enclosing folder, outermost first, and leaves out the old global prompt (SOF-52)', () => {
         expect(buildUserInstructions(settings, '/home/kevin/projekte/hapi/web')).toBe([
-            'Antworte auf Deutsch.',
             'Instructions for /home/kevin/projekte:\nProjekte liegen hier.',
             'Instructions for /home/kevin/projekte/hapi:\nNie Port 3006 anfassen.'
         ].join('\n\n'))
@@ -24,8 +23,9 @@ describe('buildUserInstructions', () => {
         expect(buildUserInstructions(settings, '/home/kevin/projekte/hapi')).not.toContain('Nicht für hapi.')
     })
 
-    it('is undefined without any prompt', () => {
+    it('is undefined without any folder prompt', () => {
         expect(buildUserInstructions({}, '/srv/x')).toBeUndefined()
+        expect(buildUserInstructions({ systemPrompt: 'Antworte auf Deutsch.' }, '/srv/x')).toBeUndefined()
         expect(buildUserInstructions({ folderPrompts: { '/srv': ' ' } }, '/srv/x')).toBeUndefined()
     })
 })

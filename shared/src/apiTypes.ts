@@ -96,8 +96,6 @@ export const HubSettingsResponseSchema = z.object({
     peerSpawnDefaults: ResolvedPeerSpawnDefaultsSchema,
     /** Directory new sessions start in; the form only asks for the folder name below it. */
     defaultSessionBaseDir: z.string().nullable().optional(),
-    /** Instructions every session gets in its system prompt (set in the web UI, not by agents). */
-    systemPrompt: z.string().optional(),
     /** Folder path → instructions for sessions in that folder or below it. */
     folderPrompts: z.record(z.string(), z.string()).optional(),
     /** Folders the user archived; shown in the sidebar's Archive section while none of their sessions runs. */
@@ -121,8 +119,6 @@ export const UpdateHubSettingsRequestSchema = z
         defaultSessionBaseDir: z.string().trim().max(4096)
             .refine((value) => value === '' || value.startsWith('/'), { message: 'Must be an absolute path' })
             .nullable().optional(),
-        /** Empty or null clears. */
-        systemPrompt: z.string().max(100_000).nullable().optional(),
         /** Mutes a session or folder until `until` (epoch ms; null = until turned off), or unmutes it (`until: 'off'`). */
         mute: z.object({
             target: z.enum(['session', 'folder']),
@@ -148,7 +144,6 @@ export const UpdateHubSettingsRequestSchema = z
             || data.followUpDefault !== undefined
             || data.peerSpawnDefaults !== undefined
             || data.defaultSessionBaseDir !== undefined
-            || data.systemPrompt !== undefined
             || data.folderPrompt !== undefined
             || data.archivedFolder !== undefined
             || data.mute !== undefined,
@@ -1592,6 +1587,17 @@ export type ClaudeModelSummary = {
     defaultEffort?: string
     /** Full model id the CLI resolves this row to (for `default`: the model "Default" means now). */
     resolvedModel?: string
+}
+
+/** The machine's global ~/.claude/CLAUDE.md, shown read only in the settings (SOF-52). */
+export type ClaudeInstructionsResponse = {
+    success: boolean
+    path?: string
+    /** null when the file does not exist. */
+    content?: string | null
+    /** The file was larger than the reply allows; `content` is its beginning. */
+    truncated?: boolean
+    error?: string
 }
 
 export type ClaudeModelsResponse = {

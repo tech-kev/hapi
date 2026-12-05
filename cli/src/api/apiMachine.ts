@@ -27,6 +27,7 @@ import { RpcHandlerManager } from './rpc/RpcHandlerManager'
 import { registerCommonHandlers } from '../modules/common/registerCommonHandlers'
 import { registerWorkspaceFileHandlers } from '../modules/common/workspaceFileHandlers'
 import { deleteMachineDirectory, type DeleteMachineDirectoryRequest, type DeleteMachineDirectoryResponse } from '../modules/common/deleteDirectory'
+import { readClaudeInstructions } from '../modules/common/claudeInstructions'
 import type { SpawnSessionOptions, SpawnSessionResult } from '../modules/common/rpcTypes'
 import { applyVersionedAck } from './versionedUpdate'
 import { registerLocalSessionHandlers } from '../modules/common/localSessions/rpcHandlers'
@@ -293,6 +294,8 @@ export class ApiMachineClient {
             RPC_METHODS.DeleteMachineDirectory,
             async (params) => await deleteMachineDirectory(this.pathPolicy, params)
         )
+
+        this.rpcHandlerManager.registerHandler(RPC_METHODS.ReadClaudeInstructions, async () => await readClaudeInstructions())
 
         registerLocalSessionSource(claudeLocalSessionSource)
         registerLocalSessionHandlers({

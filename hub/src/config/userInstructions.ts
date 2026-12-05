@@ -5,14 +5,13 @@ function normalizeFolder(path: string): string {
 }
 
 /**
- * The operator instructions a session in `sessionPath` gets: the global
- * prompt, then every folder prompt whose folder contains the session, from
- * the outermost folder inward. Undefined when there are none.
+ * The operator instructions a session in `sessionPath` gets: every folder
+ * prompt whose folder contains the session, from the outermost folder inward.
+ * Undefined when there are none. Global instructions are not part of this:
+ * they live in ~/.claude/CLAUDE.md, which Claude loads itself (SOF-52).
  */
 export function buildUserInstructions(settings: Settings, sessionPath: string | null | undefined): string | undefined {
     const parts: string[] = []
-    const global = settings.systemPrompt?.trim()
-    if (global) parts.push(global)
 
     if (sessionPath) {
         const path = normalizeFolder(sessionPath)
