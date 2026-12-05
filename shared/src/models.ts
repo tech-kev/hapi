@@ -70,6 +70,25 @@ export function getClaudeModelChoices(catalog: readonly ClaudeModelSummary[]): C
 }
 
 /**
+ * The model "Default" currently resolves to, as the catalog names it
+ * (`Opus 5.5`): the listed row with the same resolved id. Undefined when the
+ * catalog does not say (older CLI) or lists no such row.
+ */
+export function getClaudeDefaultModelName(catalog: readonly ClaudeModelSummary[] | null | undefined): string | undefined {
+    const resolved = catalog?.find((row) => row.value === 'default')?.resolvedModel
+    if (!resolved) {
+        return undefined
+    }
+    const match = catalog?.find((row) => row.value !== 'default' && row.resolvedModel === resolved && row.displayName)
+    return match?.displayName
+}
+
+/** `Default` with the model it stands for, when known: `Default (Opus 5.5)`. */
+export function formatClaudeDefaultModelLabel(defaultLabel: string, modelName?: string | null): string {
+    return modelName ? `${defaultLabel} (${modelName})` : defaultLabel
+}
+
+/**
  * Effort levels the CLI offers for `model` (`null` = the session default).
  * Undefined when the catalog is missing or does not list the model.
  */

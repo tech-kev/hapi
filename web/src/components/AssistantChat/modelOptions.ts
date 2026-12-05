@@ -1,4 +1,10 @@
-import { getClaudeModelChoices, getClaudeModelLabel, isRemovedFlavor } from '@hapi/protocol'
+import {
+    formatClaudeDefaultModelLabel,
+    getClaudeDefaultModelName,
+    getClaudeModelChoices,
+    getClaudeModelLabel,
+    isRemovedFlavor
+} from '@hapi/protocol'
 import type { ClaudeModelSummary } from '@hapi/protocol/apiTypes'
 import { getClaudeComposerModelOptions, getNextClaudeComposerModel } from './claudeModelOptions'
 import type { ClaudeComposerModelOption } from './claudeModelOptions'
@@ -51,8 +57,10 @@ function getClaudeModelOptions(currentModel?: string | null, customOptions?: Mod
         }
     }
 
+    // The catalog may name the model behind Default (SOF-53).
+    const defaultLabel = customOptions.find((option) => option.value === null)?.label ?? 'Default'
     return withCurrentModelOption(
-        [{ value: null, label: 'Default' }, ...listed],
+        [{ value: null, label: defaultLabel }, ...listed],
         currentModel,
         getClaudeModelLabel
     )
@@ -82,11 +90,19 @@ export function getClaudeLaunchModelOptions(
     }))
 }
 
-/** Catalog options with earlier versions under `otherModelsLabel`, as Claude Code's model sheet lists them. */
+/**
+ * Catalog options with earlier versions under `otherModelsLabel`, as Claude
+ * Code's model sheet lists them. When the catalog says which model Default
+ * resolves to, a leading Default option carries it (`Default (Opus 5.5)`).
+ */
 export function getClaudeCatalogOptions(catalog: readonly ClaudeModelSummary[], otherModelsLabel: string): ModelOption[] {
-    return getClaudeModelChoices(catalog).map(({ value, label, section }) => (
+    const choices: ModelOption[] = getClaudeModelChoices(catalog).map(({ value, label, section }) => (
         section === 'other' ? { value, label, group: otherModelsLabel } : { value, label }
     ))
+    const defaultModel = getClaudeDefaultModelName(catalog)
+    return defaultModel && choices.length > 0
+        ? [{ value: null, label: formatClaudeDefaultModelLabel('Default', defaultModel) }, ...choices]
+        : choices
 }
 
 /** Model options for the composer. Sessions of removed agents are read-only and offer none. */

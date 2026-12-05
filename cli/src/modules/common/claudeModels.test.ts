@@ -128,10 +128,10 @@ describe('parseClaudeModelsProbeLine', () => {
         ]))).toEqual({
             kind: 'models',
             models: [
-                { value: 'opus', displayName: 'Opus 5.5' },
-                { value: 'sonnet', displayName: 'Sonnet 5.5' },
-                { value: 'haiku', displayName: 'Haiku 5.5' },
-                { value: 'fable', displayName: 'Fable 5.1' },
+                { value: 'opus', displayName: 'Opus 5.5', resolvedModel: 'claude-opus-5-5' },
+                { value: 'sonnet', displayName: 'Sonnet 5.5', resolvedModel: 'claude-sonnet-5-5' },
+                { value: 'haiku', displayName: 'Haiku 5.5', resolvedModel: 'claude-haiku-5-5' },
+                { value: 'fable', displayName: 'Fable 5.1', resolvedModel: 'claude-fable-5-1' },
             ],
         })
     })
@@ -172,8 +172,8 @@ describe('parseClaudeModelsProbeLine', () => {
         expect(result).toEqual({
             kind: 'models',
             models: [
-                { value: 'opus', displayName: 'Opus 5.5', effortLevels: ['low', 'high'] },
-                { value: 'haiku', displayName: 'Haiku 4.5', effortLevels: [] },
+                { value: 'opus', displayName: 'Opus 5.5', resolvedModel: 'claude-opus-5-5', effortLevels: ['low', 'high'] },
+                { value: 'haiku', displayName: 'Haiku 4.5', resolvedModel: 'claude-haiku-4-5', effortLevels: [] },
                 { value: 'legacy', effortLevels: [] },
             ],
         })
@@ -184,7 +184,7 @@ describe('parseClaudeModelsProbeLine', () => {
             { value: 'opus', resolvedModel: 'claude-opus-5-5' },
         ]))
 
-        expect(result).toEqual({ kind: 'models', models: [{ value: 'opus' }] })
+        expect(result).toEqual({ kind: 'models', models: [{ value: 'opus', resolvedModel: 'claude-opus-5-5' }] })
     })
 
     it('leaves the levels unknown when the CLI supports effort but lists no levels', () => {

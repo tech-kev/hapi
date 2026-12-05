@@ -318,6 +318,8 @@ data class ClaudeModelSummary(
     val effortLevels: List<String>? = null,
     /** Effort the CLI applies when none is chosen. */
     val defaultEffort: String? = null,
+    /** Full model id the CLI resolves the row to (for `default`: what "Default" means now). */
+    val resolvedModel: String? = null,
 )
 
 /** `CodexModelSummary` (`shared/src/apiTypes.ts`). */

@@ -106,6 +106,8 @@ function parseClaudeCatalog(rawModels: unknown): ClaudeModelSummary[] {
         const model: ClaudeModelSummary = { value }
         const displayName = getClaudeModelDisplayName(row)
         if (displayName) model.displayName = displayName
+        const resolvedModel = optionalString(row.resolvedModel)
+        if (resolvedModel) model.resolvedModel = resolvedModel
         if (reportsEffortSupport && row.supportsEffort !== true) {
             model.effortLevels = []
         } else if (Array.isArray(row.supportedEffortLevels)) {

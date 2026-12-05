@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 import {
     CLAUDE_MODEL_PRESETS,
+    formatClaudeDefaultModelLabel,
+    getClaudeDefaultModelName,
     getClaudeDefaultEffortForModel,
     getClaudeEffortLevelsForModel,
     getClaudeModelChoices,
@@ -116,6 +118,25 @@ describe('getClaudeDefaultEffortForModel', () => {
         expect(getClaudeDefaultEffortForModel('sonnet', catalog)).toBe('high')
         expect(getClaudeDefaultEffortForModel('haiku', catalog)).toBeUndefined()
         expect(getClaudeDefaultEffortForModel('sonnet', undefined)).toBeUndefined()
+    })
+})
+
+describe('getClaudeDefaultModelName (SOF-53)', () => {
+    test('names the listed row Default resolves to', () => {
+        const catalog: ClaudeModelSummary[] = [
+            { value: 'default', displayName: 'Default (recommended)', resolvedModel: 'claude-opus-5-5' },
+            { value: 'opus', displayName: 'Opus 5.5', resolvedModel: 'claude-opus-5-5' },
+            { value: 'sonnet', displayName: 'Sonnet 5', resolvedModel: 'claude-sonnet-5' },
+        ]
+        expect(getClaudeDefaultModelName(catalog)).toBe('Opus 5.5')
+        expect(formatClaudeDefaultModelLabel('Default', 'Opus 5.5')).toBe('Default (Opus 5.5)')
+        expect(formatClaudeDefaultModelLabel('Default', undefined)).toBe('Default')
+    })
+
+    test('stays unknown without a resolved id or a matching row', () => {
+        expect(getClaudeDefaultModelName([{ value: 'default' }, { value: 'opus', displayName: 'Opus 5.5' }])).toBeUndefined()
+        expect(getClaudeDefaultModelName([{ value: 'default', resolvedModel: 'claude-x' }, { value: 'opus', resolvedModel: 'claude-y' }])).toBeUndefined()
+        expect(getClaudeDefaultModelName(undefined)).toBeUndefined()
     })
 })
 

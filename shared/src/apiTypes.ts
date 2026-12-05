@@ -1590,6 +1590,8 @@ export type ClaudeModelSummary = {
     effortLevels?: string[]
     /** Effort the CLI applies when none is chosen (what "Default" means for this model). */
     defaultEffort?: string
+    /** Full model id the CLI resolves this row to (for `default`: the model "Default" means now). */
+    resolvedModel?: string
 }
 
 export type ClaudeModelsResponse = {

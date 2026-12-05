@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { getClaudeLaunchModelOptions, getModelOptionsForFlavor, getNextModelForFlavor } from './modelOptions'
+import { getClaudeCatalogOptions, getClaudeLaunchModelOptions, getModelOptionsForFlavor, getNextModelForFlavor } from './modelOptions'
 
 describe('getModelOptionsForFlavor', () => {
     it('offers no models for a removed-agent session', () => {
@@ -94,6 +94,19 @@ describe('getClaudeLaunchModelOptions', () => {
             { value: 'opus', label: 'Opus 5.5' },
             { value: 'claude-opus-4-7', label: 'Opus 4.7', group: 'Other models' },
         ])
+    })
+
+    it('names the model behind Default when the catalog resolves it (SOF-53)', () => {
+        const resolved = [
+            { value: 'default', displayName: 'Default (recommended)', resolvedModel: 'claude-opus-5-5' },
+            { value: 'opus', displayName: 'Opus 5.5', resolvedModel: 'claude-opus-5-5' },
+            { value: 'sonnet', displayName: 'Sonnet 5', resolvedModel: 'claude-sonnet-5' },
+        ]
+        expect(getClaudeLaunchModelOptions(resolved, 'auto', 'no longer listed', 'Other models')[0])
+            .toEqual({ value: 'auto', label: 'Default (Opus 5.5)' })
+        expect(getModelOptionsForFlavor('claude', null, getClaudeCatalogOptions(resolved, 'Other models'))[0])
+            .toEqual({ value: null, label: 'Default (Opus 5.5)' })
+        expect(getNextModelForFlavor('claude', null, getClaudeCatalogOptions(resolved, 'Other models'))).toBe('opus')
     })
 
     it('marks a saved model the catalog no longer lists instead of dropping it', () => {

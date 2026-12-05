@@ -1,5 +1,6 @@
 package app.hapi.protocol.catalog
 
+import app.hapi.protocol.wire.ClaudeModelSummary
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -137,5 +138,16 @@ class CatalogTest {
         assertEquals(CopilotAgentMode.Interactive, CopilotAgentMode.normalize("nonsense"))
         assertEquals(CopilotAgentMode.Interactive, CopilotAgentMode.normalize(null))
         assertEquals(CopilotAgentMode.Plan, CopilotAgentMode.normalize("plan"))
+    }
+
+    @Test
+    fun `Default names the model it resolves to (SOF-53)`() {
+        val catalog = listOf(
+            ClaudeModelSummary("default", "Default (recommended)", resolvedModel = "claude-opus-5-5"),
+            ClaudeModelSummary("opus", "Opus 5.5", resolvedModel = "claude-opus-5-5"),
+            ClaudeModelSummary("sonnet", "Sonnet 5", resolvedModel = "claude-sonnet-5"),
+        )
+        assertEquals("Default (Opus 5.5)", ModelCatalog.claudeCatalogModelOptions(catalog, null).first().label)
+        assertEquals("Default", ModelCatalog.claudeDefaultModelLabel(listOf(ClaudeModelSummary("default"), ClaudeModelSummary("opus", "Opus 5.5"))))
     }
 }

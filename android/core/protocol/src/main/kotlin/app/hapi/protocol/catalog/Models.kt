@@ -152,12 +152,23 @@ object ModelCatalog {
                 other += CatalogOption(row.value, label, group = OTHER_MODELS_GROUP)
             }
         }
-        val options = mutableListOf(CatalogOption(value = null, label = "Default"))
+        val options = mutableListOf(CatalogOption(value = null, label = claudeDefaultModelLabel(catalog)))
         val normalized = normalizeClaudeModel(currentModel)
         if (normalized != null && (main + other).none { it.value == normalized }) {
             options += CatalogOption(normalized, ClaudeModels.label(normalized) ?: normalized)
         }
         return options + main + other
+    }
+
+    /**
+     * `getClaudeDefaultModelName` + `formatClaudeDefaultModelLabel` (SOF-53):
+     * `Default (Opus 5.5)` when the catalog says which model Default resolves to.
+     */
+    fun claudeDefaultModelLabel(catalog: List<ClaudeModelSummary>): String {
+        val resolved = catalog.firstOrNull { it.value == "default" }?.resolvedModel ?: return "Default"
+        val name = catalog.firstOrNull { it.value != "default" && it.resolvedModel == resolved && it.displayName != null }
+            ?.displayName
+        return if (name != null) "Default ($name)" else "Default"
     }
 
     /** `getClaudeEffortLevelsForModel` (null model = the session default). */
