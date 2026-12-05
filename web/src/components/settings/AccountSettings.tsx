@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { ApiError } from '@/api/client'
 import { Button } from '@/components/ui/button'
+import { AuthSessionsSettings } from '@/components/settings/AuthSessionsSettings'
 import { useAppContext } from '@/lib/app-context'
 import { useTranslation } from '@/lib/use-translation'
 
@@ -104,6 +105,9 @@ export function AccountSettings() {
                     {t('settings.account.password.submit')}
                 </Button>
             </form>
+            <div className="border-t border-[var(--app-divider)] pt-4">
+                <AuthSessionsSettings />
+            </div>
             <div className="space-y-2 border-t border-[var(--app-divider)] pt-4">
                 <div className="text-xs text-[var(--app-hint)]">{t('settings.account.signOut.description')}</div>
                 <Button type="button" variant="secondary" onClick={() => void handleSignOut()} disabled={signingOut || !signOut}>

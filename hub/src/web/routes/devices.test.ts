@@ -8,8 +8,12 @@ import { createDevicesRoutes } from './devices'
 
 const JWT_SECRET = new TextEncoder().encode('test-secret')
 
+// Every test JWT is bound to this sign-in id; the check below accepts it.
+const SESSION_ID = 'test-session'
+const isSessionActive = (sid: string) => sid === SESSION_ID
+
 async function authHeaders() {
-    const token = await new SignJWT({ uid: 1, ns: 'default' })
+    const token = await new SignJWT({ uid: 1, ns: 'default', sid: SESSION_ID })
         .setProtectedHeader({ alg: 'HS256' })
         .setIssuedAt()
         .setExpirationTime('1h')
@@ -19,7 +23,7 @@ async function authHeaders() {
 
 function createApp(store: Store) {
     const app = new Hono<WebAppEnv>()
-    app.use('*', createAuthMiddleware(JWT_SECRET))
+    app.use('*', createAuthMiddleware(JWT_SECRET, isSessionActive))
     app.route('/api', createDevicesRoutes(store))
     return app
 }
@@ -117,7 +121,7 @@ describe('devices routes', () => {
     it('accepts per-device push preferences, preserves them when omitted, and returns hubId when provided', async () => {
         const store = new Store(':memory:')
         const app = new Hono<WebAppEnv>()
-        app.use('*', createAuthMiddleware(JWT_SECRET))
+        app.use('*', createAuthMiddleware(JWT_SECRET, isSessionActive))
         app.route('/api', createDevicesRoutes(store, 'hub-uuid-1234'))
         const headers = { ...await authHeaders(), 'content-type': 'application/json' }
         const pushKey = Buffer.alloc(32, 6).toString('base64')

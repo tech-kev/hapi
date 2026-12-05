@@ -140,7 +140,8 @@ describe('Socket.IO /terminal direct-WebSocket interop (native iOS framing)', ()
         })
         baseWsUrl = `ws://127.0.0.1:${server.port}/socket.io/?EIO=4&transport=websocket`
 
-        validJwt = await new SignJWT({ uid: 1, ns: 'default' })
+        store.adminAccount.createRefreshToken({ id: 'interop-session', tokenHash: 'interop-hash', client: 'test', now: Date.now(), expiresAt: Date.now() + 3_600_000 })
+        validJwt = await new SignJWT({ uid: 1, ns: 'default', sid: 'interop-session' })
             .setProtectedHeader({ alg: 'HS256' })
             .setIssuedAt()
             .setExpirationTime('1h')
@@ -174,6 +175,27 @@ describe('Socket.IO /terminal direct-WebSocket interop (native iOS framing)', ()
             const errFrame = await client.waitForFrame((f) => f.startsWith('44/terminal,'))
             const errJson = JSON.parse(errFrame.slice('44/terminal,'.length)) as { message: string }
             expect(errJson.message).toBe('Invalid token')
+        } finally {
+            client.close()
+        }
+    })
+
+    it('refuses the default namespace and a JWT whose sign-in was revoked', async () => {
+        const client = new RawSocketIOClient(baseWsUrl)
+        try {
+            await client.waitForOpen()
+            await client.waitForFrame((f) => f.startsWith('0{'))
+            client.send('40')
+            const rootErr = await client.waitForFrame((f) => f.startsWith('44{'))
+            expect((JSON.parse(rootErr.slice(2)) as { message: string }).message).toBe('Unknown namespace')
+
+            store.adminAccount.createRefreshToken({ id: 'revoked-session', tokenHash: 'revoked-hash', client: 'test', now: Date.now(), expiresAt: Date.now() + 3_600_000 })
+            const revokedJwt = await new SignJWT({ uid: 1, ns: 'default', sid: 'revoked-session' })
+                .setProtectedHeader({ alg: 'HS256' }).setIssuedAt().setExpirationTime('1h').sign(jwtSecret)
+            store.adminAccount.revokeRefreshTokenById('revoked-session')
+            client.send(`40/terminal,{"token":"${revokedJwt}"}`)
+            const errFrame = await client.waitForFrame((f) => f.startsWith('44/terminal,'))
+            expect((JSON.parse(errFrame.slice('44/terminal,'.length)) as { message: string }).message).toBe('Invalid token')
         } finally {
             client.close()
         }

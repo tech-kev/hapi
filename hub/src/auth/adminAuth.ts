@@ -6,6 +6,8 @@ import { constantTimeEquals } from '../utils/crypto'
 export const MIN_PASSWORD_LENGTH = 12
 /** Sliding lifetime of a web/app refresh token. */
 export const REFRESH_TOKEN_TTL_MS = 90 * 24 * 60 * 60 * 1000
+/** Hard limit since issue: after this a client must sign in again, however active it is. */
+export const REFRESH_TOKEN_MAX_AGE_MS = 365 * 24 * 60 * 60 * 1000
 /** The only namespace web and app logins use. */
 export const DEFAULT_NAMESPACE = 'default'
 /** Owner id carried in every web JWT (single admin account). */
@@ -72,23 +74,27 @@ export function hashRefreshToken(token: string): string {
     return createHash('sha256').update(token).digest('hex')
 }
 
-export function issueRefreshToken(store: AdminAccountStore, client: string | null, now = Date.now()): string {
+/** A new refresh token plus the id of its row; web JWTs carry the id as `sid`. */
+export type IssuedRefreshToken = { token: string; id: string }
+
+export function issueRefreshToken(store: AdminAccountStore, client: string | null, now = Date.now()): IssuedRefreshToken {
     const token = randomBytes(32).toString('base64url')
+    const id = randomUUID()
     store.createRefreshToken({
-        id: randomUUID(),
+        id,
         tokenHash: hashRefreshToken(token),
         client: client ? client.slice(0, 120) : null,
         now,
         expiresAt: now + REFRESH_TOKEN_TTL_MS
     })
-    return token
+    return { token, id }
 }
 
-/** Returns true when the refresh token is valid (and extends its lifetime). */
-export function redeemRefreshToken(store: AdminAccountStore, token: string, now = Date.now()): boolean {
-    if (!token || token.length > 200) return false
-    if (!store.hasAccount()) return false
-    return store.useRefreshToken(hashRefreshToken(token), now, now + REFRESH_TOKEN_TTL_MS) !== null
+/** Returns the token's id when it is valid (and extends its lifetime), otherwise null. */
+export function redeemRefreshToken(store: AdminAccountStore, token: string, now = Date.now()): string | null {
+    if (!token || token.length > 200) return null
+    if (!store.hasAccount()) return null
+    return store.useRefreshToken(hashRefreshToken(token), now, now + REFRESH_TOKEN_TTL_MS, REFRESH_TOKEN_MAX_AGE_MS)?.id ?? null
 }
 
 type LimiterEntry = {

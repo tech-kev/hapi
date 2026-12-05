@@ -1,17 +1,25 @@
 import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ApiError, type ApiClient } from '@/api/client'
 import { AppContextProvider } from '@/lib/app-context'
 import { I18nProvider } from '@/lib/i18n-context'
 import { AccountSettings } from './AccountSettings'
 
 function renderAccount(api: Partial<ApiClient>, extra: { signOut?: () => Promise<void>; replaceRefreshToken?: (token: string) => void } = {}) {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const withDefaults: Partial<ApiClient> = {
+        getAuthSessions: vi.fn(async () => ({ sessions: [] })),
+        ...api
+    }
     return render(
-        <I18nProvider>
-            <AppContextProvider value={{ api: api as ApiClient, token: 'jwt', baseUrl: 'https://hub.test', ...extra }}>
-                <AccountSettings />
-            </AppContextProvider>
-        </I18nProvider>
+        <QueryClientProvider client={queryClient}>
+            <I18nProvider>
+                <AppContextProvider value={{ api: withDefaults as ApiClient, token: 'jwt', baseUrl: 'https://hub.test', ...extra }}>
+                    <AccountSettings />
+                </AppContextProvider>
+            </I18nProvider>
+        </QueryClientProvider>
     )
 }
 
@@ -65,5 +73,30 @@ describe('AccountSettings', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
 
         await waitFor(() => expect(signOut).toHaveBeenCalledOnce())
+    })
+
+    it('lists signed-in devices and signs one out, or this browser via the app context', async () => {
+        const now = Date.now()
+        let sessions = [
+            { id: 'a', client: 'Web · Firefox · Linux', createdAt: now, lastUsedAt: now, expiresAt: now + 1000, current: true },
+            { id: 'b', client: 'android', createdAt: now, lastUsedAt: now, expiresAt: now + 1000, current: false }
+        ]
+        const getAuthSessions = vi.fn(async () => ({ sessions }))
+        const revokeAuthSession = vi.fn(async (id: string) => { sessions = sessions.filter((s) => s.id !== id) })
+        const signOut = vi.fn(async () => {})
+        renderAccount({ getAuthSessions, revokeAuthSession }, { signOut })
+
+        expect(await screen.findByText('android')).toBeInTheDocument()
+        const buttons = screen.getAllByRole('button', { name: 'Sign out' })
+        // Two device rows plus the "sign out of this browser" button.
+        expect(buttons).toHaveLength(3)
+        fireEvent.click(buttons[1])
+        await waitFor(() => expect(revokeAuthSession).toHaveBeenCalledWith('b'))
+        await waitFor(() => expect(screen.queryByText('android')).not.toBeInTheDocument())
+        expect(signOut).not.toHaveBeenCalled()
+
+        fireEvent.click(screen.getAllByRole('button', { name: 'Sign out' })[0])
+        await waitFor(() => expect(revokeAuthSession).toHaveBeenCalledWith('a'))
+        await waitFor(() => expect(signOut).toHaveBeenCalled())
     })
 })

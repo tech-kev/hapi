@@ -101,26 +101,58 @@ export class AdminAccountStore {
         `).run(input.id, input.tokenHash, input.client, input.now, input.now, input.expiresAt)
     }
 
-    /** Returns the token when it exists and has not expired; extends its sliding expiry. */
-    useRefreshToken(tokenHash: string, now: number, nextExpiresAt: number): StoredRefreshToken | null {
+    /**
+     * Returns the token when it exists and has not expired; extends its
+     * sliding expiry, but never past `createdAt + maxAgeMs`.
+     */
+    useRefreshToken(tokenHash: string, now: number, nextExpiresAt: number, maxAgeMs: number): StoredRefreshToken | null {
         const row = this.db.prepare(`
             SELECT id, client, created_at, last_used_at, expires_at
             FROM auth_refresh_tokens WHERE token_hash = ?
         `).get(tokenHash) as RefreshRow | null
         if (!row) return null
-        if (row.expires_at <= now) {
+        const hardLimit = row.created_at + maxAgeMs
+        if (row.expires_at <= now || hardLimit <= now) {
             this.db.prepare('DELETE FROM auth_refresh_tokens WHERE id = ?').run(row.id)
             return null
         }
+        const expiresAt = Math.min(nextExpiresAt, hardLimit)
         this.db.prepare('UPDATE auth_refresh_tokens SET last_used_at = ?, expires_at = ? WHERE id = ?')
-            .run(now, nextExpiresAt, row.id)
+            .run(now, expiresAt, row.id)
         return {
             id: row.id,
             client: row.client,
             createdAt: row.created_at,
             lastUsedAt: now,
-            expiresAt: nextExpiresAt
+            expiresAt
         }
+    }
+
+    /** True while the refresh token with this id exists and has not expired (web JWTs are bound to it). */
+    isRefreshTokenActive(id: string, now: number): boolean {
+        const row = this.db.prepare('SELECT expires_at FROM auth_refresh_tokens WHERE id = ?')
+            .get(id) as { expires_at: number } | null
+        return row !== null && row.expires_at > now
+    }
+
+    /** Signed-in clients (unexpired refresh tokens), most recently used first. */
+    listRefreshTokens(now: number): StoredRefreshToken[] {
+        const rows = this.db.prepare(`
+            SELECT id, client, created_at, last_used_at, expires_at
+            FROM auth_refresh_tokens WHERE expires_at > ?
+            ORDER BY last_used_at DESC
+        `).all(now) as RefreshRow[]
+        return rows.map((row) => ({
+            id: row.id,
+            client: row.client,
+            createdAt: row.created_at,
+            lastUsedAt: row.last_used_at,
+            expiresAt: row.expires_at
+        }))
+    }
+
+    revokeRefreshTokenById(id: string): boolean {
+        return this.db.prepare('DELETE FROM auth_refresh_tokens WHERE id = ?').run(id).changes > 0
     }
 
     revokeRefreshToken(tokenHash: string): boolean {

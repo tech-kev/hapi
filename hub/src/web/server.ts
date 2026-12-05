@@ -58,6 +58,14 @@ function findWebappDistDir(): { distDir: string; indexHtmlPath: string } {
     return { distDir, indexHtmlPath: join(distDir, 'index.html') }
 }
 
+/**
+ * The SSE stream carries its JWT in `?token=` (EventSource cannot send
+ * headers). Keep bearer tokens out of the request log.
+ */
+export function redactLogLine(line: string): string {
+    return line.replace(/([?&]token=)[^&\s]+/g, '$1<redacted>')
+}
+
 const COMPRESSIBLE_CONTENT_TYPE_REGEX =
     /^\s*(?:text\/(?!event-stream(?:[;\s]|$))[^;\s]+|application\/(?:javascript|json|xml|xml-dtd|ecmascript|dart|postscript|rtf|tar|toml|vnd\.dart|vnd\.ms-fontobject|vnd\.ms-opentype|wasm|x-httpd-php|x-javascript|x-ns-proxy-autoconfig|x-sh|x-tar|x-virtualbox-hdd|x-virtualbox-ova|x-virtualbox-ovf|x-virtualbox-vbox|x-virtualbox-vdi|x-virtualbox-vhd|x-virtualbox-vmdk|x-www-form-urlencoded)|font\/(?:otf|ttf)|image\/(?:bmp|vnd\.adobe\.photoshop|vnd\.microsoft\.icon|vnd\.ms-dds|x-icon|x-ms-bmp)|message\/rfc822|model\/gltf-binary|x-shader\/x-fragment|x-shader\/x-vertex|[^;\s]+?\+(?:json|text|xml|yaml))(?:[;\s]|$)/i
 
@@ -170,7 +178,7 @@ export function createWebApp(options: {
 }): Hono<WebAppEnv> {
     const app = new Hono<WebAppEnv>()
 
-    app.use('*', logger())
+    app.use('*', logger((message, ...rest) => console.log(redactLogLine(message), ...rest)))
 
     const configuration = getConfiguration()
     const corsOrigins = options.corsOrigins ?? configuration.corsOrigins
@@ -235,7 +243,10 @@ export function createWebApp(options: {
     }
     app.route('/api', createAuthRoutes(authOptions))
 
-    app.use('/api/*', createAuthMiddleware(options.jwtSecret))
+    app.use('/api/*', createAuthMiddleware(
+        options.jwtSecret,
+        (sessionId) => options.store.adminAccount.isRefreshTokenActive(sessionId, Date.now())
+    ))
     app.route('/api', createAccountRoutes(authOptions))
     app.route('/api', createFeaturesRoutes())
     app.route('/api', createEventsRoutes(options.getSseManager, options.getSyncEngine, options.getVisibilityTracker))

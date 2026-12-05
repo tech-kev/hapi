@@ -2,6 +2,8 @@ import { HubClock } from '@/lib/hubClock'
 import type { AttachedJob } from '@hapi/protocol'
 import type { BranchConversationRequest, BranchConversationResponse } from '@hapi/protocol/apiTypes'
 import { isAuthRejectionStatus } from '@/lib/authConnection'
+import { describeWebClient } from '@/lib/clientLabel'
+import type { AuthSessionsResponse } from '@hapi/protocol'
 import type {
     AttachmentMetadata,
     AbortChunkedUploadResponse,
@@ -317,7 +319,7 @@ export class ApiClient {
 
     /** Sign in with the hub's admin account; returns a JWT and a refresh token. */
     async login(username: string, password: string, options?: { signal?: AbortSignal }): Promise<AuthResponse> {
-        return await this.postAuth<AuthResponse>('/api/auth/login', { username, password, client: 'web' }, options)
+        return await this.postAuth<AuthResponse>('/api/auth/login', { username, password, client: describeWebClient() }, options)
     }
 
     /** Trade a stored refresh token for a fresh JWT. */
@@ -342,8 +344,18 @@ export class ApiClient {
     async changePassword(currentPassword: string, newPassword: string): Promise<AuthResponse> {
         return await this.request<AuthResponse>('/api/auth/password', {
             method: 'POST',
-            body: JSON.stringify({ currentPassword, newPassword, client: 'web' })
+            body: JSON.stringify({ currentPassword, newPassword, client: describeWebClient() })
         })
+    }
+
+    /** Signed-in browsers and apps (one per refresh token). */
+    async getAuthSessions(): Promise<AuthSessionsResponse> {
+        return await this.request<AuthSessionsResponse>('/api/auth/sessions')
+    }
+
+    /** Sign a browser or app out on the hub; its tokens stop working at once. */
+    async revokeAuthSession(id: string): Promise<void> {
+        await this.request<{ ok: boolean }>(`/api/auth/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' })
     }
 
     getReadStateScope(): string | null {

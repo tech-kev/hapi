@@ -1,8 +1,10 @@
 import { Hono, type Context } from 'hono'
+import { bodyLimit } from 'hono/body-limit'
 import {
     ChangePasswordRequestSchema,
     LoginRequestSchema,
-    RefreshRequestSchema
+    RefreshRequestSchema,
+    type AuthSessionSummary
 } from '@hapi/protocol'
 import type { Store } from '../../store'
 import type { WebAppEnv } from '../middleware/auth'
@@ -24,6 +26,20 @@ import {
 /** Generic on purpose: never reveal whether the username or the password was wrong. */
 const INVALID_CREDENTIALS = 'Invalid username or password'
 const GLOBAL_LIMITER_KEY = '*'
+/**
+ * Auth bodies are tiny (credentials, tokens, WebAuthn responses). The hub
+ * otherwise accepts large uploads, so without this an unauthenticated client
+ * could make it parse megabytes per request.
+ */
+export const AUTH_BODY_LIMIT_BYTES = 16 * 1024
+
+/** Shared by the public and the account auth routes (both live under `/auth/*`). */
+export function authBodyLimit() {
+    return bodyLimit({
+        maxSize: AUTH_BODY_LIMIT_BYTES,
+        onError: (c) => c.json({ error: 'Request body too large' }, 413)
+    })
+}
 
 export type AuthRouteOptions = {
     jwtSecret: Uint8Array
@@ -76,6 +92,8 @@ export function createAuthRoutes(options: AuthRouteOptions): Hono<WebAppEnv> {
     })
     const accounts = options.store.adminAccount
 
+    app.use('/auth/*', authBodyLimit())
+
     app.get('/auth/status', (c) => c.json({ setupRequired: !accounts.hasAccount() }))
 
     app.post('/auth/login', async (c) => {
@@ -89,6 +107,10 @@ export function createAuthRoutes(options: AuthRouteOptions): Hono<WebAppEnv> {
             }
         }
 
+        // Counted before parsing, so malformed requests use up the budget too.
+        limiter.recordAttempt(address)
+        globalLimiter.recordAttempt(GLOBAL_LIMITER_KEY)
+
         const parsed = LoginRequestSchema.safeParse(await c.req.json().catch(() => null))
         if (!parsed.success) {
             return c.json({ error: 'Invalid body' }, 400)
@@ -97,8 +119,6 @@ export function createAuthRoutes(options: AuthRouteOptions): Hono<WebAppEnv> {
             return c.json({ error: SETUP_REQUIRED_MESSAGE, code: SETUP_REQUIRED_CODE }, 503)
         }
 
-        limiter.recordAttempt(address)
-        globalLimiter.recordAttempt(GLOBAL_LIMITER_KEY)
         const result = await checkCredentials(accounts, parsed.data.username, parsed.data.password)
         if (result === SETUP_REQUIRED_CODE) {
             return c.json({ error: SETUP_REQUIRED_MESSAGE, code: SETUP_REQUIRED_CODE }, 503)
@@ -111,9 +131,9 @@ export function createAuthRoutes(options: AuthRouteOptions): Hono<WebAppEnv> {
         limiter.recordSuccess(address)
         globalLimiter.recordSuccess(GLOBAL_LIMITER_KEY)
 
-        const refreshToken = issueRefreshToken(accounts, parsed.data.client ?? null)
-        const token = await signWebJwt(options.jwtSecret, ADMIN_USER_ID, DEFAULT_NAMESPACE)
-        return c.json({ token, refreshToken, user: authUser() })
+        const issued = issueRefreshToken(accounts, parsed.data.client ?? null)
+        const token = await signWebJwt(options.jwtSecret, ADMIN_USER_ID, DEFAULT_NAMESPACE, issued.id)
+        return c.json({ token, refreshToken: issued.token, user: authUser() })
     })
 
     app.post('/auth/refresh', async (c) => {
@@ -124,10 +144,11 @@ export function createAuthRoutes(options: AuthRouteOptions): Hono<WebAppEnv> {
         if (!accounts.hasAccount()) {
             return c.json({ error: SETUP_REQUIRED_MESSAGE, code: SETUP_REQUIRED_CODE }, 503)
         }
-        if (!redeemRefreshToken(accounts, parsed.data.refreshToken)) {
+        const sessionId = redeemRefreshToken(accounts, parsed.data.refreshToken)
+        if (!sessionId) {
             return c.json({ error: 'Session expired. Please sign in again.', code: 'invalid_refresh_token' }, 401)
         }
-        const token = await signWebJwt(options.jwtSecret, ADMIN_USER_ID, DEFAULT_NAMESPACE)
+        const token = await signWebJwt(options.jwtSecret, ADMIN_USER_ID, DEFAULT_NAMESPACE, sessionId)
         return c.json({ token, user: authUser() })
     })
 
@@ -182,9 +203,31 @@ export function createAccountRoutes(options: AuthRouteOptions): Hono<WebAppEnv> 
         limiter.recordSuccess(address)
 
         accounts.setAccount(account.username, await hashPassword(parsed.data.newPassword))
-        const refreshToken = issueRefreshToken(accounts, parsed.data.client ?? null)
-        const token = await signWebJwt(options.jwtSecret, ADMIN_USER_ID, DEFAULT_NAMESPACE)
-        return c.json({ token, refreshToken, user: authUser() })
+        const issued = issueRefreshToken(accounts, parsed.data.client ?? null)
+        const token = await signWebJwt(options.jwtSecret, ADMIN_USER_ID, DEFAULT_NAMESPACE, issued.id)
+        return c.json({ token, refreshToken: issued.token, user: authUser() })
+    })
+
+    // Signed-in clients (one per refresh token) with a revoke action.
+    app.get('/auth/sessions', (c) => {
+        const current = c.get('authSessionId')
+        const sessions: AuthSessionSummary[] = accounts.listRefreshTokens(Date.now()).map((row) => ({
+            id: row.id,
+            client: row.client,
+            createdAt: row.createdAt,
+            lastUsedAt: row.lastUsedAt,
+            expiresAt: row.expiresAt,
+            current: row.id === current
+        }))
+        return c.json({ sessions })
+    })
+
+    app.delete('/auth/sessions/:id', (c) => {
+        const removed = accounts.revokeRefreshTokenById(c.req.param('id'))
+        if (!removed) {
+            return c.json({ error: 'Session not found' }, 404)
+        }
+        return c.json({ ok: true })
     })
 
     return app

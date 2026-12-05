@@ -304,6 +304,9 @@ Umsetzung der ersten zwölf Einträge unter SOF-14 (Workflow siehe `CLAUDE.md`):
 - **SOF-38:** Die „fertig“-Meldung wartet, bis die Hintergrund-Tasks durch sind, und danach 15 s (`deferredReadySettleMs`); ein neuer Turn in der Zeit verwirft sie.
 - **SOF-39:** `mutedSessions`/`mutedFolders` in den Hub-Einstellungen (`mute: {target, key, until}`, `until` = Zeitpunkt, `null` = dauerhaft, `'off'`), abgelaufene Einträge werden aufgeräumt. Der NotificationHub prüft `isMuted` für fertig, Rückfrage, Abschluss und Modellfehler. Menü in Web (Ordner, Session, Session-Kopf); die App hat noch kein eigenes Menü, die Stummschaltung wirkt aber auch für FCM.
 
+**Security-Review der Login-Seite (2026-12-05):**
+- **SOF-47 Härtung:** `/api/auth/*` mit 16-KB-Body-Limit, jeder Login-Request zählt vor dem Parsen fürs Rate-Limit. Web-JWTs tragen `sid` (Id des Refresh-Tokens); Middleware und `/terminal` lehnen JWTs ohne gültige Anmeldung ab, damit wirken Abmelden, Geräte-Widerruf und Passwortwechsel sofort. Ältere JWTs ohne `sid` lösen einmal einen Refresh aus. Refresh-Tokens enden spätestens 365 Tage nach der Anmeldung. Geräteliste unter Einstellungen → Konto (`GET/DELETE /api/auth/sessions`), das Web schickt „Web · Browser · System“ als Client-Namen. Request-Log schwärzt `?token=`. Socket.IO-Namespace `/` lehnt jede Verbindung ab. Bewusst nicht: Security-Header außer HSTS (macht NPM), `/health` bleibt öffentlich fürs Monitoring.
+
 **Prod-Schritte nach dem Promote (Kevin, root):**
 1. In `prod.env`: `HAPI_TRUST_PROXY=1` und `HAPI_CLIENT_IP_HEADER=cf-connecting-ip`, danach Hub neu starten.
 2. Backup einrichten: `apt install cifs-utils`, `bash ops/install-backup.sh //<nas>/<freigabe>`, Zugangsdaten in `/etc/hapi/backup-smb.cred`.

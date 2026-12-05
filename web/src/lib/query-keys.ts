@@ -8,6 +8,7 @@ export const queryKeys = {
     sqliteStorage: ['sqlite-storage'] as const,
     hubSettings: ['hub-settings'] as const,
     passkeys: ['passkeys'] as const,
+    authSessions: ['auth-sessions'] as const,
     usageSummary: (range: string, timeZone: string) => ['usage-summary', range, timeZone] as const,
     usageQuotas: ['usage-quotas'] as const,
     machineAgentQuotas: (machineId: string) => ['machine-agent-quotas', machineId] as const,

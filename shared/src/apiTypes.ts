@@ -1162,6 +1162,19 @@ export type ChangePasswordRequest = z.infer<typeof ChangePasswordRequestSchema>
 
 export type AuthStatusResponse = { setupRequired: boolean }
 
+/** `GET /api/auth/sessions`: one entry per signed-in client (refresh token). */
+export type AuthSessionSummary = {
+    id: string
+    /** Client label sent at sign-in (e.g. "Web · Firefox · Linux", "android"). */
+    client: string | null
+    createdAt: number
+    lastUsedAt: number
+    expiresAt: number
+    /** True for the sign-in of the requesting client. */
+    current: boolean
+}
+export type AuthSessionsResponse = { sessions: AuthSessionSummary[] }
+
 export type CommandResponse = {
     success: boolean
     stdout?: string

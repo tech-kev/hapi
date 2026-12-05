@@ -1,26 +1,26 @@
 import type { MiddlewareHandler } from 'hono'
-import { z } from 'zod'
-import { jwtVerify } from 'jose'
+import { verifyWebJwt, type WebSessionCheck } from '../authTokens'
 
 export type WebAppEnv = {
     Variables: {
         userId: number
         namespace: string
+        /** Id of the sign-in (refresh token) the request's JWT is bound to. */
+        authSessionId: string
     }
 }
-
-const jwtPayloadSchema = z.object({
-    uid: z.number(),
-    ns: z.string()
-})
 
 /** Login flow endpoints that run before a JWT exists. */
 const PUBLIC_AUTH_PATHS = new Set(['/api/auth/status', '/api/auth/login', '/api/auth/refresh', '/api/auth/logout'])
 
-export function createAuthMiddleware(jwtSecret: Uint8Array): MiddlewareHandler<WebAppEnv> {
+export function isPublicAuthPath(path: string): boolean {
+    return PUBLIC_AUTH_PATHS.has(path)
+}
+
+export function createAuthMiddleware(jwtSecret: Uint8Array, isSessionActive: WebSessionCheck): MiddlewareHandler<WebAppEnv> {
     return async (c, next) => {
         const path = c.req.path
-        if (PUBLIC_AUTH_PATHS.has(path)) {
+        if (isPublicAuthPath(path)) {
             await next()
             return
         }
@@ -34,19 +34,14 @@ export function createAuthMiddleware(jwtSecret: Uint8Array): MiddlewareHandler<W
             return c.json({ error: 'Missing authorization token' }, 401)
         }
 
-        try {
-            const verified = await jwtVerify(token, jwtSecret, { algorithms: ['HS256'] })
-            const parsed = jwtPayloadSchema.safeParse(verified.payload)
-            if (!parsed.success) {
-                return c.json({ error: 'Invalid token payload' }, 401)
-            }
-
-            c.set('userId', parsed.data.uid)
-            c.set('namespace', parsed.data.ns)
-            await next()
-            return
-        } catch {
+        const claims = await verifyWebJwt(jwtSecret, token, isSessionActive)
+        if (!claims) {
             return c.json({ error: 'Invalid token' }, 401)
         }
+        c.set('userId', claims.uid)
+        c.set('namespace', claims.ns)
+        c.set('authSessionId', claims.sid)
+        await next()
+        return
     }
 }

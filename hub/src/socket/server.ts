@@ -1,11 +1,10 @@
 import { Server as Engine } from '@socket.io/bun-engine'
 import { Server, type DefaultEventsMap } from 'socket.io'
-import { jwtVerify } from 'jose'
-import { z } from 'zod'
 import type { Store } from '../store'
 import { getConfiguration } from '../configuration'
 import { constantTimeEquals } from '../utils/crypto'
 import { parseAccessToken } from '../utils/accessToken'
+import { verifyWebJwt } from '../web/authTokens'
 import { registerCliHandlers } from './handlers/cli'
 import { registerTerminalHandlers } from './handlers/terminal'
 import { RpcRegistry } from './rpcRegistry'
@@ -15,11 +14,6 @@ import type { SyncEvent } from '../sync/syncEngine'
 import { TerminalRegistry } from './terminalRegistry'
 import { clearUserTerminalBuffer } from './userTerminalBuffer'
 import type { CliSocketWithData, SocketData, SocketServer } from './socketTypes'
-
-const jwtPayloadSchema = z.object({
-    uid: z.number(),
-    ns: z.string()
-})
 
 const DEFAULT_IDLE_TIMEOUT_MS = 15 * 60_000
 const DEFAULT_MAX_TERMINALS = 4
@@ -129,6 +123,10 @@ export function createSocketServer(deps: SocketServerDeps): {
         }
     })
 
+    // Nothing is served on the default namespace; refuse it instead of keeping
+    // unauthenticated connections (and their ping timers) open.
+    io.of('/').use((_socket, next) => next(new Error('Unknown namespace')))
+
     cliNs.use((socket, next) => {
         const auth = socket.handshake.auth as Record<string, unknown> | undefined
         const token = typeof auth?.token === 'string' ? auth.token : null
@@ -164,19 +162,17 @@ export function createSocketServer(deps: SocketServerDeps): {
             return next(new Error('Missing token'))
         }
 
-        try {
-            const verified = await jwtVerify(token, deps.jwtSecret, { algorithms: ['HS256'] })
-            const parsed = jwtPayloadSchema.safeParse(verified.payload)
-            if (!parsed.success) {
-                return next(new Error('Invalid token payload'))
-            }
-            socket.data.userId = parsed.data.uid
-            socket.data.namespace = parsed.data.ns
-            next()
-            return
-        } catch {
+        const claims = await verifyWebJwt(
+            deps.jwtSecret,
+            token,
+            (sessionId) => deps.store.adminAccount.isRefreshTokenActive(sessionId, Date.now())
+        )
+        if (!claims) {
             return next(new Error('Invalid token'))
         }
+        socket.data.userId = claims.uid
+        socket.data.namespace = claims.ns
+        next()
     })
     terminalNs.on('connection', (socket) => registerTerminalHandlers(socket, {
         io,
