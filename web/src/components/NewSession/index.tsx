@@ -642,6 +642,8 @@ export function NewSession(props: {
 
             if (result.type === 'success') {
                 haptic.notification('success')
+                // The hub took the folder out of the archive (SOF-20).
+                void queryClient.invalidateQueries({ queryKey: queryKeys.hubSettings })
                 savePreferredLaunchSettings(machineId, { effort })
                 clearNewSessionFormDraft()
                 setLastUsedMachineId(machineId)

@@ -488,6 +488,10 @@ html:has(.chat-scroll-y) #root {
     --session-row-action-reserve: 3.375rem;
     --session-row-action-span: 3.875rem;
 }
+.session-list-row[data-quick-action-count="3"] {
+    --session-row-action-reserve: 5.25rem;
+    --session-row-action-span: 5.75rem;
+}
 .session-row-quick-action {
     display: none;
 }

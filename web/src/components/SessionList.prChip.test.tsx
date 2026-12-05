@@ -157,7 +157,7 @@ describe('SessionList PR chip', () => {
         fireEvent.click(screen.getByTitle('/tmp/demo'))
         const chip = await screen.findByTestId('session-pr-chip')
         const row = chip.closest('.session-list-row')
-        expect(row).toHaveAttribute('data-quick-action-count', '2')
+        expect(row).toHaveAttribute('data-quick-action-count', '3')
         const chipWrap = screen.getByTestId('session-pr-chip-wrap')
         expect(chipWrap.style.paddingRight).toBe('calc(var(--session-row-action-span, 2rem) + 0.5rem)')
     })

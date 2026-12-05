@@ -793,10 +793,11 @@ describe('session row hover unpin', () => {
         )
 
         const rowFor = (id: string) => document.querySelector(`[data-session-row-id="${id}"]`)
-        expect(rowFor('active-pinned')).toHaveAttribute('data-quick-action-count', '2')
-        expect(rowFor('inactive-pinned')).toHaveAttribute('data-quick-action-count', '1')
-        expect(rowFor('active-unpinned')).toHaveAttribute('data-quick-action-count', '1')
-        expect(rowFor('inactive-unpinned')).not.toHaveAttribute('data-quick-action-count')
+        // Every row also offers delete (SOF-20).
+        expect(rowFor('active-pinned')).toHaveAttribute('data-quick-action-count', '3')
+        expect(rowFor('inactive-pinned')).toHaveAttribute('data-quick-action-count', '2')
+        expect(rowFor('active-unpinned')).toHaveAttribute('data-quick-action-count', '2')
+        expect(rowFor('inactive-unpinned')).toHaveAttribute('data-quick-action-count', '1')
 
         expect(rowFor('active-pinned')?.querySelector('.session-row-header')).not.toBeNull()
         expect(rowFor('active-pinned')?.querySelector('.session-row-trailing')).not.toBeNull()

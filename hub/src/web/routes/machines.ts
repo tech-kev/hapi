@@ -62,6 +62,19 @@ async function loadPeerSpawnDefaultsForSpawn(
     return null
 }
 
+async function unarchiveFolder(dataDir: string, path: string): Promise<void> {
+    const folder = path.length > 1 ? path.replace(/\/+$/, '') : path
+    await updateSettings(getSettingsFile(dataDir), (current) => {
+        const archived = current.archivedFolders ?? []
+        const remaining = archived.filter((candidate) => candidate !== folder)
+        return {
+            settings: { ...current, archivedFolders: remaining },
+            result: undefined,
+            write: remaining.length !== archived.length
+        }
+    })
+}
+
 /** A deleted folder leaves no archive flag or folder instructions behind (SOF-20/22). */
 async function forgetFolderSettings(dataDir: string, path: string): Promise<void> {
     const folder = path.length > 1 ? path.replace(/\/+$/, '') : path
@@ -344,6 +357,10 @@ export function createMachinesRoutes(
             startingMode,
             namespace
         )
+        // A new session in an archived folder brings the folder back (SOF-20).
+        if (result.type === 'success' && options?.dataDir) {
+            await unarchiveFolder(options.dataDir, parsed.data.directory).catch(() => {})
+        }
         return c.json(result)
     })
 

@@ -26,7 +26,7 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { ArchiveSessionDialog } from '@/components/ArchiveSessionDialog'
 import { DeleteSessionDialog } from '@/components/DeleteSessionDialog'
 import { ProjectGroupRow } from '@/components/ProjectGroupRow'
-import { ArchiveIcon, CheckIcon, CopyIcon, InfoIcon, LoaderIcon, MarkAllReadIcon, PinOffIcon } from '@/components/icons'
+import { ArchiveIcon, CheckIcon, CopyIcon, InfoIcon, LoaderIcon, MarkAllReadIcon, PinOffIcon, TrashIcon } from '@/components/icons'
 import { useFue } from '@/lib/use-fue'
 import { FueCallout, FueDot } from '@/components/Fue'
 import { safeCopyToClipboard } from '@/lib/clipboard'
@@ -1704,7 +1704,9 @@ const SessionItem = memo(function SessionItem(props: SessionItemProps) {
     // still confirms cleanup); keep the spinner until it does.
     const canArchive = s.active || isLiveLifecycleState(s.metadata?.lifecycleState)
     const showQuickArchive = s.active || quickArchivePending
-    const quickActionCount = (showQuickUnpin ? 1 : 0) + (showQuickArchive ? 1 : 0)
+    // SOF-20: deleting is one hover away as well (running sessions are stopped first).
+    const showQuickDelete = true
+    const quickActionCount = (showQuickUnpin ? 1 : 0) + (showQuickArchive ? 1 : 0) + (showQuickDelete ? 1 : 0)
     const hasQuickAction = quickActionCount > 0
     const handleQuickArchive = async () => {
         if (archiveNeedsConfirmation) {
@@ -1893,6 +1895,17 @@ const SessionItem = memo(function SessionItem(props: SessionItemProps) {
                                 {quickArchivePending
                                     ? <LoaderIcon className="h-4 w-4 animate-spin" />
                                     : <ArchiveIcon className="h-4 w-4" />}
+                            </button>
+                        ) : null}
+                        {showQuickDelete ? (
+                            <button
+                                type="button"
+                                className={QUICK_ACTION_BUTTON_CLASS_NAME}
+                                aria-label={t('session.action.delete')}
+                                title={t('session.action.delete')}
+                                onClick={() => props.onRequestDelete(s)}
+                            >
+                                <TrashIcon className="h-4 w-4" />
                             </button>
                         ) : null}
                     </div>
@@ -3062,7 +3075,8 @@ export function SessionList(props: {
                     sessions={projectSessionsByKey.get(group.key) ?? group.sessions}
                     api={api}
                     onNewSession={getNewSessionInGroup(group)}
-                    archived={archivedFolders.has(group.directory)}
+                    archived={archivedFolders.has(group.directory)
+                        && !(projectSessionsByKey.get(group.key) ?? group.sessions).some((session) => session.active)}
                 >
                     <FolderIcon className="h-4 w-4 shrink-0 text-[var(--app-fg)]/70" />
                     <div className="flex min-w-0 flex-1 items-baseline gap-1.5">
@@ -3252,7 +3266,8 @@ export function SessionList(props: {
                     onClick={() => toggleGroup(group.key, isCollapsed)}
                     expanded={!isCollapsed}
                     onNewSession={getNewSessionInGroup(group)}
-                    archived={archivedFolders.has(group.directory)}
+                    archived={archivedFolders.has(group.directory)
+                        && !(projectSessionsByKey.get(group.key) ?? group.sessions).some((session) => session.active)}
                 >
                     <ChevronIcon className="h-3 w-3 shrink-0 text-[var(--app-hint)]/70" collapsed={isCollapsed} />
                     <FolderIcon className="h-4 w-4 shrink-0 text-[var(--app-fg)]/70" />
