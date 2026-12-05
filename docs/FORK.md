@@ -52,6 +52,10 @@ Upstream: `tiann/hapi`. Basis ist Commit `310bc538` (lokaler Tag `base-upstream`
 - [x] 7.1 Toter Code und Abhängigkeiten · 7.2 README/Doku
 - [x] 7.3 Release v0.37.1-kev.1 (https://github.com/tech-kev/hapi/releases/tag/v0.37.1-kev.1) · 7.4 Endzustand
 
+### Jira SOF-14, Runde 1 (2026-12-05)
+- [x] SOF-15 bis SOF-26 umgesetzt, auf Dev, Gate grün (siehe Gate-Protokoll und Abschnitt „Jira SOF-14“)
+- [ ] Nach dem nächsten Promote (Kevin): Prod-Schritte aus Abschnitt „Jira SOF-14“ erledigen
+
 ## Baseline (Stufe 0.1, 2026-12-04)
 
 **Versionen:** Bun 1.4.4 · Claude Code 2.1.283 (npm-global, `~/.npm-global/bin/claude`) · HAPI 0.37.1 (Upstream, `/usr/local/bin/hapi`) · JDK Temurin 17.0.21 (`~/.local/share/jdk17`) · kein Android SDK lokal. Android-Builds laufen deshalb nur in GitHub Actions.
@@ -104,6 +108,7 @@ Baseline-Fehlschläge insgesamt: **hub 1, web 8**. Für G2 zählen nur Fehlschl�
 
 | Stufe | G1 | G2 | G3/G4 | G5 | G6 | G7 |
 |---|---|---|---|---|---|---|
+| SOF-14 (Runde 1) | grün | hub 0 (1602 ok), cli 0 (1914 ok), shared 0 (411 ok), web 8 Baseline | `0.37.1-kev.2 (e20d996de6c4, clean)` auf Dev, Health ok | 6/6; dazu per API: Ordner-Anweisung kommt bei Claude an, Standardaufwand im Katalog, laufende Session löschen; per Playwright: Terminal, Einstellungen, Formular, ⋯-Menü, Archiv, Ordner löschen, Tool-Dialog | `android` + `ci` grün (Runs 47451087952, 47451087894) | unverändert |
 | 7 / Release | grün | hub 0 (1589 ok), cli 0 (1907 ok), shared 0 (410 ok), web 8 Baseline, parity 49/49 | `0.37.1-kev.1 (e3f39d9598ff, clean, tag v0.37.1-kev.1)` vom sauberen Tag-Stand, Health ok | 6/6 | `release` grün (Run 47394792896), `android` + `ci` grün; `hapi-promote --dry-run v0.37.1-kev.1` gegen das Dev-Release ok (Pfade per Umgebung im Scratch, Health gegen 3007) | unverändert; Dev-Hub und -Runner laufen |
 | 6 | grün (nur Android/Workflow geändert, übrige Suites wie Stufe 5) | wie Stufe 5 | `47db22406ab1, clean`, Health ok | 6/6 | `android` grün (Run 47389655964, beide Flavors + Lint), `ci` grün; Release-Testlauf `v0.37.1-kev.0-rc1` grün (Run 47390675290): Binary + sha256 ok, `de.techkev.hapi`/`.dev` signiert mit dem Fork-Keystore (Zertifikat geprüft), Release und Tag danach gelöscht | unverändert |
 | 5 | grün | hub 0 (1589 ok), cli 0 (1910 ok), shared 0, web 8 Baseline + 1 Flake (`shiki-loader`), parity 49/49 | `de5b1dccc76e, clean`, Health ok | 6/6 mit Dev-Konto; `POST /api/auth` mit CLI-Token abgelehnt | `android` grün (Run 47388071951), `ci` grün | unverändert |
@@ -262,6 +267,26 @@ Die Kartierung lief per Subagent, siehe Abschnitt „Kartierung“ unten. Was en
 
 - **7.1 Toter Code** (knip über `bunx`, Kandidaten einzeln geprüft): entfernt `hub/src/config/ownerId.ts`, `cli/src/modules/common/hapiMcpBridgePrompt.ts`, `skillLookupInstruction.ts`, `cli/src/utils/jsonLineParser.ts`, `isLinkedGitWorktree.ts`, `web/src/lib/languages.ts`, die Stub-Befehle `hapi connect`/`hapi notify`, Web-Client-Methoden für Cursor-Migration und Modellfehler-Bridge. Abhängigkeiten raus: `vscode-jsonrpc`, `ws`, `@types/ws` (cli), `reflect-metadata` (hub), `mdast-util-to-string` (shared); früher schon `@elevenlabs/*`, `qrcode`, Credential Manager, zxing. Bewusst behalten trotz knip-Meldung: `katex` (CSS/rehype), `workbox-window` (PWA), `react-devtools-core` (Ink), Parity-/Fixture-Dateien (eigene Vitest-Konfiguration).
 - **7.2 Doku:** README neu (Fork-Hinweis, AGPL, Verweis auf `ops/README.md`, Obtainium), `android/README.md` neu, `docs/guide/authentication.md` und `agents.md` neu, überholte Leitfäden (Peers, Codex-Sessions, Voice, Namespaces) gelöscht, tote Links entfernt, Fork-Hinweis im Auth-Vertrag. Screenshot der Login-Seite in `screenshots/login.png`.
+
+## Jira SOF-14 (Runde 1, 2026-12-05)
+
+Umsetzung der ersten zwölf Einträge unter SOF-14 (Workflow siehe `CLAUDE.md`):
+
+- **SOF-15/21 Modelle und Aufwand:** Die Modellabfrage der CLI liest pro Modell den Standardaufwand (`get_settings` nach `set_model`, kein Turn). Web und App zeigen „Default (Medium)“, die App nutzt den Katalog des Rechners mit „Weitere Modelle“.
+- **SOF-16 Einstellungs-Sync:** `GET/PUT /api/web-settings` in `settings.json`. Das Web spiegelt alle Einstellungs-Keys außer Schriftgrößen und Composer-Leiste; die App übernimmt Theme, Farbschema und Sprache.
+- **SOF-17 Terminal:** Socket.IO lehnte Origins außerhalb von `corsOrigins` (aus `publicUrl`) ab. Gleiche Origin wie der `Host`-Header ist jetzt erlaubt.
+- **SOF-18:** Geplante Nachrichten setzen `thinking` erst beim Ausliefern.
+- **SOF-19 Standardverzeichnis:** Hub-Einstellung `defaultSessionBaseDir`, Formular in Web und App mit Basis + Ordnername.
+- **SOF-20 Archiv/Löschen:** `archivedFolders` in den Hub-Einstellungen, Archiv-Bereich unten in der Seitenleiste, `DELETE /api/sessions/:id?archive=1`, Runner-RPC `delete-directory` (nur innerhalb der Arbeitsverzeichnisse, nie Wurzel, nie Symlink) plus Hub-Route, die die Sessions des Ordners mit löscht. Beendete Sessions ohne Nachrichten blendet die Liste weiterhin aus (bestehendes Verhalten).
+- **SOF-22 Anweisungen:** `systemPrompt` und `folderPrompts` in den Hub-Einstellungen; der Hub liefert sie im Session-Bootstrap als `userInstructions`, die CLI hängt sie an den Systemprompt. Wirkt ab dem nächsten Start/Resume einer Session.
+- **SOF-23 Backup:** `ops/hapi-backup` + Timer + SMB-Mount, Einrichtung über `ops/install-backup.sh` (siehe `ops/README.md`).
+- **SOF-24/25:** Tool-Dialog bis 1200 px breit; Rechner-Zeile der Seitenleiste zweizeilig.
+- **SOF-26 Login-Sperre:** `HAPI_CLIENT_IP_HEADER` (hinter Cloudflare `cf-connecting-ip`) hat Vorrang vor `X-Forwarded-For`.
+
+**Prod-Schritte nach dem Promote (Kevin, root):**
+1. In `prod.env`: `HAPI_TRUST_PROXY=1` und `HAPI_CLIENT_IP_HEADER=cf-connecting-ip`, danach Hub neu starten.
+2. Backup einrichten: `apt install cifs-utils`, `bash ops/install-backup.sh //<nas>/<freigabe>`, Zugangsdaten in `/etc/hapi/backup-smb.cred`.
+3. Inhalt von `~/.claude/CLAUDE.md` in der Prod-Web-UI unter Einstellungen → Allgemein → Anweisungen eintragen, erst danach `~/.claude/CLAUDE.md` leeren (vorher würden Prod-Sessions die Anweisungen verlieren).
 
 ## Restrisiken
 
