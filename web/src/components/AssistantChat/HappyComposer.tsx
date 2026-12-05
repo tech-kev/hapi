@@ -317,6 +317,8 @@ export function HappyComposer(props: {
     active?: boolean
     allowSendWhenInactive?: boolean
     thinking?: boolean
+    /** Start of the running turn, for the working timer (SOF-33). */
+    thinkingSince?: number | null
     agentState?: AgentState | null
     onPendingRequestClick?: (requestId: string) => void
     /** Quick toggle for hub input translation; omitted when the hub has no provider. */
@@ -438,6 +440,7 @@ export function HappyComposer(props: {
         piSelectedModel,
         availableModelReasoningEffortOptions,
         availableEffortOptions,
+        thinkingSince,
         defaultEffort,
         selectedModelBase,
         selectedModelVariant,
@@ -2075,6 +2078,7 @@ export function HappyComposer(props: {
                         active={active}
                         machineId={machineId}
                         thinking={thinking}
+                        thinkingSince={thinkingSince}
                         agentState={agentState}
                         onPendingRequestClick={onPendingRequestClick}
                         inputTranslation={inputTranslation}

@@ -98,6 +98,8 @@ export type SessionSummary = {
     id: string
     active: boolean
     thinking: boolean
+    /** When the running turn started (null when idle); drives the working timer. */
+    activeTurnStartedAt?: number | null
     activeAt: number
     updatedAt: number
     /** Creation time is the stable order key before the first user message. */
@@ -305,6 +307,7 @@ export function toSessionSummary(
         id: session.id,
         active: session.active,
         thinking: session.thinking,
+        activeTurnStartedAt: session.activeTurnStartedAt ?? null,
         activeAt: session.activeAt,
         updatedAt: session.updatedAt,
         contentRevision: session.contentRevision,

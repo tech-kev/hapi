@@ -536,6 +536,9 @@ export function useSSE(options: {
                     readState: mergeReadState(current.readState, patch.readState),
                     active: patch.active ?? current.active,
                     thinking: patch.thinking ?? current.thinking,
+                    activeTurnStartedAt: Object.prototype.hasOwnProperty.call(patch, 'activeTurnStartedAt')
+                        ? patch.activeTurnStartedAt ?? null
+                        : current.activeTurnStartedAt,
                     activeAt: patch.activeAt ?? current.activeAt,
                     // Monotonic: stale versioned-patch replays can carry an
                     // older updatedAt; never move the list clock backward.

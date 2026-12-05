@@ -5,6 +5,7 @@ import {
     getPermissionModeTone,
     isPermissionModeAllowedForFlavor
 } from '@hapi/protocol'
+import { WorkingDuration } from '@/components/WorkingDuration'
 import type { PermissionModeTone } from '@hapi/protocol'
 import * as Popover from '@radix-ui/react-popover'
 import { useMemo, useState } from 'react'
@@ -258,6 +259,8 @@ export function StatusBar(props: {
     model?: string | null
     modelReasoningEffort?: string | null
     effort?: string | null
+    /** Start of the running turn; shown as a live timer while thinking (SOF-33). */
+    thinkingSince?: number | null
     /** What "default" resolves to for the current Claude model, when known. */
     defaultEffort?: string | null
     serviceTier?: string | null
@@ -448,6 +451,9 @@ export function StatusBar(props: {
                         <span className={`whitespace-nowrap text-xs ${connectionStatus.color}`}>
                             {connectionStatus.text}
                         </span>
+                        {props.thinking && props.thinkingSince ? (
+                            <WorkingDuration startedAt={props.thinkingSince} className={`text-xs ${connectionStatus.color}`} />
+                        ) : null}
                     </div>
                 )}
                 {contextUsageLabel ? (

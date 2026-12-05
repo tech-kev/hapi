@@ -806,6 +806,11 @@ function SessionChatInner(props: SessionChatProps) {
     const scratchlist = useHubScratchlist(props.session.id, props.api)
     const queryClient = useQueryClient()
     const { sessions: allSessions } = useSessions(props.api)
+    // SOF-33: the list summary follows turn starts over SSE; the detail object
+    // only learns them from full payloads.
+    const turnStartedAt = allSessions.find((summary) => summary.id === props.session.id)?.activeTurnStartedAt
+        ?? props.session.activeTurnStartedAt
+        ?? null
     const resolveSessionMentionTooltip = useCallback((id: string, title: string) => {
         const hit = allSessions.find((s) => s.id === id) ?? null
         if (!hit) {
@@ -1814,6 +1819,7 @@ function SessionChatInner(props: SessionChatProps) {
                         allowSendWhenInactive
                         onResumeStoredDraft={() => handleSend('', undefined, null)}
                         thinking={props.session.thinking}
+                        thinkingSince={turnStartedAt}
                         agentState={props.session.agentState}
                         onPendingRequestClick={locatePendingRequest}
                         backgroundTaskCount={props.session.backgroundTaskCount}
