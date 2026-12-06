@@ -296,6 +296,43 @@ describe('RpcGateway abort acknowledgement (SOF-60)', () => {
     })
 })
 
+// SOF-98: stopping a background task waits a bounded time, and says when no
+// Claude process is there to own the task.
+describe('RpcGateway background task stop (SOF-98)', () => {
+    function gatewayAnswering(emitWithAck: () => Promise<unknown>) {
+        const timeouts: number[] = []
+        const socket = {
+            data: { namespace: 'default' },
+            timeout(timeoutMs: number) {
+                timeouts.push(timeoutMs)
+                return { emitWithAck }
+            }
+        }
+        const io = { of() { return { sockets: { get() { return socket } } } } } as unknown as Server
+        const rpcRegistry = { getSocketIdForMethod() { return 'socket-1' } } as unknown as RpcRegistry
+        return { gateway: new RpcGateway(io, rpcRegistry), timeouts }
+    }
+
+    it('waits 15 s, not the general 30 s, and reports a CLI that lets it pass as RpcTimeoutError', async () => {
+        const { gateway, timeouts } = gatewayAnswering(async () => { throw new Error('operation has timed out') })
+        const error = await gateway.stopBackgroundTask('session-1', 'bg-1').catch((e: unknown) => e)
+        expect(timeouts).toEqual([15_000])
+        expect(error).toBeInstanceOf(RpcTimeoutError)
+    })
+
+    it('flags notRunning from the new field and from the words of older CLIs', async () => {
+        for (const answer of [
+            { stopped: false, error: 'Claude is not running', notRunning: true },
+            { stopped: false, error: 'Claude is not running' }
+        ]) {
+            const { gateway } = gatewayAnswering(async () => JSON.stringify(answer))
+            expect(await gateway.stopBackgroundTask('session-1', 'bg-1')).toEqual({ stopped: false, error: 'Claude is not running', notRunning: true })
+        }
+        const { gateway } = gatewayAnswering(async () => JSON.stringify({ stopped: false, error: 'No such task' }))
+        expect(await gateway.stopBackgroundTask('session-1', 'bg-1')).toEqual({ stopped: false, error: 'No such task' })
+    })
+})
+
 // SOF-60: a machine's methods are registered by whichever socket says so. A
 // call that names its namespace is not sent to a socket of another one.
 describe('RpcGateway machine RPC namespace (SOF-60)', () => {

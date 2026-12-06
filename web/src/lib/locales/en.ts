@@ -626,6 +626,7 @@ export default {
   'dialog.error.default': 'Operation failed. Please try again.',
   'request.noAnswer': 'The server did not answer within {seconds} seconds. Check the connection and try again.',
   'request.unreachable': 'Could not reach the server. Check the connection and try again.',
+  'request.serverError': 'The server could not complete the request (error {status}). Try again in a moment.',
   'session.configChange.unconfirmed': 'Change not confirmed',
   'tool.requestGone': 'The agent is no longer waiting for this answer.',
 

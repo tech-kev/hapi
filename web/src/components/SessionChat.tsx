@@ -1446,7 +1446,7 @@ function SessionChatInner(props: SessionChatProps) {
         try {
             await props.api.stopBackgroundTask(props.session.id, taskId)
         } catch (e) {
-            throw new Error(requestFailureMessage(e, String(e), t))
+            throw new Error(requestFailureMessage(e, t('dialog.error.default'), t))
         }
     }, [props.api, props.session.id, t])
 

@@ -2388,8 +2388,19 @@ export class SyncEngine {
         return settings?.continueQueueAfterStop !== false
     }
 
-    async stopBackgroundTask(sessionId: string, taskId: string): Promise<{ stopped: boolean; error?: string }> {
-        return await this.rpcGateway.stopBackgroundTask(sessionId, taskId)
+    /**
+     * Stop one background task of the session's Claude process (SOF-49).
+     * SOF-98: when no Claude process runs any more (it was stopped), its tasks
+     * went with it and nobody can stop them: the stale list is dropped and the
+     * stop counts as done (`cleared`).
+     */
+    async stopBackgroundTask(sessionId: string, taskId: string): Promise<{ stopped: boolean; error?: string; cleared?: boolean }> {
+        const result = await this.rpcGateway.stopBackgroundTask(sessionId, taskId)
+        if (!result.stopped && result.notRunning) {
+            this.sessionCache.setBackgroundTasks(sessionId, [])
+            return { stopped: true, cleared: true }
+        }
+        return { stopped: result.stopped, ...(result.error !== undefined ? { error: result.error } : {}) }
     }
 
     private assertConversationHistoryIdle(session: Session, allowRunningHistoricalFork = false, requireActive = true): void {

@@ -1055,9 +1055,23 @@ export function createSessionsRoutes(
             if (!result.stopped) {
                 return c.json({ error: result.error ?? 'Task could not be stopped' }, 409)
             }
-            return c.json({ ok: true })
+            return c.json(result.cleared ? { ok: true, cleared: true } : { ok: true })
         } catch (error) {
-            return c.json({ error: error instanceof Error ? error.message : 'Task could not be stopped' }, 502)
+            // SOF-98: clear codes instead of a 502, which a proxy in front of the
+            // hub (Cloudflare) replaces with its own HTML error page.
+            if (error instanceof RpcTargetMissingError) {
+                return c.json({
+                    error: 'Session is not connected to the hub, so the task cannot be stopped.',
+                    code: RPC_TARGET_MISSING_ERROR_CODE
+                }, 503)
+            }
+            if (error instanceof RpcTimeoutError) {
+                return c.json({
+                    error: `Session did not answer within ${Math.round(error.timeoutMs / 1000)}s; it may be unresponsive.`,
+                    code: 'engine_unresponsive'
+                }, 503)
+            }
+            return c.json({ error: error instanceof Error ? error.message : 'Task could not be stopped' }, 500)
         }
     })
 

@@ -51,6 +51,10 @@ import type { RpcRegistry } from '../socket/rpcRegistry'
 
 const MODEL_LIST_RPC_TIMEOUT_MS = 120_000
 const UPLOAD_CHUNK_RPC_TIMEOUT_MS = 60_000
+/** SOF-98: the CLI gives Claude 10 s to stop a background task; a little more for the way there and back. */
+const STOP_BACKGROUND_TASK_RPC_TIMEOUT_MS = 15_000
+/** What the CLI answers to a stop of a background task when no Claude process is running. */
+const CLAUDE_NOT_RUNNING_ERROR = 'Claude is not running'
 
 export class RunnerStopRpcError extends Error {
     constructor(readonly timedOut: boolean, cause: unknown) {
@@ -201,14 +205,29 @@ export class RpcGateway {
         }
     }
 
-    async stopBackgroundTask(sessionId: string, taskId: string): Promise<{ stopped: boolean; error?: string }> {
-        const response = await this.sessionRpc(sessionId, RPC_METHODS.StopBackgroundTask, { taskId }) as {
-            stopped?: unknown
-            error?: unknown
-        } | null
+    /**
+     * SOF-98: the wait for the CLI is bounded (the CLI gives Claude 10 s); a
+     * CLI that lets it pass is reported as {@link RpcTimeoutError}.
+     * `notRunning`: no Claude process is there to own the task any more.
+     */
+    async stopBackgroundTask(
+        sessionId: string,
+        taskId: string,
+        timeoutMs: number = STOP_BACKGROUND_TASK_RPC_TIMEOUT_MS
+    ): Promise<{ stopped: boolean; error?: string; notRunning?: boolean }> {
+        let response: { stopped?: unknown; error?: unknown; notRunning?: unknown } | null
+        try {
+            response = await this.sessionRpc(sessionId, RPC_METHODS.StopBackgroundTask, { taskId }, timeoutMs) as typeof response
+        } catch (error) {
+            if (isAckTimeout(error)) throw new RpcTimeoutError(`${sessionId}:${RPC_METHODS.StopBackgroundTask}`, timeoutMs)
+            throw error
+        }
+        const error = typeof response?.error === 'string' ? response.error : undefined
         return {
             stopped: response?.stopped === true,
-            ...(typeof response?.error === 'string' ? { error: response.error } : {})
+            ...(error !== undefined ? { error } : {}),
+            // Older CLIs only say it in words.
+            ...(response?.notRunning === true || error === CLAUDE_NOT_RUNNING_ERROR ? { notRunning: true } : {})
         }
     }
 

@@ -16,6 +16,9 @@ import { RPC_METHODS } from "@hapi/protocol/rpcMethods";
 import { getClaudeNativeSlashCommand, parseSpecialCommand } from "@/parsers/specialCommands";
 import { deriveSpawnArgs, isSessionMaterialized } from './conversationHistory';
 import { ClaudeToolResultImages } from './utils/toolResultImages';
+import { isClaudeBackgroundTasksSnapshot } from './utils/chatVisibility';
+import type { RawJSONLines } from './types';
+import { randomUUID } from 'node:crypto';
 import { applySessionTitleFallback, readNativeSessionTitle, stripAttachmentReferences } from './utils/sessionTitleFallback';
 import {
     RemoteLauncherBase,
@@ -40,6 +43,9 @@ interface PermissionsField {
 // is dropped, so a later unrelated failure gets its own fresh budget. Only
 // the one message is given up on -- the session/process itself is not ended.
 const MAX_IMMEDIATE_RESPAWN_FAILURES = 3;
+
+/** What a stop of a background task answers when no Claude process runs (claudeRemote's task stopper says the same). */
+const CLAUDE_NOT_RUNNING = 'Claude is not running';
 
 function getRespawnBackoffMs(): number {
     const raw = process.env.CLAUDE_REMOTE_RESPAWN_BACKOFF_MS;
@@ -179,6 +185,10 @@ class ClaudeRemoteLauncher extends RemoteLauncherBase {
         const messageQueue = new OutgoingMessageQueue(
             (logMessage) => toolResultImages.send(session.client, logMessage)
         );
+        // SOF-98: the last background-task snapshot forwarded to the hub listed
+        // running tasks. They belong to the Claude process: once it is gone
+        // (stop, crash, restart) the hub is told the list is empty.
+        let backgroundTasksReported = false;
 
         permissionHandler.setOnPermissionRequest((toolCallId: string) => {
             messageQueue.releaseToolCall(toolCallId);
@@ -210,14 +220,16 @@ class ClaudeRemoteLauncher extends RemoteLauncherBase {
                     return { stopped: false, error: 'Missing taskId' };
                 }
                 const stopTask = this.stopTask;
+                // SOF-98: no Claude process, no task to stop: the hub drops its stale list.
                 if (!stopTask) {
-                    return { stopped: false, error: 'Claude is not running' };
+                    return { stopped: false, error: CLAUDE_NOT_RUNNING, notRunning: true };
                 }
                 try {
                     await stopTask(taskId);
                     return { stopped: true };
                 } catch (e) {
-                    return { stopped: false, error: e instanceof Error ? e.message : String(e) };
+                    const error = e instanceof Error ? e.message : String(e);
+                    return { stopped: false, error, ...(error === CLAUDE_NOT_RUNNING ? { notRunning: true } : {}) };
                 }
             }
         );
@@ -422,6 +434,10 @@ class ClaudeRemoteLauncher extends RemoteLauncherBase {
 
             const logMessage = sdkToLogConverter.convert(msg);
             if (logMessage) {
+                if (isClaudeBackgroundTasksSnapshot(logMessage)) {
+                    const tasks = (logMessage as { tasks?: unknown }).tasks;
+                    backgroundTasksReported = Array.isArray(tasks) && tasks.length > 0;
+                }
                 if (logMessage.type === 'user' && logMessage.message?.content) {
                     const content = Array.isArray(logMessage.message.content)
                         ? logMessage.message.content
@@ -1058,6 +1074,19 @@ class ClaudeRemoteLauncher extends RemoteLauncherBase {
                     await messageQueue.flush();
                     messageQueue.destroy();
                     logger.debug('[remote]: message queue flushed');
+
+                    // SOF-98: the Claude process is gone, and its background tasks with it:
+                    // nothing is left to stop them through, so the hub's list is emptied.
+                    this.stopTask = null;
+                    if (backgroundTasksReported) {
+                        backgroundTasksReported = false;
+                        toolResultImages.send(session.client, {
+                            type: 'system',
+                            subtype: 'background_tasks_changed',
+                            tasks: [],
+                            uuid: randomUUID()
+                        } as unknown as RawJSONLines);
+                    }
 
                     this.abortController = null;
                     this.abortFuture?.resolve(undefined);

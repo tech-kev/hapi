@@ -28,6 +28,19 @@ describe('requestFailureMessage', () => {
         expect(requestFailureMessage(refused, 'fallback', t)).toBe('Session is not connected to the hub, so the answer cannot be delivered.')
     })
 
+    // SOF-98: a proxy in front of the hub (Cloudflare) answers a 502 with its own HTML page.
+    it('never puts an HTML error page on screen, and says a short sentence for a 5xx without JSON', () => {
+        const html = '<!DOCTYPE html><html><head><title>techkev.de | 502: Bad gateway</title></head></html>'
+        const proxied = new ApiError(`HTTP 502 Bad Gateway: ${html}`, 502, undefined, html)
+        const expected = english['request.serverError']?.replace('{status}', '502')
+        expect(requestFailureMessage(proxied, 'fallback', t)).toBe(expected)
+        // …also when the caller's fallback is the raw error itself
+        expect(requestFailureMessage(proxied, String(proxied), t)).toBe(expected)
+        const plain = new ApiError('HTTP 404 Not Found: <html>gone</html>', 404, undefined, '<html>gone</html>')
+        expect(requestFailureMessage(plain, String(plain), t)).toBe(english['request.serverError']?.replace('{status}', '404'))
+        expect(requestFailureMessage(plain, 'fallback', t)).toBe('fallback')
+    })
+
     it('says nothing of a request the caller cancelled', () => {
         const cancelled = new DOMException('Aborted', 'AbortError')
         expect(isRequestCancelled(cancelled)).toBe(true)

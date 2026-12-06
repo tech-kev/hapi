@@ -16,6 +16,11 @@ export function isRequestCancelled(error: unknown): boolean {
     return typeof error === 'object' && error !== null && (error as { name?: unknown }).name === 'AbortError'
 }
 
+/** A fallback that is a raw request failure (`ApiError: HTTP …` or markup), not words for the user. */
+function isRawFailureText(text: string): boolean {
+    return /^(ApiError: )?HTTP \d{3}\b/.test(text) || /<[a-z!][^>]*>/i.test(text)
+}
+
 /**
  * What to say of a request that did not get done.
  *
@@ -28,7 +33,14 @@ export function requestFailureMessage(error: unknown, fallback: string, t: Trans
     if (isRequestTimeout(error)) {
         return t('request.noAnswer', { seconds: Math.round(error.timeoutMs / 1000) })
     }
-    if (error instanceof ApiError) return apiErrorMessage(error, fallback)
+    if (error instanceof ApiError) {
+        // SOF-98: only the hub's own JSON sentence (or code) is shown. A body that is not JSON (the
+        // HTML error page of a proxy in front of the hub) is never put on screen.
+        const message = apiErrorMessage(error, '')
+        if (message) return message
+        if (error.status >= 500) return t('request.serverError', { status: error.status })
+        return isRawFailureText(fallback) ? t('request.serverError', { status: error.status }) : fallback
+    }
     if (error instanceof TypeError) return t('request.unreachable')
     return error instanceof Error && error.message.trim().length > 0 ? error.message : fallback
 }

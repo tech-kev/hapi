@@ -152,7 +152,8 @@ describe('SessionChat when the hub did not confirm a change of model', () => {
         })
 
         expect(await screen.findByText(en['session.configChange.unconfirmed'])).toBeInTheDocument()
-        expect(screen.getByText(`${en['dialog.error.default']} (HTTP 502)`)).toBeInTheDocument()
+        // SOF-98: requestFailureMessage itself says a 5xx without JSON in the page's words, with the status.
+        expect(screen.getByText(en['request.serverError'].replace('{status}', '502'))).toBeInTheDocument()
         expect(screen.queryByText(/Proxy error page/)).not.toBeInTheDocument()
     })
 })

@@ -477,6 +477,7 @@ export default {
   'dialog.error.default': 'Vorgang fehlgeschlagen. Bitte erneut versuchen.',
   'request.noAnswer': 'Der Server hat nicht innerhalb von {seconds} Sekunden geantwortet. Verbindung prüfen und erneut versuchen.',
   'request.unreachable': 'Server nicht erreichbar. Verbindung prüfen und erneut versuchen.',
+  'request.serverError': 'Der Server konnte die Anfrage nicht ausführen (Fehler {status}). Gleich noch einmal versuchen.',
   'session.configChange.unconfirmed': 'Änderung nicht bestätigt',
   'tool.requestGone': 'Der Agent wartet nicht mehr auf diese Antwort.',
   'session.export.title': 'Gespräch exportieren',

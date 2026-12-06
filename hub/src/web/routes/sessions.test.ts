@@ -299,6 +299,27 @@ describe('sessions routes', () => {
         expect(calls).toEqual([['session-1', 'bg-1'], ['session-1', 'bg/2']])
     })
 
+    // SOF-98: no 502 (a proxy replaces it with its HTML page), but typed 503s;
+    // a list the hub dropped because Claude no longer runs is a done stop.
+    it('answers a background-task stop that cannot reach the CLI with typed 503s, and a dropped list with ok', async () => {
+        const cases: Array<[() => Promise<never>, string]> = [
+            [async () => { throw new RpcTargetMissingError('session-1:stop-background-task', 'socket-disconnected') }, 'rpc_target_missing'],
+            [async () => { throw new RpcTimeoutError('session-1:stop-background-task', 15_000) }, 'engine_unresponsive']
+        ]
+        for (const [stopBackgroundTask, code] of cases) {
+            const { app } = createApp(createSession(), { stopBackgroundTask })
+            const res = await app.request('/api/sessions/session-1/background-tasks/bg-1/stop', { method: 'POST' })
+            expect(res.status).toBe(503)
+            expect(res.headers.get('content-type')).toContain('application/json')
+            expect(((await res.json()) as { code: string }).code).toBe(code)
+        }
+
+        const { app } = createApp(createSession(), { stopBackgroundTask: async () => ({ stopped: true, cleared: true }) })
+        const cleared = await app.request('/api/sessions/session-1/background-tasks/bg-1/stop', { method: 'POST' })
+        expect(cleared.status).toBe(200)
+        expect(await cleared.json()).toEqual({ ok: true, cleared: true })
+    })
+
     it('returns structured externalRefs for a session', async () => {
         const externalRefs = [{
             kind: 'github_pr' as const,
