@@ -2,7 +2,8 @@ import type { ClientToServerEvents } from '@hapi/protocol'
 import { z } from 'zod'
 import { randomUUID } from 'node:crypto'
 import type { CopilotAgentMode } from '@hapi/protocol'
-import type { AgentState, BackgroundTask, CodexCollaborationMode, Metadata, PermissionMode } from '@hapi/protocol/types'
+import { AssistantStreamSchema } from '@hapi/protocol/schemas'
+import type { AgentState, AssistantStream, BackgroundTask, CodexCollaborationMode, Metadata, PermissionMode } from '@hapi/protocol/types'
 import { getToolCallId, isRedundantGoalStatusEventContent } from '@hapi/protocol/messages'
 import type { Store, StoredSession } from '../../../store'
 import type { SyncEvent } from '../../../sync/syncEngine'
@@ -18,6 +19,11 @@ import { stripExternalRefsWhenAwarenessDisabled, externalRefsInMetadataValid } f
 import { cliMetadataWaitingValid } from '../../../sync/waitingMetadataPolicy'
 
 export { cliMetadataWaitingValid }
+
+const assistantStreamPayloadSchema = z.object({
+    sid: z.string().min(1),
+    stream: AssistantStreamSchema.nullable()
+})
 
 function gateExternalRefs(metadata: unknown): unknown {
     let awarenessEnabled = false
@@ -135,10 +141,26 @@ export type SessionHandlersDeps = {
     /** Drops the queued-thinking grace so synchronous CLI handlers (e.g. slash
      *  commands) don't leave the spinner stuck for the full grace window. */
     onMessagesConsumed?: (sessionId: string) => void
+    /** SOF-58: live snapshot of the block Claude is writing (memory only). */
+    onAssistantStream?: (sessionId: string, namespace: string, stream: AssistantStream | null) => void
 }
 
 export function registerSessionHandlers(socket: CliSocketWithData, deps: SessionHandlersDeps): void {
-    const { store, resolveSessionAccess, emitAccessError, onSessionAlive, onSessionReady, onSessionEnd, onWebappEvent, onBackgroundTasks, onSessionActivity, onAgentProgress, onSweepImmediateQueued, onMessagesConsumed } = deps
+    const { store, resolveSessionAccess, emitAccessError, onSessionAlive, onSessionReady, onSessionEnd, onWebappEvent, onBackgroundTasks, onSessionActivity, onAgentProgress, onSweepImmediateQueued, onMessagesConsumed, onAssistantStream } = deps
+
+    socket.on('assistant-stream', (data: unknown) => {
+        const parsed = assistantStreamPayloadSchema.safeParse(data)
+        if (!parsed.success) return
+        const { sid, stream } = parsed.data
+        // Memoized resolve: this is a hot path (one event per ~500 ms while
+        // Claude writes), and only the namespace is used.
+        const sessionAccess = resolveSessionAccess(sid)
+        if (!sessionAccess.ok) {
+            emitAccessError('session', sid, sessionAccess.reason)
+            return
+        }
+        onAssistantStream?.(sid, sessionAccess.value.namespace, stream)
+    })
 
     socket.on('native-queue-message', data => {
         const parsed = z.object({ sid: z.string(), localId: z.string().min(1), text: z.string().nullable() }).safeParse(data)

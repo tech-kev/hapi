@@ -49,6 +49,28 @@ it('does not rebroadcast stored messages and retains repeated consumption acknow
     store.close()
 })
 
+it('forwards live assistant streams without storing a message (SOF-58)', () => {
+    const store = new Store(':memory:')
+    const session = store.sessions.getOrCreateSession('live-stream', {}, null, 'default')
+    const socket = new FakeSocket()
+    const streams: unknown[] = []
+    registerSessionHandlers(socket as unknown as CliSocketWithData, {
+        store, resolveSessionAccess: () => ({ ok: true, value: session }), emitAccessError() {},
+        onAssistantStream: (sid, namespace, stream) => streams.push({ sid, namespace, stream })
+    })
+    const stream = { id: 'msg_1:0', messageId: 'msg_1', kind: 'text', text: 'Hallo' }
+    socket.trigger('assistant-stream', { sid: session.id, stream })
+    socket.trigger('assistant-stream', { sid: session.id, stream: null })
+    socket.trigger('assistant-stream', { sid: session.id, stream: { ...stream, kind: 'tool_use' } })
+    socket.trigger('assistant-stream', { sid: session.id })
+    expect(streams).toEqual([
+        { sid: session.id, namespace: 'default', stream },
+        { sid: session.id, namespace: 'default', stream: null }
+    ])
+    expect(store.messages.getAllMessages(session.id)).toHaveLength(0)
+    store.close()
+})
+
 function redundantGoalStatusContent(message: string): unknown {
     return {
         role: 'agent',

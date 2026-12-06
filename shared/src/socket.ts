@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import type { CodexCollaborationMode, PermissionMode } from './modes'
 import type { CopilotAgentMode } from './copilotModes'
-import type { SessionEndReason } from './schemas'
+import type { AssistantStream, SessionEndReason } from './schemas'
 export { SessionEndReasonSchema, type SessionEndReason } from './schemas'
 
 export type SocketErrorReason = 'namespace-missing' | 'access-denied' | 'not-found'
@@ -257,6 +257,11 @@ export interface ClientToServerEvents {
     // only honored by the hub for agent messages (no localId) — see
     // messages.ts addMessage. Absent -> hub falls back to Date.now().
     message: (data: { sid: string; message: unknown; localId?: string; createdAt?: number }) => void
+    /**
+     * Live text/thinking block Claude is writing (SOF-58), throttled by the
+     * CLI. Cumulative snapshot, `null` clears it. Never stored as a message.
+     */
+    'assistant-stream': (data: { sid: string; stream: AssistantStream | null }) => void
     'session-alive': (data: {
         sid: string
         time: number

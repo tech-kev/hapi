@@ -125,6 +125,47 @@ describe('claudeRemote async message handling', () => {
         }
     });
 
+    it('routes partial stream events to onStreamEvent only and asks for them (SOF-58)', { timeout: 15_000 }, async () => {
+        const querySpy = vi.spyOn(claudeSdk, 'query').mockImplementation(queryMock as typeof claudeSdk.query);
+        const { claudeRemote } = await import('./claudeRemote');
+        const streamEvent = { type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Hi' } }, parent_tool_use_id: null } as unknown as SDKMessage;
+        queryMock.mockReturnValueOnce(createAsyncStream([
+            streamEvent,
+            { type: 'assistant', message: { id: 'msg_1', role: 'assistant', content: [{ type: 'text', text: 'Hi' }] } } as unknown as SDKMessage,
+            { type: 'result', subtype: 'success' } as unknown as SDKMessage
+        ]));
+        const seen: string[] = [];
+        const streamed: unknown[] = [];
+        let nextCallCount = 0;
+        try {
+            await claudeRemote({
+                sessionId: 'session-1',
+                path: process.cwd(),
+                mcpServers: {},
+                claudeEnvVars: {},
+                claudeArgs: [],
+                allowedTools: [],
+                hookSettingsPath: '/tmp/hook.json',
+                canCallTool: async () => ({ behavior: 'allow', updatedInput: {} }),
+                nextMessage: async () => nextCallCount++ === 0
+                    ? { message: 'Hallo', mode: { permissionMode: 'default' } }
+                    : null,
+                onReady: () => {},
+                isAborted: () => false,
+                onSessionFound: () => {},
+                onMessage: (message) => { seen.push(message.type); },
+                onStreamEvent: (message) => { streamed.push(message); }
+            });
+            expect(streamed).toEqual([streamEvent]);
+            expect(seen).not.toContain('stream_event');
+            expect(seen).toContain('assistant');
+            expect(queryMock.mock.calls.at(-1)?.[0]?.options?.includePartialMessages).toBe(true);
+        } finally {
+            queryMock.mockReset();
+            querySpy.mockRestore();
+        }
+    });
+
     it('marks every follow-up turn as thinking until its result', async () => {
         const querySpy = vi.spyOn(claudeSdk, 'query').mockImplementation(queryMock as typeof claudeSdk.query);
         const { claudeRemote } = await import('./claudeRemote');

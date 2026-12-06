@@ -1497,6 +1497,7 @@
         "--input-format",
         "stream-json",
         "--replay-user-messages",
+        "--include-partial-messages",
         "--mcp-config",
         "{\"mcpServers\":{\"hapi\":{\"type\":\"http\",\"url\":\"http://127.0.0.1:<port:1>/\"}}}"
       ],
@@ -1554,6 +1555,7 @@
         "--input-format",
         "stream-json",
         "--replay-user-messages",
+        "--include-partial-messages",
         "--mcp-config",
         "{\"mcpServers\":{\"hapi\":{\"type\":\"http\",\"url\":\"http://127.0.0.1:<port:1>/\"}}}"
       ],

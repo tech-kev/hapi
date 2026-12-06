@@ -19,6 +19,7 @@ import { ClaudeToolResultImages } from './utils/toolResultImages';
 import { isClaudeBackgroundTasksSnapshot } from './utils/chatVisibility';
 import type { RawJSONLines } from './types';
 import { randomUUID } from 'node:crypto';
+import { ClaudeAssistantStreamer } from './utils/assistantStream';
 import { applySessionTitleFallback, readNativeSessionTitle, stripAttachmentReferences } from './utils/sessionTitleFallback';
 import {
     RemoteLauncherBase,
@@ -182,9 +183,15 @@ class ClaudeRemoteLauncher extends RemoteLauncherBase {
         this.permissionHandler = permissionHandler;
 
         const toolResultImages = new ClaudeToolResultImages();
-        const messageQueue = new OutgoingMessageQueue(
-            (logMessage) => toolResultImages.send(session.client, logMessage)
+        // SOF-58: live text/thinking snapshots while Claude writes. Cleared
+        // in send order right after the final message went out.
+        const assistantStream = new ClaudeAssistantStreamer(
+            (stream) => session.client.sendAssistantStream(stream)
         );
+        const messageQueue = new OutgoingMessageQueue((logMessage) => {
+            toolResultImages.send(session.client, logMessage);
+            assistantStream.onMessageSent(logMessage);
+        });
         // SOF-98: the last background-task snapshot forwarded to the hub listed
         // running tasks. They belong to the Claude process: once it is gone
         // (stop, crash, restart) the hub is told the list is empty.
@@ -363,6 +370,9 @@ class ClaudeRemoteLauncher extends RemoteLauncherBase {
         let ongoingToolCalls = new Map<string, { parentToolCallId: string | null }>();
 
         function onMessage(message: SDKMessage) {
+            if (message.type === 'assistant') {
+                assistantStream.handleAssistantMessage(message as SDKAssistantMessage);
+            }
             formatClaudeMessageForInk(message, messageBuffer);
             permissionHandler.onMessage(message);
 
@@ -840,6 +850,7 @@ class ClaudeRemoteLauncher extends RemoteLauncherBase {
                         onThinkingChange: session.onThinkingChange,
                         claudeEnvVars: session.claudeEnvVars,
                         onMessage,
+                        onStreamEvent: (event) => assistantStream.handleStreamEvent(event),
                         onDroppedResult: (message) => sdkToLogConverter.consumeResultForAccounting(message),
                         onSpawn: (fresh) => {
                             if (fresh) sdkToLogConverter.startFreshProcessBaseline();
@@ -886,6 +897,9 @@ class ClaudeRemoteLauncher extends RemoteLauncherBase {
                             session.consumeStartupResumeSessionAt?.();
 
                             await messageQueue.flush();
+                            // Turn over: whatever still streams has no final
+                            // message coming (interrupted block).
+                            assistantStream.reset();
 
                             if (completionEvent) {
                                 logger.debug(`[remote]: Completion event: ${completionEvent}`);
@@ -1073,6 +1087,9 @@ class ClaudeRemoteLauncher extends RemoteLauncherBase {
                     logger.debug('[remote]: flushing message queue');
                     await messageQueue.flush();
                     messageQueue.destroy();
+                    // Aborted or exited mid-stream: the partial block never
+                    // becomes a message, so remove it for every viewer.
+                    assistantStream.reset();
                     logger.debug('[remote]: message queue flushed');
 
                     // SOF-98: the Claude process is gone, and its background tasks with it:

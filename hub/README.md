@@ -254,6 +254,7 @@ Ordinary web/native session updates use SSE, not the CLI Socket.IO namespace.
 ### Client events (CLI to hub)
 
 - `message` - Send message to session.
+- `assistant-stream` - Live text/thinking block Claude is writing (`{sid, stream | null}`, throttled ~500 ms). Kept in memory only (newest per session), forwarded as the ephemeral SSE event `assistant-stream` and never stored as a message; cleared by the final message, `null`, session end or invalidation (SOF-58).
 - `update-metadata` - Update session metadata.
 - `update-state` - Update agent state.
 - `session-alive` - Keep session active.

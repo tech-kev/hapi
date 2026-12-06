@@ -526,6 +526,8 @@ export default {
   'session.action.markUnread': 'Mark as unread',
   'session.action.translateInputOn': 'Translate my messages to English',
   'session.action.translateInputOff': 'Stop translating my messages',
+  'chat.streaming.label': 'Claude is writing…',
+  'chat.streaming.reasoning': 'Reasoning',
   'chat.translated.label': 'Translated',
   'chat.translated.showSent': 'Show English sent to agent',
   'chat.translated.showOriginal': 'Show original',

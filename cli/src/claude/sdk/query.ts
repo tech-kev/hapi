@@ -411,6 +411,7 @@ export function query(config: {
             settingsPath,
             strictMcpConfig,
             replayUserMessages,
+            includePartialMessages,
             canCallTool,
             promptFailureCleanupTimeoutMs = DEFAULT_PROMPT_FAILURE_CLEANUP_TIMEOUT_MS
         } = {}
@@ -461,6 +462,7 @@ export function query(config: {
     } else {
         args.push('--input-format', 'stream-json')
         if (replayUserMessages) args.push('--replay-user-messages')
+        if (includePartialMessages) args.push('--include-partial-messages')
     }
 
     // Determine how to spawn Claude Code

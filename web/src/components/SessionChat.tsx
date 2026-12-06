@@ -1892,6 +1892,7 @@ function SessionChatInner(props: SessionChatProps) {
                         key={`thread-${props.session.id}`}
                         api={props.api}
                         session={props.session}
+                        conciseView={conciseViewActive}
                         serviceTier={props.session.serviceTier}
                         sessionId={props.session.id}
                         metadata={props.session.metadata}

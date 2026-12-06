@@ -26,6 +26,7 @@ import type {
 import { observeSessionDetail } from '@/lib/sessionDetailRead'
 import { queryKeys } from '@/lib/query-keys'
 import { clearMessageWindow, getMessageWindowState, ingestIncomingMessages, markMessagesConsumed, markMessagesIndeterminate, markMessagesDispatching, markMessagesRequeued, removeOptimisticMessage, updateMessageStatus } from '@/lib/message-window-store'
+import { clearAssistantStream, setAssistantStream, settleAssistantStream } from '@/lib/assistant-stream-store'
 import {
     applySessionDetailPatch,
     isNewerVersionedPatch,
@@ -709,7 +710,22 @@ export function useSSE(options: {
                 return
             }
 
+            // SOF-58: live assistant output. Ephemeral, outside the message
+            // window; only the streaming row subscribes to it.
+            if (event.type === 'assistant-stream') {
+                setAssistantStream(event.sessionId, event.stream)
+                return
+            }
+            if (event.type === 'session-ended' || event.type === 'messages-invalidated' || event.type === 'session-removed') {
+                clearAssistantStream(event.sessionId)
+            }
+
             if (event.type === 'connection-changed') {
+                // Snapshots are never replayed: drop ours, the hub sends the
+                // current one (if any) right after this handshake.
+                if (subscription.sessionId) {
+                    clearAssistantStream(subscription.sessionId)
+                }
                 const data = event.data
                 if (data && typeof data === 'object' && 'subscriptionId' in data) {
                     const nextId = (data as { subscriptionId?: unknown }).subscriptionId
@@ -772,6 +788,9 @@ export function useSSE(options: {
                 if (event.type === 'message-cancelled') {
                     removeOptimisticMessage(event.sessionId, event.messageId)
                 }
+                if (event.type === 'message-received') {
+                    settleAssistantStream(event.sessionId, [event.message])
+                }
                 onEventRef.current(event)
                 return
             }
@@ -798,6 +817,9 @@ export function useSSE(options: {
 
             if (event.type === 'message-received') {
                 ingestIncomingMessages(event.sessionId, [event.message])
+                // Same task as the ingest: the final row replaces the live
+                // one without a frame showing both.
+                settleAssistantStream(event.sessionId, [event.message])
             }
 
             if (event.type === 'session-added' || event.type === 'session-updated' || event.type === 'session-removed') {

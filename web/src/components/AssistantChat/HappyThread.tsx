@@ -1,6 +1,7 @@
 import { useSelectedSessionSeen } from '@/hooks/useSelectedSessionSeen'
 import { useRestoreChatScroll } from '@/hooks/useRestoreChatScroll'
 import { peekChatScroll, rememberChatScroll } from '@/components/AssistantChat/chatScrollMemory'
+import { AssistantStreamRow } from '@/components/AssistantChat/AssistantStreamRow'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ThreadPrimitive, unstable_useThreadMessageIds, useAuiState } from '@assistant-ui/react'
 import type { ComponentProps } from 'react'
@@ -795,6 +796,8 @@ export function HappyThread(props: {
     quotes?: readonly Quote[]
     onQuoteAdd?: (text: string, messageId: string) => void
     activeQuoteId?: string | null
+    /** Concise view is active: the live row hides streaming reasoning too. */
+    conciseView?: boolean
 }) {
     const { t, locale } = useTranslation()
     const { preferences: headerMetadata } = useSessionHeaderMetadata()
@@ -3259,6 +3262,12 @@ export function HappyThread(props: {
                             <div ref={messagesRef} className="happy-thread-messages flex flex-col gap-3">
                                 <ThreadMessagesById components={THREAD_MESSAGE_COMPONENTS} />
                             </div>
+                            {/* SOF-58: outside the message rows; only this re-renders per snapshot. */}
+                            <AssistantStreamRow
+                                sessionId={props.sessionId}
+                                visible={props.session.active && !showSkeleton && !props.hasMoreNewerMessages}
+                                hideReasoning={props.conciseView}
+                            />
                             {props.quotes && props.quotes.length > 0 ? (
                                 // Outside .happy-thread-messages so the markers
                                 // never count as message rows.

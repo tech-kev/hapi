@@ -46,7 +46,7 @@ data: {"type":"session-updated","sessionId":"...","data":{...}}
 ```
 
 - **Broadcast events** (replayed and live) carry an `id:` field.
-- **`connection-changed`, `heartbeat`, and `toast` frames carry NO `id`.** SSE cursors are sticky: a frame without `id` must keep the previously seen id (native `EventSource` does this automatically; hand-rolled parsers must replicate it). A heartbeat must never reset or blank your cursor.
+- **`connection-changed`, `heartbeat`, `toast` and `assistant-stream` frames carry NO `id`.** SSE cursors are sticky: a frame without `id` must keep the previously seen id (native `EventSource` does this automatically; hand-rolled parsers must replicate it). A heartbeat must never reset or blank your cursor.
 - The server never sends `retry:`; reconnect policy is entirely client-owned (see [Reconnect policy](#reconnect-policy-normative-recommendation)).
 
 ### Event id format
@@ -74,6 +74,8 @@ On subscribe the hub emits, **in this guaranteed order**:
 3. Live traffic.
 
 Live broadcasts that occur while the replay is being written are queued server-side and flushed after it, so ordering is preserved.
+
+A **session** subscription (`sessionId=…`) additionally receives, after the replay, the current `assistant-stream` snapshot when Claude is writing right now (no `id`, see the union below). Snapshots are never replayed: drop any snapshot you hold when a new handshake arrives.
 
 | `resume` verdict | Meaning | Client action |
 |---|---|---|
@@ -125,6 +127,7 @@ Hub-side delivery (`SSEManager.shouldSend`):
 | `connection-changed` | the connection itself |
 | `heartbeat` | every connection |
 | `toast` | every **visible** connection in the namespace, regardless of filter (no `id`, never replayed) |
+| `assistant-stream` | matching `sessionId` connections only (no `id`, never replayed) |
 | `message-received`, `scheduled-matured` | `all=true` connections + matching `sessionId` connections |
 | `session-added` / `session-updated` / `session-removed` / `session-ended` / `messages-invalidated` / `messages-consumed` / `messages-indeterminate` / `messages-requeued` / `message-cancelled` | `all=true` connections + matching `sessionId` connections |
 | `machine-updated`, `machine-agy-models-updated` | `all=true` connections + matching `machineId` connections |
@@ -135,7 +138,7 @@ The two connections have **no ordering relationship with each other** — the sa
 
 ---
 
-## SyncEvent union (16 types)
+## SyncEvent union (17 types)
 
 Schema: `SyncEventSchema` in `shared/src/schemas.ts` (discriminated on `type`). All events except `connection-changed` carry `namespace?: string`. Ignore unknown event types.
 
@@ -155,6 +158,7 @@ Schema: `SyncEventSchema` in `shared/src/schemas.ts` (discriminated on `type`). 
 | `messages-indeterminate` | `sessionId`, `localIds: string[]` | A native dispatch/queue mutation has an unknown outcome. Keep the row uninvoked, show an explicit Retry/Cancel resolution, and do not auto-replay it. Shared-engine Retry/Cancel can remain unavailable until reconciliation proves the outcome. |
 | `messages-requeued` | `sessionId`, `localIds: string[]` | An explicit Retry restored delivery to the normal queue. Clear the indeterminate marker. |
 | `message-cancelled` | `sessionId`, `messageId`, `localId?` | A queued message was cancelled: remove the row (match by `messageId` **or** `localId`). |
+| `assistant-stream` | `sessionId`, `stream: {id, messageId, kind: 'text'\|'reasoning', text} \| null` | Live text/thinking block Claude is writing (SOF-58), sent to `sessionId` subscriptions only, about every 500 ms, **no `id`, never replayed, never stored as a message**. `text` is cumulative; `id` (`<messageId>:<blockIndex>`) is stable per block. Show it as a provisional row after the last message. `null` clears it. Also clear it when a `message-received` carries the final Claude message (`content.data.message.id === messageId` with a `text`/`thinking` block starting with `text`), on `session-ended`/`messages-invalidated`, and on every new handshake. Clients that ignore it lose nothing: the final message arrives as usual. |
 | `heartbeat` | `data?: {timestamp}` | Feed the staleness watchdog. No other action. **Carries no `id`.** |
 | `connection-changed` | `data?: {status, subscriptionId?, resume?: 'ok'\|'gap'}` | Handshake; see [Handshake and resume](#handshake-and-resume). Store `subscriptionId` for visibility reporting. **Carries no `id`.** |
 

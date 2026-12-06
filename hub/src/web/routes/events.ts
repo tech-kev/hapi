@@ -131,6 +131,24 @@ export function createEventsRoutes(
                 }
                 await manager.drainPending(subscriptionId)
 
+                // SOF-58: live snapshots are never replayed. A session
+                // subscriber that joins mid-stream gets the newest one now
+                // (read at write time, so it is never older than a live
+                // frame already sent); without a stream it gets nothing.
+                if (resolvedSessionId) {
+                    const live = getSyncEngine()?.getAssistantStream(resolvedSessionId) ?? null
+                    if (live) {
+                        await stream.writeSSE({
+                            data: JSON.stringify({
+                                type: 'assistant-stream',
+                                sessionId: resolvedSessionId,
+                                namespace,
+                                stream: live
+                            })
+                        })
+                    }
+                }
+
                 await new Promise<void>((resolve) => {
                     const done = () => resolve()
                     if (stream.aborted || c.req.raw.signal.aborted) { done(); return }

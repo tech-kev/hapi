@@ -31,4 +31,11 @@ export class EventPublisher {
 
         this.sseManager.broadcast(enrichedEvent)
     }
+
+    /** Live-only event: no listeners, no replay, session subscriptions only. */
+    emitEphemeral(event: Extract<SyncEvent, { type: 'assistant-stream' }>): void {
+        const namespace = this.resolveNamespace(event)
+        if (!namespace) return
+        this.sseManager.sendEphemeral({ ...event, namespace })
+    }
 }

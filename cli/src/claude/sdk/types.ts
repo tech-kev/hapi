@@ -56,6 +56,23 @@ export interface SDKAssistantMessage extends SDKMessage {
     }
 }
 
+/**
+ * Partial streaming event from `--include-partial-messages`: Claude re-emits
+ * its output as Anthropic Messages API stream events (message_start,
+ * content_block_start/delta/stop, message_delta, message_stop). The complete
+ * `assistant` message for a block arrives right before that block's
+ * content_block_stop. Live only, never part of the transcript (SOF-58).
+ */
+export interface SDKStreamEventMessage extends SDKMessage {
+    type: 'stream_event'
+    parent_tool_use_id?: string | null
+    event: {
+        type: string
+        index?: number
+        [key: string]: unknown
+    }
+}
+
 export interface SDKSystemMessage extends SDKMessage {
     type: 'system'
     subtype: string
@@ -253,6 +270,11 @@ export interface QueryOptions {
      * Claude starts processing it. Requires a streaming prompt.
      */
     replayUserMessages?: boolean
+    /**
+     * Add `--include-partial-messages`: Claude emits `stream_event` lines with
+     * text/thinking deltas ahead of each complete assistant message (SOF-58).
+     */
+    includePartialMessages?: boolean
     canCallTool?: CanCallToolCallback
     promptFailureCleanupTimeoutMs?: number
 }

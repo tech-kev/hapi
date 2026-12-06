@@ -17,6 +17,7 @@ import {
     getReasoningStreamId,
     getToolCallId,
     isRedundantGoalStatusEventContent,
+    settlesAssistantStream,
     detectNotifySummaryNearMiss,
     splitNotifySummary,
     stripAgyEchoedTaskResult,
@@ -1139,5 +1140,25 @@ describe('text stream identity', () => {
         expect(getTextStreamId(value)).toBeNull()
         expect(getTextLiveStreamId(value)).toBeNull()
         expect(getTextSnapshotStreamId(value)).toBeNull()
+    })
+})
+
+describe('settlesAssistantStream (SOF-58)', () => {
+    const final = (id: string, blocks: unknown[]) => ({
+        role: 'agent',
+        content: { type: 'output', data: { type: 'assistant', message: { id, role: 'assistant', content: blocks } } }
+    })
+    const stream = { messageId: 'msg_1', kind: 'text' as const, text: 'Hallo' }
+
+    test('matches the final block of the same message, kind and text', () => {
+        expect(settlesAssistantStream(final('msg_1', [{ type: 'text', text: 'Hallo Welt' }]), stream)).toBe(true)
+        expect(settlesAssistantStream(final('msg_1', [{ type: 'thinking', thinking: 'Hallo' }]), { ...stream, kind: 'reasoning' })).toBe(true)
+    })
+
+    test('rejects other messages, kinds and blocks', () => {
+        expect(settlesAssistantStream(final('msg_2', [{ type: 'text', text: 'Hallo' }]), stream)).toBe(false)
+        expect(settlesAssistantStream(final('msg_1', [{ type: 'thinking', thinking: 'Hallo' }]), stream)).toBe(false)
+        expect(settlesAssistantStream(final('msg_1', [{ type: 'text', text: 'Anderer Block' }]), stream)).toBe(false)
+        expect(settlesAssistantStream({ role: 'user', content: { type: 'text', text: 'Hallo' } }, stream)).toBe(false)
     })
 })

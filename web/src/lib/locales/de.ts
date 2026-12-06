@@ -379,6 +379,8 @@ export default {
   'session.action.markUnread': 'Als ungelesen markieren',
   'session.action.translateInputOn': 'Meine Nachrichten ins Englische übersetzen',
   'session.action.translateInputOff': 'Meine Nachrichten nicht mehr übersetzen',
+  'chat.streaming.label': 'Claude schreibt…',
+  'chat.streaming.reasoning': 'Reasoning',
   'chat.translated.label': 'Übersetzt',
   'chat.translated.showSent': 'An den Agent gesendetes Englisch anzeigen',
   'chat.translated.showOriginal': 'Original anzeigen',

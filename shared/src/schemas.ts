@@ -986,6 +986,31 @@ const MachineChangedSchema = SessionEventBaseSchema.extend({
     machineId: z.string()
 })
 
+/**
+ * Upper bound for one live assistant stream snapshot. A content block longer
+ * than this stops streaming; its final message still arrives as usual.
+ */
+export const ASSISTANT_STREAM_MAX_TEXT_CHARS = 200_000
+
+/**
+ * The text or thinking block Claude is writing right now (SOF-58). Live only:
+ * the hub keeps the newest snapshot per session in memory and never stores
+ * it as a message. The final transcript message replaces it.
+ *
+ * - `id` is stable for one content block (`<messageId>:<blockIndex>`).
+ * - `messageId` is the Claude API message id (`msg_…`); the final message
+ *   carries the same id in `content.data.message.id`.
+ * - `text` is cumulative: every snapshot carries the whole block so far.
+ */
+export const AssistantStreamSchema = z.object({
+    id: z.string().min(1).max(256),
+    messageId: z.string().min(1).max(256),
+    kind: z.enum(['text', 'reasoning']),
+    text: z.string().max(ASSISTANT_STREAM_MAX_TEXT_CHARS)
+})
+
+export type AssistantStream = z.infer<typeof AssistantStreamSchema>
+
 export const SyncEventSchema = z.discriminatedUnion('type', [
     SessionChangedSchema.extend({
         type: z.literal('session-added'),
@@ -1057,6 +1082,17 @@ export const SyncEventSchema = z.discriminatedUnion('type', [
         type: z.literal('message-cancelled'),
         messageId: z.string(),
         localId: z.string().optional()
+    }),
+    /**
+     * Live assistant output (SOF-58). Ephemeral: no SSE id, never replayed,
+     * only sent to `sessionId` subscriptions. `stream: null` means nothing is
+     * streaming any more (block finished, turn ended or aborted). A new
+     * session subscription receives the current snapshot right after the
+     * handshake/replay, if there is one.
+     */
+    SessionChangedSchema.extend({
+        type: z.literal('assistant-stream'),
+        stream: AssistantStreamSchema.nullable()
     }),
     SessionEventBaseSchema.extend({
         type: z.literal('heartbeat'),

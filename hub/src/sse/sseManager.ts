@@ -264,6 +264,41 @@ export class SSEManager {
         return successCount
     }
 
+    /**
+     * Live-only session event (SOF-58 `assistant-stream`): delivered to the
+     * matching `sessionId` subscriptions without an SSE id and never
+     * recorded for replay, so it neither moves client cursors nor fills the
+     * replay ring. A connection still writing its replay is skipped; the
+     * events route sends it the current snapshot once the replay is drained.
+     * A slow connection drops the frame instead of queueing it: the next
+     * snapshot is cumulative and supersedes it.
+     */
+    sendEphemeral(event: Extract<SyncEvent, { type: 'assistant-stream' }>): void {
+        let serialized: string | undefined
+        for (const connection of this.connections.values()) {
+            if (connection.sessionId !== event.sessionId) continue
+            if (!event.namespace || connection.namespace !== event.namespace) continue
+            if (connection.pending) continue
+            if (connection.inflight >= 64) continue
+            serialized ??= JSON.stringify(event)
+            const bytes = serialized.length * 2
+            try {
+                const result = connection.send(event, undefined, serialized)
+                if (result) {
+                    connection.inflight++
+                    connection.inflightBytes += bytes
+                    void Promise.resolve(result).catch(() => {
+                        this.unsubscribe(connection.id)
+                        connection.close?.()
+                    }).finally(() => { connection.inflight--; connection.inflightBytes -= bytes })
+                }
+            } catch {
+                this.unsubscribe(connection.id)
+                connection.close?.()
+            }
+        }
+    }
+
     broadcast(event: SyncEvent): void {
         const serialized = JSON.stringify(event)
         const seq = this.recordEvent(event, serialized)

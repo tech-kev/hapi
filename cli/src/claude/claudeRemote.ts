@@ -1,5 +1,5 @@
 import { EnhancedMode, PermissionMode } from "./loop";
-import { query, type QueryOptions as Options, type SDKAssistantMessage, type SDKMessage, type SDKResultMessage, type SDKSystemMessage, AbortError, SDKUserMessage } from '@/claude/sdk'
+import { query, type QueryOptions as Options, type SDKAssistantMessage, type SDKMessage, type SDKResultMessage, type SDKSystemMessage, type SDKStreamEventMessage, AbortError, SDKUserMessage } from '@/claude/sdk'
 import { claudeCheckSession } from "./utils/claudeCheckSession";
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -125,6 +125,12 @@ export async function claudeRemote(opts: {
     onSessionFound: (id: string, extras?: { forkedFrom?: string }) => void,
     onThinkingChange?: (thinking: boolean) => void,
     onMessage: (message: SDKMessage) => void,
+    /**
+     * SOF-58: receives the partial `stream_event` lines (text/thinking
+     * deltas). Setting it spawns Claude with `--include-partial-messages`.
+     * Stream events never reach onMessage.
+     */
+    onStreamEvent?: (message: SDKStreamEventMessage) => void,
     /**
      * Called with a result that counts for usage on arrival without being
      * forwarded then: a late result of a timed-out command, or a command
@@ -491,6 +497,7 @@ export async function claudeRemote(opts: {
         additionalDirectories: [getHapiBlobsDir()],
         // Steering acks a mid-turn message by its echo.
         replayUserMessages: true,
+        includePartialMessages: Boolean(opts.onStreamEvent),
     }
 
     if (!awaitingForkInit && !awaitingResumeAtInit) {
@@ -851,6 +858,17 @@ export async function claudeRemote(opts: {
                     break;
                 }
                 message = next.value;
+            }
+            // SOF-58: live deltas only feed the stream forwarder. They carry
+            // no transcript content and must not trigger any turn bookkeeping
+            // below (or the per-message debug dump, which would run per token).
+            if (message.type === 'stream_event') {
+                // An autonomous round streams after the previous result
+                // flipped thinking off; show it as working right away.
+                const fromCleared = typeof message.session_id === 'string' && clearedSessionIds.has(message.session_id);
+                if (!fromCleared && (message as SDKStreamEventMessage).event?.type === 'message_start') updateThinking(true);
+                opts.onStreamEvent?.(message as SDKStreamEventMessage);
+                continue;
             }
             streamMessageSeq += 1;
             logger.debug(

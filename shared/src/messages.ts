@@ -658,6 +658,34 @@ export function extractMessageRenderKey(value: unknown): string | null {
     return getMessageRenderKey(record.content) ?? null
 }
 
+/**
+ * SOF-58: true when a stored message is the final version of a live Claude
+ * assistant stream block. The final Claude transcript line carries the same
+ * API message id and a block of the same kind whose text starts with the
+ * streamed text. A different block of the same API message (e.g. a second
+ * text block after a tool call) does not match, because its text differs.
+ */
+export function settlesAssistantStream(
+    value: unknown,
+    stream: { messageId: string; kind: 'text' | 'reasoning'; text: string }
+): boolean {
+    const record = unwrapRoleWrappedRecordEnvelope(value)
+    if (!record || (record.role !== 'agent' && record.role !== 'assistant')) return false
+    const content = record.content
+    if (!isObject(content) || content.type !== 'output') return false
+    const data = isObject(content.data) ? content.data : null
+    if (!data || data.type !== 'assistant') return false
+    const message = isObject(data.message) ? data.message : null
+    if (!message || message.id !== stream.messageId) return false
+    if (!Array.isArray(message.content)) return false
+    const blockType = stream.kind === 'text' ? 'text' : 'thinking'
+    return message.content.some((block) => {
+        if (!isObject(block) || block.type !== blockType) return false
+        const text = block[blockType]
+        return typeof text === 'string' && text.startsWith(stream.text)
+    })
+}
+
 /** Return whether a message is a cumulative live stream snapshot. */
 export function isLiveStreamSnapshot(value: unknown): boolean {
     const record = unwrapRoleWrappedRecordEnvelope(value)

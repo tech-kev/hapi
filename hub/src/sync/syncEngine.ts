@@ -18,7 +18,7 @@ import { FORK_PREVIEW_TAIL_ROWS, type ForkBoundary, type ForkBoundaryErrorCode, 
 import type { UsageQueryAgent, UsageQueryAgentSettings, UsageQueryResult, UsageQuerySettingsResponse, UsageQueryTemplate } from '@hapi/protocol/usageQuery'
 import type { ForceStopOutcome, SteerQueuedMessageResponse } from '@hapi/protocol/schemas'
 import type { ListLocalSessionsRpcResponse, LocalSessionFlavor } from '@hapi/protocol/localTranscript'
-import type { AgentFlavor, BackgroundTask, CodexCollaborationMode, DecryptedMessage, ExternalRef, PermissionMode, Session, SyncEvent } from '@hapi/protocol/types'
+import type { AgentFlavor, AssistantStream, BackgroundTask, CodexCollaborationMode, DecryptedMessage, ExternalRef, PermissionMode, Session, SyncEvent } from '@hapi/protocol/types'
 import { hasConversationMessageContent, unwrapRoleWrappedRecordEnvelope } from '@hapi/protocol/messages'
 import type { Server } from 'socket.io'
 import { createHash, randomUUID } from 'node:crypto'
@@ -86,6 +86,7 @@ import {
 } from './flavorGate'
 import { getConfiguration } from '../configuration'
 import { getSettingsFile, readSettingsOrThrowCached } from '../config/settings'
+import { AssistantStreamRegistry } from './assistantStreams'
 
 type PtyResumeAttempt = NonNullable<NonNullable<Session['metadata']>['ptyResumeAttempt']>
 
@@ -263,6 +264,8 @@ export class SyncEngine {
         socketLeaveMs: FORCE_STOP_SOCKET_LEAVE_TIMEOUT_MS,
     }
     private readonly eventPublisher: EventPublisher
+    /** SOF-58: live assistant snapshots, memory only (never stored as messages). */
+    private readonly assistantStreams = new AssistantStreamRegistry()
     private readonly sessionCache: SessionCache
     private readonly machineCache: MachineCache
     private readonly messageService: MessageService
@@ -381,6 +384,9 @@ export class SyncEngine {
                 }
             } else if (event.type === 'message-cancelled' || event.type === 'messages-invalidated') {
                 this.sessionCache.refreshConversationContent(event.sessionId)
+            }
+            if (event.type === 'messages-invalidated' || event.type === 'session-ended' || event.type === 'session-removed') {
+                this.clearAssistantStream(event.sessionId)
             }
         })
         this.machineCache = new MachineCache(store, this.eventPublisher)
@@ -804,6 +810,15 @@ export class SyncEngine {
         // synchronous SQLite ingest (cold review m5).
         this.eventPublisher.emit(event)
 
+        // SOF-58: the final message of a live block replaces its snapshot.
+        // Cleared after the message went out, so clients never see a gap
+        // between the last snapshot and the final row.
+        if (event.type === 'message-received' && event.sessionId
+            && this.assistantStreams.has(event.sessionId)
+            && this.assistantStreams.settleWith(event.sessionId, event.message.content)) {
+            this.eventPublisher.emitEphemeral({ type: 'assistant-stream', sessionId: event.sessionId, stream: null })
+        }
+
         if (event.type === 'message-received' && event.sessionId && 'message' in event && event.message) {
             if (extractMessageEventType(event) === 'ready') {
                 this.titleTurnCompletedIds.add(event.sessionId)
@@ -812,6 +827,22 @@ export class SyncEngine {
                 void this.automaticTitleSuggestionService.onTurnCompleted(event.sessionId)
             }
         }
+    }
+
+    /** SOF-58: CLI snapshot of the block Claude is writing; `null` clears it. */
+    handleAssistantStream(sessionId: string, namespace: string, stream: AssistantStream | null): void {
+        if (!this.assistantStreams.set(sessionId, stream)) return
+        this.eventPublisher.emitEphemeral({ type: 'assistant-stream', sessionId, namespace, stream })
+    }
+
+    /** Current live snapshot for a new session subscription, or null. */
+    getAssistantStream(sessionId: string): AssistantStream | null {
+        return this.assistantStreams.get(sessionId)
+    }
+
+    private clearAssistantStream(sessionId: string): void {
+        if (!this.assistantStreams.set(sessionId, null)) return
+        this.eventPublisher.emitEphemeral({ type: 'assistant-stream', sessionId, stream: null })
     }
 
     handleSessionAlive(payload: {

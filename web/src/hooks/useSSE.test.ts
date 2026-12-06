@@ -6,6 +6,7 @@ import type { SessionSummary } from '@/types/api'
 import type { Session } from '@/types/api'
 import { readSessionWithLiveUpdates } from '@/lib/sessionDetailRead'
 import { queryKeys } from '@/lib/query-keys'
+import { getAssistantStream, resetAssistantStreamsForTests } from '@/lib/assistant-stream-store'
 import {
     applySessionDetailPatch,
     isGlobalScopedMessageStreamEvent,
@@ -311,6 +312,71 @@ describe('useSSE session cost invalidation (SOF-81)', () => {
 
         act(() => { FakeEventSource.instances[0]?.simulateMessage(eventMessage('Context was reset')) })
         expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: queryKeys.sessionCost('session-1') })
+        unmount()
+    })
+})
+
+describe('useSSE live assistant stream (SOF-58)', () => {
+    beforeEach(() => {
+        vi.useFakeTimers()
+        FakeEventSource.instances = []
+        vi.stubGlobal('EventSource', FakeEventSource)
+    })
+
+    afterEach(() => {
+        vi.unstubAllGlobals()
+        vi.useRealTimers()
+        resetAssistantStreamsForTests()
+    })
+
+    function renderSessionSSE(onEvent = vi.fn()) {
+        const queryClient = new QueryClient()
+        const wrapper = ({ children }: { children: ReactNode }) =>
+            createElement(QueryClientProvider, { client: queryClient }, children)
+        return renderHook(() => useSSE({
+            enabled: true,
+            token: 'test-token',
+            baseUrl: 'http://hub.test',
+            subscription: { sessionId: 'session-1' },
+            scope: 'full',
+            onEvent
+        }), { wrapper })
+    }
+
+    const stream = { id: 'msg_1:0', messageId: 'msg_1', kind: 'text', text: 'Hallo' }
+
+    it('keeps snapshots out of the message pipeline and settles them with the final message', () => {
+        const onEvent = vi.fn()
+        const { unmount } = renderSessionSSE(onEvent)
+        const source = FakeEventSource.instances[0]!
+        act(() => { source.simulateMessage({ type: 'assistant-stream', sessionId: 'session-1', stream }) })
+        expect(getAssistantStream('session-1')).toEqual(stream)
+        expect(onEvent).not.toHaveBeenCalled()
+
+        act(() => {
+            source.simulateMessage({
+                type: 'message-received',
+                sessionId: 'session-1',
+                message: {
+                    id: 'row-1', seq: 1, localId: null, createdAt: 1,
+                    content: { role: 'agent', content: { type: 'output', data: { type: 'assistant', uuid: 'u', message: { id: 'msg_1', role: 'assistant', content: [{ type: 'text', text: 'Hallo Welt' }] } } } }
+                }
+            })
+        })
+        expect(getAssistantStream('session-1')).toBeNull()
+        unmount()
+    })
+
+    it('drops the snapshot on a new handshake and when the session ends', () => {
+        const { unmount } = renderSessionSSE()
+        const source = FakeEventSource.instances[0]!
+        act(() => { source.simulateMessage({ type: 'assistant-stream', sessionId: 'session-1', stream }) })
+        act(() => { source.simulateMessage({ type: 'connection-changed', data: { status: 'connected', subscriptionId: 'sub', resume: 'ok' } }) })
+        expect(getAssistantStream('session-1')).toBeNull()
+
+        act(() => { source.simulateMessage({ type: 'assistant-stream', sessionId: 'session-1', stream }) })
+        act(() => { source.simulateMessage({ type: 'session-ended', sessionId: 'session-1' }) })
+        expect(getAssistantStream('session-1')).toBeNull()
         unmount()
     })
 })

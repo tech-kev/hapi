@@ -13,6 +13,7 @@ import { configuration } from '@/configuration'
 import { sessionSocketReconnectOptions } from './socketReconnect'
 import { AGENT_MESSAGE_PAYLOAD_TYPE } from "@hapi/protocol"
 import type { SessionEndReason } from '@hapi/protocol'
+import type { AssistantStream } from '@hapi/protocol/types'
 import type { ClientToServerEvents, ServerToClientEvents, TerminalOutputPayload, Update } from '@hapi/protocol'
 import {
     AgentTerminalInputPayloadSchema,
@@ -247,6 +248,13 @@ export class ApiSessionClient extends EventEmitter {
      * runs right after socket.io flushes a session-end buffered while offline.
      */
     private sessionEnded = false
+    /**
+     * SOF-58: newest live assistant snapshot. Volatile like a heartbeat, but
+     * re-sent on (re)connect so a hub restart or a dropped `null` cannot
+     * leave a stale or missing snapshot behind.
+     */
+    private latestAssistantStream: AssistantStream | null = null
+    private assistantStreamUnsent = false
     readonly rpcHandlerManager: RpcHandlerManager
     private readonly terminalManager: TerminalManager
     private agentTerminalResize: ((cols: number, rows: number) => void) | null = null
@@ -357,6 +365,10 @@ if (isReconnect) {
                 thinking: false,
                 ...this.latestKeepAlive
             })
+            if (this.latestAssistantStream !== null || this.assistantStreamUnsent) {
+                this.assistantStreamUnsent = false
+                this.socket.emit('assistant-stream', { sid: this.sessionId, stream: this.latestAssistantStream })
+            }
         })
 
         this.socket.on('rpc-request', async (data: { method: string; params: string }, callback: (response: string) => void) => {
@@ -1426,6 +1438,22 @@ if (isReconnect) {
         })
     }
 
+    /**
+     * SOF-58: forward the live text/thinking block Claude is writing; `null`
+     * clears it. Never queued: a snapshot sent while offline is superseded by
+     * the next one, and the newest state is re-sent on reconnect.
+     */
+    sendAssistantStream(stream: AssistantStream | null): void {
+        if (this.sessionEnded) return
+        this.latestAssistantStream = stream
+        if (this.state !== 'active' || !this.socket.connected) {
+            this.assistantStreamUnsent = true
+            return
+        }
+        this.assistantStreamUnsent = false
+        this.socket.emit('assistant-stream', { sid: this.sessionId, stream })
+    }
+
     /** Hub waits for this before mergeSessions on Cursor ACP reopen (tiann/hapi#939). */
     emitSessionReady(): void {
         this.emitOrQueue(() => {
@@ -1848,6 +1876,8 @@ if (isReconnect) {
         this.agentTerminalLocalBuffer = ''
         this.agentTerminalActive = false
         this.latestKeepAlive = null
+        this.latestAssistantStream = null
+        this.assistantStreamUnsent = false
         this.rpcHandlerManager.onSocketDisconnect()
         this.terminalManager.closeAll()
         this.socket.disconnect()
