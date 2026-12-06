@@ -792,6 +792,17 @@
     <string name="session_export_error_default">导出对话失败</string>
     <string name="session_export_error_write">无法写入导出文件。</string>
     <string name="session_export_saved">已保存 %1$s</string>
+    <!-- Conversation outline panel (jump-to-message list) -->
+    <string name="outline_open">会话大纲</string>
+    <string name="outline_close">关闭大纲</string>
+    <string name="outline_title">大纲</string>
+    <string name="outline_load_older">加载更早</string>
+    <string name="outline_empty">已加载消息中暂无大纲项</string>
+    <string name="outline_search_hint">搜索大纲</string>
+    <string name="outline_search_label">搜索大纲条目</string>
+    <string name="outline_search_results">%1$d/%2$d 个条目</string>
+    <string name="outline_no_search_results">没有匹配的大纲条目</string>
+    <string name="outline_empty_message">空消息</string>
     <string name="privacy_policy">隐私政策</string>
     <string name="privacy_open_failed">没有可打开此链接的应用。</string>
     <!-- Incoming Android shares. -->

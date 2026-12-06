@@ -40,12 +40,14 @@ import app.hapi.protocol.catalog.ModelCatalog
 import app.hapi.protocol.catalog.PermissionMode
 import app.hapi.protocol.catalog.PermissionModes
 import app.hapi.protocol.chat.ChatBlock
+import app.hapi.protocol.chat.ConversationOutlineItem
 import app.hapi.protocol.chat.NormalizedMessage
 import app.hapi.protocol.chat.ToolGroupBlock
 import app.hapi.protocol.chat.ToolCallBlock
 import app.hapi.protocol.chat.ToolGroupingOptions
 import app.hapi.protocol.chat.VisibleChatBlock
 import app.hapi.protocol.chat.aggregateResponseGroups
+import app.hapi.protocol.chat.buildConversationOutline
 import app.hapi.protocol.chat.buildVisibleChatBlocks
 import app.hapi.protocol.chat.getInputStringAny
 import app.hapi.protocol.chat.normalizeDecryptedMessage
@@ -177,6 +179,12 @@ data class ChatUiState(
     val messageAggregates: Map<String, AggregatedAssistantMeta> = emptyMap(),
     /** Context-remaining readout for the composer strip; null until usage arrives. */
     val contextUsage: ContextUsageIndicator? = null,
+    /**
+     * Jump-to-message outline of the loaded window: one entry per locatable
+     * user message, stored order. Each entry targets the same block id the
+     * transcript rows are keyed by, so it stays scroll-addressable.
+     */
+    val conversationOutline: List<ConversationOutlineItem> = emptyList(),
 )
 
 /** Composer bar state (M3a). */
@@ -424,6 +432,8 @@ class ChatViewModel(
     private var windowModeJob: Job? = null
     private var historyGate: AtomicBoolean? = null
     private var historyDemand = false
+    /** Pages the outline sheet still wants; unlike [historyDemand], spent by one applied page. */
+    private var outlinePageBudget = 0
     private var readerFollowsTail = true
     private var transcriptVisible = true
     internal val inspection = ChatInspectionState()
@@ -436,6 +446,7 @@ class ChatViewModel(
         transcriptVisible = visible
         if (!visible) {
             historyDemand = false
+            outlinePageBudget = 0
             cancelHistory()
         }
     }
@@ -877,6 +888,52 @@ class ChatViewModel(
         scheduleHistoryPump()
     }
 
+    /**
+     * One bounded page of history on behalf of the outline sheet. Unlike
+     * [loadOlder], this never leaves the transcript's persistent demand on:
+     * while the reader sits at the tail, [readingViewportChanged] only
+     * republishes on a change, so a plain `historyDemand = true` would let
+     * every layout acknowledgement start another page until the retention
+     * limit dropped the live tail. The request enters history mode (so the
+     * window keeps its tail and grows backwards) and is consumed by the first
+     * page that is applied; [dismissOutlinePaging] drops it when the sheet
+     * closes without one.
+     */
+    @MainThread
+    fun loadOlderForOutline() {
+        if (!transcriptVisible) return
+        mutableHistoryPaging.value = mutableHistoryPaging.value.resume()
+        outlinePageBudget = 1
+        enterHistoryMode()
+        scheduleHistoryPump()
+    }
+
+    /** The outline sheet closed: forget a page it asked for that has not landed yet. */
+    @MainThread
+    fun dismissOutlinePaging() {
+        if (outlinePageBudget > 0) {
+            outlinePageBudget = 0
+            if (!historyDemand) cancelHistory()
+        }
+    }
+
+    /**
+     * History mode keeps the window's newest rows and pages in behind them.
+     * Only the window's view mode changes: whether the reader follows the
+     * tail stays what the transcript last published. A reader at the tail
+     * stays one (the transcript republishes only on a change), so the next
+     * rendered tail is still marked as displayed.
+     */
+    private fun enterHistoryMode() {
+        val store = windowStore.value ?: return
+        if (mutableJumpingLatest.value) return
+        val previous = windowModeJob
+        windowModeJob = uiScope.launch {
+            previous?.join()
+            withContext(workerContext) { store.setViewMode(MessageViewMode.History) }
+        }
+    }
+
     @MainThread
     fun readingViewportChanged(followsTail: Boolean, needsOlder: Boolean) {
         if (!transcriptVisible) return
@@ -928,9 +985,12 @@ class ChatViewModel(
     private fun pumpHistory() {
         val store = windowStore.value ?: return
         val window = store.state.value
-        if (!started || !transcriptVisible || mutableJumpingLatest.value || !historyDemand || !window.hasMore ||
+        if (!started || !transcriptVisible || mutableJumpingLatest.value ||
+            !(historyDemand || outlinePageBudget > 0) || !window.hasMore ||
             window.isSyncingTail || window.isLoadingMore || olderJob != null ||
             mutableHistoryPaging.value.phase != ChatHistoryPagingState.Phase.Idle) return
+        // An outline page is bounded: this request is the one it asked for.
+        val forOutline = !historyDemand && outlinePageBudget > 0
         val request = mutableHistoryPaging.value.begin()
         mutableHistoryPaging.value = request
         val gate = AtomicBoolean(true)
@@ -946,6 +1006,7 @@ class ChatViewModel(
             olderJob = null
             historyGate = null
             mutableHistoryPaging.value = mutableHistoryPaging.value.received(outcome, request.generation)
+            if (forOutline && outcome is OlderLoadOutcome.Applied) outlinePageBudget = 0
             acknowledgeHistoryLayout()
             // Tail sync may have completed while olderJob blocked observer
             // pumps. An invalidated page has no layout callback to wake us.
@@ -987,6 +1048,7 @@ class ChatViewModel(
         val store = windowStore.value ?: return
         cancelHistory()
         historyDemand = false
+        outlinePageBudget = 0
         mutableJumpingLatest.value = true
         val cancellation = historyCancellation
         val modeChange = windowModeJob
@@ -2310,6 +2372,10 @@ class ChatViewModel(
 
         val agentState = inputs.detail?.agentState
         val reduced = reduceChatBlocks(normalized, agentState)
+        // Outline entries come from the same reduced tree the transcript
+        // renders; user blocks survive projection untouched, so every
+        // entry's target block keeps its row and position in the list.
+        val outlineItems = buildConversationOutline(reduced.blocks)
         val visibleBlocks = buildVisibleChatBlocks(
             filterEmptyReasoning(reduced.blocks),
             ToolGroupingOptions(hasMoreMessages = window.hasMore, previousGroups = previousGroups),
@@ -2367,6 +2433,7 @@ class ChatViewModel(
             readThroughRevision = window.readThroughRevision,
             renderedReadState = SessionReadState.merge(inputs.detail?.readState, inputs.summary?.readState),
             contextUsage = contextUsage,
+            conversationOutline = outlineItems,
         )
     }
 

@@ -792,6 +792,17 @@
     <string name="session_export_error_default">Gespräch konnte nicht exportiert werden</string>
     <string name="session_export_error_write">Die Exportdatei konnte nicht geschrieben werden.</string>
     <string name="session_export_saved">%1$s gespeichert</string>
+    <!-- Conversation outline panel (jump-to-message list) -->
+    <string name="outline_open">Gesprächsübersicht</string>
+    <string name="outline_close">Übersicht schließen</string>
+    <string name="outline_title">Übersicht</string>
+    <string name="outline_load_older">Frühere laden</string>
+    <string name="outline_empty">Keine Übersichtseinträge in den geladenen Nachrichten</string>
+    <string name="outline_search_hint">Übersicht durchsuchen</string>
+    <string name="outline_search_label">Übersichtseinträge durchsuchen</string>
+    <string name="outline_search_results">%1$d von %2$d Einträgen</string>
+    <string name="outline_no_search_results">Keine passenden Übersichtseinträge</string>
+    <string name="outline_empty_message">Leere Nachricht</string>
     <string name="privacy_policy">Datenschutzerklärung</string>
     <string name="privacy_open_failed">Keine App kann diesen Link öffnen.</string>
     <!-- Eingehendes Teilen unter Android -->

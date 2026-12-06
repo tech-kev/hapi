@@ -792,6 +792,17 @@
     <string name="session_export_error_default">Failed to export conversation</string>
     <string name="session_export_error_write">Could not write the export file.</string>
     <string name="session_export_saved">Saved %1$s</string>
+    <!-- Conversation outline panel (jump-to-message list) -->
+    <string name="outline_open">Conversation outline</string>
+    <string name="outline_close">Close outline</string>
+    <string name="outline_title">Outline</string>
+    <string name="outline_load_older">Load earlier</string>
+    <string name="outline_empty">No outline items in loaded messages</string>
+    <string name="outline_search_hint">Search outline</string>
+    <string name="outline_search_label">Search outline items</string>
+    <string name="outline_search_results">%1$d of %2$d items</string>
+    <string name="outline_no_search_results">No matching outline items</string>
+    <string name="outline_empty_message">Empty message</string>
     <string name="privacy_policy">Privacy Policy</string>
     <string name="privacy_open_failed">No app can open this link.</string>
     <!-- Incoming Android shares. -->

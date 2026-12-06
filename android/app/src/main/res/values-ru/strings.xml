@@ -806,6 +806,17 @@
     <string name="session_export_error_default">Не удалось экспортировать диалог</string>
     <string name="session_export_error_write">Не удалось записать файл экспорта.</string>
     <string name="session_export_saved">Сохранён %1$s</string>
+    <!-- Conversation outline panel (jump-to-message list) -->
+    <string name="outline_open">План диалога</string>
+    <string name="outline_close">Закрыть план</string>
+    <string name="outline_title">План</string>
+    <string name="outline_load_older">Загрузить более ранние</string>
+    <string name="outline_empty">В загруженных сообщениях нет элементов плана</string>
+    <string name="outline_search_hint">Поиск по плану</string>
+    <string name="outline_search_label">Поиск элементов плана</string>
+    <string name="outline_search_results">%1$d из %2$d элементов</string>
+    <string name="outline_no_search_results">Нет подходящих элементов плана</string>
+    <string name="outline_empty_message">Пустое сообщение</string>
     <string name="privacy_policy">Политика конфиденциальности</string>
     <string name="privacy_open_failed">Нет приложения, способного открыть эту ссылку.</string>
     <!-- Incoming Android shares. -->
