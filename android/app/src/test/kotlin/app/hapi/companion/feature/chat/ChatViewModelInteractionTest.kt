@@ -251,6 +251,26 @@ private class RecordingChatApi : ChatSessionApi {
     var hubSettingsResult: app.hapi.protocol.wire.HubSettingsResponse = app.hapi.protocol.wire.HubSettingsResponse()
     override suspend fun getHubSettings(): app.hapi.protocol.wire.HubSettingsResponse = hubSettingsResult
 
+    val muteCalls = MutableStateFlow<List<Triple<String, Long?, Boolean>>>(emptyList())
+    override suspend fun updateNotificationMute(
+        target: String,
+        key: String,
+        until: Long?,
+        unmute: Boolean,
+    ): app.hapi.protocol.wire.HubSettingsResponse {
+        muteCalls.value = muteCalls.value + Triple("$target:$key", until, unmute)
+        return hubSettingsResult.copy(
+            mutedSessions = if (unmute) emptyMap() else mapOf(key to until),
+        )
+    }
+
+    val stopTaskCalls = MutableStateFlow<List<String>>(emptyList())
+    var stopTaskFailure: Exception? = null
+    override suspend fun stopBackgroundTask(sessionId: String, taskId: String) {
+        stopTaskCalls.value = stopTaskCalls.value + taskId
+        stopTaskFailure?.let { throw it }
+    }
+
     val translateCalls = MutableStateFlow<List<Pair<String, Boolean>>>(emptyList())
     var translateFailure: Exception? = null
     override suspend fun setSessionTranslateInput(sessionId: String, enabled: Boolean) {
@@ -2217,5 +2237,112 @@ class ChatViewModelInteractionTest {
         )
 
         harness.viewModel.scratchlistCount.first { it == 2 }
+    }
+
+    // ------------------------------------------------------------ SOF-99 --
+
+    @Test
+    fun `plain send follows the hub follow-up default (SOF-63)`() = runTest {
+        val harness = InteractionHarness(this, detail(thinking = true))
+        harness.api.hubSettingsResult = app.hapi.protocol.wire.HubSettingsResponse(followUpDefault = "steer")
+        harness.viewModel.start()
+        harness.viewModel.hubSettings.first { it?.followUpDefault == "steer" }
+
+        harness.viewModel.setComposerText("follow the default")
+        harness.viewModel.sendMessage()
+        val request = harness.api.sendCalls.first { it.isNotEmpty() }.single().second
+        assertEquals("default", request.deliveryMode)
+        harness.window().state.first { state ->
+            state.messages.any { it.localId == "local-1" && it.status == MessageStatus.Queued }
+        }
+    }
+
+    @Test
+    fun `the queue menu entry overrides a steer follow-up default for one message`() = runTest {
+        val harness = InteractionHarness(this, detail(thinking = true))
+        harness.api.hubSettingsResult = app.hapi.protocol.wire.HubSettingsResponse(followUpDefault = "steer")
+        harness.viewModel.start()
+        harness.viewModel.hubSettings.first { it != null }
+
+        harness.viewModel.setComposerText("hold it")
+        harness.viewModel.sendMessage(queue = true)
+        assertEquals("queue", harness.api.sendCalls.first { it.isNotEmpty() }.single().second.deliveryMode)
+    }
+
+    @Test
+    fun `a scheduled send always queues even when the hub supports the default`() = runTest {
+        val harness = InteractionHarness(this)
+        harness.api.hubSettingsResult = app.hapi.protocol.wire.HubSettingsResponse(followUpDefault = "steer")
+        harness.viewModel.start()
+        harness.viewModel.hubSettings.first { it != null }
+
+        harness.viewModel.setPendingSchedule(PendingSchedule.Relative(10 * 60_000L))
+        harness.viewModel.setComposerText("later")
+        harness.viewModel.sendMessage(steer = true)
+        val request = harness.api.sendCalls.first { it.isNotEmpty() }.single().second
+        assertEquals("queue", request.deliveryMode)
+        assertEquals(1_000L + 10 * 60_000L, request.scheduledAt)
+    }
+
+    @Test
+    fun `model and effort stay locked for a locally driven claude session (SOF-56)`() = runTest {
+        val local = detail(flavor = "claude", model = "sonnet", agentState = AgentState(controlledByUser = true))
+        val harness = InteractionHarness(this, local)
+        harness.viewModel.start()
+        harness.sessionStore.calls.first { calls -> calls.any { it.startsWith("loadDetail") } }
+
+        harness.viewModel.config.first { it.modelLocked }
+        harness.viewModel.setModel("opus")
+        harness.viewModel.setEffort("high")
+        testScheduler.advanceUntilIdle()
+        assertTrue(harness.api.configCalls.value.none { it.startsWith("model:") || it.startsWith("effort:") })
+        assertEquals("sonnet", harness.sessionStore.currentDetail(IX_SESSION)?.model)
+    }
+
+    @Test
+    fun `background tasks show while live and a failed stop keeps a short error`() = runTest {
+        val tasks = listOf(app.hapi.protocol.wire.BackgroundTask("bg-1", "local_bash", "npm test"))
+        val running = detail().copy(backgroundTaskCount = 1, backgroundTasks = tasks)
+        val harness = InteractionHarness(this, running)
+        harness.viewModel.start()
+        harness.viewModel.backgroundTasks.first { it == tasks }
+
+        harness.api.stopTaskFailure = ApiError.from(502, "<html>Bad gateway</html>")
+        harness.viewModel.stopBackgroundTask("bg-1")
+        val failed = harness.viewModel.backgroundTaskStopStates.first { it["bg-1"]?.error != null }
+        assertEquals("HTTP 502", failed.getValue("bg-1").error)
+        assertEquals(listOf("bg-1"), harness.api.stopTaskCalls.value)
+
+        harness.api.stopTaskFailure = null
+        harness.viewModel.stopBackgroundTask("bg-1")
+        harness.api.stopTaskCalls.first { it.size == 2 }
+        assertTrue(harness.viewModel.backgroundTaskStopStates.value["bg-1"]?.stopping == true)
+
+        // At rest the list is empty even if a stale snapshot lingers.
+        harness.sessionStore.setDetail(running.copy(active = false))
+        harness.viewModel.backgroundTasks.first { it.isEmpty() }
+    }
+
+    @Test
+    fun `mute and unmute write the session entry and refresh the hub settings`() = runTest {
+        val harness = InteractionHarness(this)
+        harness.viewModel.start()
+        harness.viewModel.hubSettings.first { it != null }
+
+        harness.viewModel.muteSession(ChatMute.Duration.OneHour)
+        harness.api.muteCalls.first { it.isNotEmpty() }
+        assertEquals(Triple("session:$IX_SESSION", 1_000L + 3_600_000L, false), harness.api.muteCalls.value.single())
+        harness.viewModel.hubSettings.first { it?.mutedSessions?.containsKey(IX_SESSION) == true }
+
+        harness.viewModel.unmuteSession()
+        harness.api.muteCalls.first { it.size == 2 }
+        assertEquals(Triple("session:$IX_SESSION", null, true), harness.api.muteCalls.value[1])
+    }
+
+    @Test
+    fun `archive from the chat menu stops the session through the store`() = runTest {
+        val harness = InteractionHarness(this)
+        harness.viewModel.archiveSession()
+        harness.sessionStore.calls.first { "archive" in it }
     }
 }

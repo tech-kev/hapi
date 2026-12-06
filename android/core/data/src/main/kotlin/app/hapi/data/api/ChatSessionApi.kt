@@ -1,5 +1,6 @@
 package app.hapi.data.api
 
+import app.hapi.protocol.wire.AgentQuotasResponse
 import app.hapi.protocol.wire.ApprovePermissionRequest
 import app.hapi.protocol.wire.CancelMessageResponse
 import app.hapi.protocol.wire.RetryIndeterminateMessageResponse
@@ -11,9 +12,12 @@ import app.hapi.protocol.wire.FileSearchResponse
 import app.hapi.protocol.wire.HubSettingsResponse
 import app.hapi.protocol.wire.ResumeSessionResponse
 import app.hapi.protocol.wire.SendMessageRequest
+import app.hapi.protocol.wire.SessionCostResponse
+import app.hapi.protocol.wire.SkillsResponse
 import app.hapi.protocol.wire.SlashCommandsResponse
 import app.hapi.protocol.wire.SteerQueuedMessageResponse
 import app.hapi.protocol.wire.UploadFileResponse
+import app.hapi.protocol.wire.WebSettingsResponse
 
 /**
  * Message-attachment upload seam (B-M3f). Split from [ChatSessionApi] so the
@@ -125,4 +129,31 @@ interface ChatSessionApi : MessagesApi, AttachmentUploadApi {
         query: String,
         limit: Int? = null,
     ): FileSearchResponse
+
+    // SOF-99 chat parity with the web. Defaults keep older scripted fakes
+    // compiling: reads answer "nothing known", writes refuse.
+
+    /** `GET /api/sessions/:id/skills` (RPC-wrapped) — the composer `$` autocomplete source. */
+    suspend fun getSkills(sessionId: String): SkillsResponse = SkillsResponse(success = false)
+
+    /** `GET /api/machines/:id/agent-quotas` — 5h / weekly windows for the chat status line. */
+    suspend fun getMachineAgentQuotas(machineId: String): AgentQuotasResponse = AgentQuotasResponse()
+
+    /** `GET /api/sessions/:id/cost` — header cost estimate (SOF-27). */
+    suspend fun getSessionCost(sessionId: String): SessionCostResponse = SessionCostResponse()
+
+    /** `GET /api/web-settings` — the web's shared settings (header metadata toggles). */
+    suspend fun getWebSettings(): WebSettingsResponse = WebSettingsResponse()
+
+    /** `PUT /api/hub-settings {mute}` (SOF-39); null [until] = until turned off. */
+    suspend fun updateNotificationMute(
+        target: String,
+        key: String,
+        until: Long?,
+        unmute: Boolean = false,
+    ): HubSettingsResponse = throw UnsupportedOperationException("mute not supported")
+
+    /** `POST /api/sessions/:id/background-tasks/:taskId/stop` (SOF-49). */
+    suspend fun stopBackgroundTask(sessionId: String, taskId: String): Unit =
+        throw UnsupportedOperationException("background task stop not supported")
 }

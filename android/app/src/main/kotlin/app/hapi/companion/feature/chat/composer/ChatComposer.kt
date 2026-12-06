@@ -126,6 +126,14 @@ fun ChatComposer(
     pendingSchedule: PendingSchedule? = null,
     onScheduleSelected: (PendingSchedule) -> Unit = {},
     onClearSchedule: () -> Unit = {},
+    /** The plan's 5h reset (epoch ms) for the picker's "after the limit resets" cell (SOF-35). */
+    limitResetAt: Long? = null,
+    /**
+     * Long-press "Bis Turn-Ende einreihen" (SOF-63): queue this one message
+     * even when the hub's follow-up default is steer. Plain Send follows the
+     * hub default; [onSendSteer] injects into the running turn.
+     */
+    onSendQueue: () -> Unit = onSend,
 ) {
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -197,6 +205,7 @@ fun ChatComposer(
                         onScheduleSelected(it)
                     },
                     modifier = Modifier.padding(bottom = 6.dp),
+                    limitResetAt = limitResetAt,
                 )
             }
             val dark = MaterialTheme.hapi.isDark
@@ -306,6 +315,8 @@ fun ChatComposer(
                                 gate = gate,
                                 onSend = onSend,
                                 onSendSteer = onSendSteer,
+                                onSendQueue = onSendQueue,
+                                hasSchedule = hasSchedule,
                                 onAbort = onAbort,
                                 modifier = Modifier.padding(end = 3.dp),
                             )
@@ -346,6 +357,8 @@ fun ChatComposer(
                                 gate = gate,
                                 onSend = onSend,
                                 onSendSteer = onSendSteer,
+                                onSendQueue = onSendQueue,
+                                hasSchedule = hasSchedule,
                                 onAbort = onAbort,
                             )
                         }
@@ -509,6 +522,7 @@ private fun ScheduleCapsule(pending: PendingSchedule, onClear: () -> Unit, modif
     val whenLabel = when (pending) {
         is PendingSchedule.Preset -> pending.preset
         is PendingSchedule.Absolute -> ScheduleSend.formatScheduledTime(pending.ms)
+        is PendingSchedule.Relative -> ScheduleSend.formatRelativeDelay(pending.delayMs)
     }
     Surface(
         color = accent.copy(alpha = 0.12f),
@@ -745,9 +759,15 @@ private fun PrimaryActionButton(
     onSendSteer: () -> Unit,
     onAbort: () -> Unit,
     modifier: Modifier = Modifier,
+    onSendQueue: () -> Unit = onSend,
+    /** A pending schedule always queues (wire: no steer), so the menu stays closed. */
+    hasSchedule: Boolean = false,
 ) {
     var steerMenuOpen by remember { mutableStateOf(false) }
     val canSubmit = gate.canSubmit
+    val menuAvailable = state.canSteer && canSubmit && !hasSchedule
+    // A turn that ends while the menu is open closes it (web SOF-63).
+    LaunchedEffect(menuAvailable) { if (!menuAvailable) steerMenuOpen = false }
     Box(modifier) {
         when (gate.action) {
             ComposerPrimaryAction.Sending -> {
@@ -785,7 +805,7 @@ private fun PrimaryActionButton(
             ComposerPrimaryAction.Send -> ComposerFilledButton(
                 contentDescription = stringResource(R.string.chat_composer_send),
                 onClick = onSend,
-                onLongClick = if (state.canSteer && canSubmit) {
+                onLongClick = if (menuAvailable) {
                     { steerMenuOpen = true }
                 } else {
                     null
@@ -808,6 +828,13 @@ private fun PrimaryActionButton(
                     onClick = {
                         steerMenuOpen = false
                         onSendSteer()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.chat_send_queue)) },
+                    onClick = {
+                        steerMenuOpen = false
+                        onSendQueue()
                     },
                 )
             }

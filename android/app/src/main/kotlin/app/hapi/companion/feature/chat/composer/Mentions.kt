@@ -2,6 +2,7 @@ package app.hapi.companion.feature.chat.composer
 
 import app.hapi.protocol.wire.FileSearchItem
 import app.hapi.protocol.wire.SessionSummary
+import app.hapi.protocol.wire.SkillSummary
 import java.text.BreakIterator
 import java.util.Locale
 
@@ -33,6 +34,14 @@ sealed interface MentionSuggestion {
 
     /** A session file hit; [insertText] is the flavor's `@path` mention form. */
     data class FileMention(
+        override val key: String,
+        override val label: String,
+        override val description: String,
+        override val insertText: String,
+    ) : MentionSuggestion
+
+    /** A `$skill` from `GET /skills` (SOF-99, web `useSkills`); [insertText] is `$name`. */
+    data class SkillMention(
         override val key: String,
         override val label: String,
         override val description: String,
@@ -218,6 +227,52 @@ object Mentions {
 
     /** Tail-evaluated convenience for callers without a live selection. */
     fun mentionQueryOf(text: String): String? = mentionQueryOf(text, text.length, text.length)
+
+    /**
+     * The active `$` skill query at the caret (web trigger set `['@','/','$']`,
+     * SOF-99): the term after `$` (empty for a bare `$`), or null.
+     */
+    fun skillQueryOf(text: String, selectionStart: Int, selectionEnd: Int): String? {
+        if (text.isEmpty()) return null
+        val start = selectionStart.coerceIn(0, text.length)
+        val end = selectionEnd.coerceIn(start, text.length)
+        val activeWord = findActiveWord(text, start, end) ?: return null
+        if (!activeWord.activeWord.startsWith('$')) return null
+        return activeWordQuery(activeWord.activeWord)
+    }
+
+    /**
+     * Web `useSkills.getSuggestions` without the fuzzy tail and the recency
+     * ranking: an empty query lists every skill by name; otherwise exact →
+     * prefix → contains, case-insensitive, name order within a rank.
+     */
+    fun skillSuggestions(skills: List<SkillSummary>, query: String): List<MentionSuggestion> {
+        val term = query.lowercase()
+        val ranked = if (term.isEmpty()) {
+            skills.sortedBy { it.name.lowercase() }
+        } else {
+            skills.mapNotNull { skill ->
+                val name = skill.name.lowercase()
+                val rank = when {
+                    name == term -> 0
+                    name.startsWith(term) -> 1
+                    name.contains(term) -> 2
+                    else -> return@mapNotNull null
+                }
+                skill to rank
+            }
+                .sortedWith(compareBy<Pair<SkillSummary, Int>> { it.second }.thenBy { it.first.name.lowercase() })
+                .map { it.first }
+        }
+        return ranked.map { skill ->
+            MentionSuggestion.SkillMention(
+                key = "$" + skill.name,
+                label = "$" + skill.name,
+                description = skill.description.orEmpty(),
+                insertText = "$" + skill.name,
+            )
+        }
+    }
 
     /** Result of [applySuggestion]: the new text + cursor resting position. */
     data class TextEdit(val text: String, val cursorPosition: Int)

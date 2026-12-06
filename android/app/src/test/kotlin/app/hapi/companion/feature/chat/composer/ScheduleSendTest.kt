@@ -301,4 +301,50 @@ class ScheduleSendTest {
             ),
         )
     }
+
+    // ------------------------------------------------ SOF-35 / SOF-95 / SOF-99 --
+
+    @Test
+    fun `custom delay parses minutes and hours with comma or dot decimals`() {
+        assertEquals(90 * 60_000L, ScheduleSend.parseCustomDelay("90", hours = false))
+        assertEquals(90 * 60_000L, ScheduleSend.parseCustomDelay("1,5", hours = true))
+        assertEquals(90 * 60_000L, ScheduleSend.parseCustomDelay(" 1.5 ", hours = true))
+        assertEquals(60_000L, ScheduleSend.parseCustomDelay("1", hours = false))
+        // Rounded to whole minutes, like the web.
+        assertEquals(2 * 60_000L, ScheduleSend.parseCustomDelay("1.6", hours = false))
+    }
+
+    @Test
+    fun `custom delay rejects empty, zero, garbage and more than seven days`() {
+        assertNull(ScheduleSend.parseCustomDelay("", hours = false))
+        assertNull(ScheduleSend.parseCustomDelay("0", hours = false))
+        assertNull(ScheduleSend.parseCustomDelay("0.2", hours = false))
+        assertNull(ScheduleSend.parseCustomDelay("-5", hours = false))
+        assertNull(ScheduleSend.parseCustomDelay("abc", hours = true))
+        assertEquals(7L * 24 * 60 * 60_000L, ScheduleSend.parseCustomDelay("168", hours = true))
+        assertNull(ScheduleSend.parseCustomDelay("169", hours = true))
+    }
+
+    @Test
+    fun `a relative pick resolves against the send instant`() {
+        val pending = PendingSchedule.Relative(90 * 60_000L)
+        assertEquals(5_000L + 90 * 60_000L, ScheduleSend.resolvePendingSchedule(pending, sendNow = 5_000L))
+        assertFalse(ScheduleSend.shouldAutoClearPendingSchedule(pending))
+    }
+
+    @Test
+    fun `after the limit reset schedules two minutes past a future reset only`() {
+        val now = 1_000_000L
+        assertEquals(now + 60_000L + 2 * 60_000L, ScheduleSend.computeAfterLimitReset(now + 60_000L, now))
+        assertNull(ScheduleSend.computeAfterLimitReset(now, now))
+        assertNull(ScheduleSend.computeAfterLimitReset(now - 1, now))
+        assertNull(ScheduleSend.computeAfterLimitReset(null, now))
+    }
+
+    @Test
+    fun `relative delays label like presets`() {
+        assertEquals("+90m", ScheduleSend.formatRelativeDelay(90 * 60_000L))
+        assertEquals("+2h", ScheduleSend.formatRelativeDelay(120 * 60_000L))
+        assertEquals("+5m", ScheduleSend.formatRelativeDelay(5 * 60_000L))
+    }
 }

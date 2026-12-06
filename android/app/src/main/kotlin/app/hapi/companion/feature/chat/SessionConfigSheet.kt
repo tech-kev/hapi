@@ -25,6 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.R
+import app.hapi.companion.feature.chat.quota.ChatQuota
 import app.hapi.companion.ui.theme.HapiTheme
 import app.hapi.companion.ui.theme.hapi
 import app.hapi.protocol.catalog.CatalogOption
@@ -49,6 +50,7 @@ fun SessionConfigSheet(
     onSetModel: (String?) -> Unit,
     onSetEffort: (String?) -> Unit,
     onLoadModelOptions: () -> Unit,
+    quota: ChatQuotaUi? = null,
 ) {
     LaunchedEffect(Unit) { onLoadModelOptions() }
 
@@ -56,6 +58,7 @@ fun SessionConfigSheet(
         SessionConfigSheetContent(
             config = config,
             contextUsage = contextUsage,
+            quota = quota,
             onSetPermissionMode = onSetPermissionMode,
             onSetModel = onSetModel,
             onSetEffort = onSetEffort,
@@ -70,6 +73,7 @@ internal fun SessionConfigSheetContent(
     onSetModel: (String?) -> Unit,
     onSetEffort: (String?) -> Unit,
     contextUsage: ContextUsageIndicator? = null,
+    quota: ChatQuotaUi? = null,
 ) {
     Column(
         modifier = Modifier
@@ -90,6 +94,17 @@ internal fun SessionConfigSheetContent(
         if (contextUsage != null) {
             SectionTitle(stringResource(R.string.chat_config_context))
             ContextUsageChip(indicator = contextUsage, modifier = Modifier.padding(vertical = 6.dp))
+        }
+        // Plan quota next to the context readout (SOF-99, web StatusBar).
+        if (quota != null && quota.buckets.isNotEmpty()) {
+            SectionTitle(stringResource(R.string.chat_quota_title))
+            val now = rememberTickingNow(60_000L)
+            Text(
+                text = quota.buckets.joinToString(" · ") { ChatQuota.segment(it, now) },
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.hapi.hint,
+                modifier = Modifier.padding(vertical = 6.dp),
+            )
         }
 
         // Web parity: the permission section disappears only when the switch
@@ -112,8 +127,14 @@ internal fun SessionConfigSheetContent(
             }
         }
 
-        val modelOptions = config.modelOptions
-        if (modelOptions != null || config.modelOptionsLoading) {
+        // SOF-56: a locally driven Claude session takes model/effort only at
+        // spawn (hub 409) — the web hides both pickers; say why instead.
+        if (config.modelLocked) {
+            SectionTitle(stringResource(R.string.chat_config_model))
+            Notice(stringResource(R.string.chat_config_model_locked))
+        }
+        val modelOptions = config.modelOptions.takeUnless { config.modelLocked }
+        if (modelOptions != null || (config.modelOptionsLoading && !config.modelLocked)) {
             SectionTitle(stringResource(R.string.chat_config_model))
             if (config.modelOptionsLoading) {
                 Row(
@@ -149,7 +170,7 @@ internal fun SessionConfigSheetContent(
             }
         }
 
-        config.effortOptions?.let { effortOptions ->
+        config.effortOptions?.takeUnless { config.modelLocked }?.let { effortOptions ->
             SectionTitle(stringResource(R.string.chat_config_effort))
             val currentEffort = normalizedCurrentEffort(config)
             effortOptions.forEach { option ->

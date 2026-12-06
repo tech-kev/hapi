@@ -50,6 +50,8 @@ data class Session(
     /** Start of the current work stretch (turn, background tasks), null at rest (SOF-82). */
     val workStartedAt: Long? = null,
     val backgroundTaskCount: Int? = null,
+    /** Claude's running background tasks (shells, subagents; SOF-49). Absent at rest. */
+    val backgroundTasks: List<BackgroundTask>? = null,
     val todos: List<TodoItem>? = null,
     val teamState: JsonElement? = null,
     val todosUpdatedAt: Long? = null,
@@ -63,6 +65,14 @@ data class Session(
     val copilotAgentMode: String? = null,
     val contentRevision: Long? = null,
     val readState: SessionReadState? = null,
+)
+
+/** One entry of Claude's `system/background_tasks_changed` snapshot (`BackgroundTaskSchema`). */
+@Serializable
+data class BackgroundTask(
+    val id: String,
+    val type: String,
+    val description: String = "",
 )
 
 /**

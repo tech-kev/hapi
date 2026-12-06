@@ -362,7 +362,7 @@
     <string name="chat_composer_send">Send</string>
     <string name="chat_composer_abort">Stop the current turn</string>
     <string name="chat_mention_suggestions">Mention suggestions</string>
-    <string name="chat_send_steer">Send &amp; steer into current turn</string>
+    <string name="chat_send_steer">Steer into current turn</string>
     <string name="chat_schedule_send">Schedule send</string>
     <string name="chat_schedule_capsule">Scheduled · %1$s</string>
     <string name="chat_schedule_clear">Clear schedule</string>
@@ -892,4 +892,45 @@
     <string name="sessions_other_project">Other</string>
     <string name="sessions_folder_expanded">Expanded</string>
     <string name="sessions_folder_collapsed">Collapsed</string>
+    <!-- SOF-99: chat parity with the web -->
+    <string name="chat_schedule_custom_amount">Delay</string>
+    <string name="chat_schedule_custom_minutes">min</string>
+    <string name="chat_schedule_custom_hours">h</string>
+    <string name="chat_schedule_custom_apply">Schedule</string>
+    <string name="chat_schedule_after_limit_reset">After the session limit resets (%1$s)</string>
+    <string name="chat_send_queue">Queue until turn ends</string>
+    <string name="chat_config_model_locked">Model and effort can only be changed while the session is not driven from the terminal.</string>
+    <string name="chat_quota_title">Plan quota</string>
+    <string name="chat_quota_used">%1$d%% used</string>
+    <string name="chat_quota_resets_in">Resets in %1$s</string>
+    <string name="chat_quota_resets_soon">Resetting now</string>
+    <string name="chat_quota_stale_since">As of %1$s, the last query failed</string>
+    <string name="chat_quota_close">Close</string>
+    <string name="chat_background_tasks_title">Background tasks</string>
+    <string name="chat_background_tasks_none">No background tasks running.</string>
+    <string name="chat_background_task_stop">Stop</string>
+    <string name="chat_background_task_stopping">Stopping…</string>
+    <string name="chat_background_task_stop_failed">Could not stop: %1$s</string>
+    <string name="chat_background_task_type_shell">Shell</string>
+    <string name="chat_background_task_type_agent">Agent</string>
+    <string name="chat_background_task_type_remote_agent">Remote agent</string>
+    <string name="chat_background_task_type_monitor">Monitor</string>
+    <string name="chat_background_task_type_other">Task</string>
+    <string name="chat_cost">Cost: ≈ %1$s</string>
+    <string name="chat_cost_short">≈ %1$s</string>
+    <string name="chat_mute_menu">Mute notifications…</string>
+    <string name="chat_mute_unmute">Unmute notifications</string>
+    <string name="chat_mute_1h">For 1 hour</string>
+    <string name="chat_mute_8h">For 8 hours</string>
+    <string name="chat_mute_1d">For 1 day</string>
+    <string name="chat_mute_1w">For 1 week</string>
+    <string name="chat_mute_forever">Until I turn it back on</string>
+    <string name="chat_notice_mute_failed">Could not change notifications</string>
+    <string name="chat_notice_archive_failed">Could not archive the session</string>
+    <string name="chat_copy_reference">Copy reference</string>
+    <string name="chat_reference_copied">Reference copied</string>
+    <plurals name="chat_background_tasks_running">
+        <item quantity="one">%1$d background task running</item>
+        <item quantity="other">%1$d background tasks running</item>
+    </plurals>
 </resources>

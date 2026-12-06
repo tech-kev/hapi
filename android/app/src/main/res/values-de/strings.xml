@@ -362,7 +362,7 @@
     <string name="chat_composer_send">Senden</string>
     <string name="chat_composer_abort">Aktuellen Turn stoppen</string>
     <string name="chat_mention_suggestions">Vorschläge für Erwähnungen</string>
-    <string name="chat_send_steer">Senden &amp; in den aktuellen Turn einspeisen</string>
+    <string name="chat_send_steer">In den laufenden Turn einspeisen</string>
     <string name="chat_schedule_send">Senden planen</string>
     <string name="chat_schedule_capsule">Geplant · %1$s</string>
     <string name="chat_schedule_clear">Zeitplan entfernen</string>
@@ -892,4 +892,45 @@
     <string name="sessions_other_project">Sonstige</string>
     <string name="sessions_folder_expanded">Ausgeklappt</string>
     <string name="sessions_folder_collapsed">Eingeklappt</string>
+    <!-- SOF-99: chat parity with the web -->
+    <string name="chat_schedule_custom_amount">Dauer</string>
+    <string name="chat_schedule_custom_minutes">Min.</string>
+    <string name="chat_schedule_custom_hours">Std.</string>
+    <string name="chat_schedule_custom_apply">Planen</string>
+    <string name="chat_schedule_after_limit_reset">Nach Reset des Session-Limits (%1$s)</string>
+    <string name="chat_send_queue">Bis Turn-Ende einreihen</string>
+    <string name="chat_config_model_locked">Modell und Aufwand lassen sich nur ändern, solange die Session nicht im Terminal gesteuert wird.</string>
+    <string name="chat_quota_title">Plan-Kontingent</string>
+    <string name="chat_quota_used">%1$d %% verbraucht</string>
+    <string name="chat_quota_resets_in">Zurückgesetzt in %1$s</string>
+    <string name="chat_quota_resets_soon">Wird gerade zurückgesetzt</string>
+    <string name="chat_quota_stale_since">Stand: %1$s, letzte Abfrage fehlgeschlagen</string>
+    <string name="chat_quota_close">Schließen</string>
+    <string name="chat_background_tasks_title">Hintergrund-Tasks</string>
+    <string name="chat_background_tasks_none">Keine Hintergrund-Tasks aktiv.</string>
+    <string name="chat_background_task_stop">Beenden</string>
+    <string name="chat_background_task_stopping">Wird beendet…</string>
+    <string name="chat_background_task_stop_failed">Beenden fehlgeschlagen: %1$s</string>
+    <string name="chat_background_task_type_shell">Shell</string>
+    <string name="chat_background_task_type_agent">Agent</string>
+    <string name="chat_background_task_type_remote_agent">Remote-Agent</string>
+    <string name="chat_background_task_type_monitor">Monitor</string>
+    <string name="chat_background_task_type_other">Task</string>
+    <string name="chat_cost">Kosten: ≈ %1$s</string>
+    <string name="chat_cost_short">≈ %1$s</string>
+    <string name="chat_mute_menu">Benachrichtigungen stummschalten…</string>
+    <string name="chat_mute_unmute">Stummschaltung aufheben</string>
+    <string name="chat_mute_1h">Für 1 Stunde</string>
+    <string name="chat_mute_8h">Für 8 Stunden</string>
+    <string name="chat_mute_1d">Für 1 Tag</string>
+    <string name="chat_mute_1w">Für 1 Woche</string>
+    <string name="chat_mute_forever">Bis ich sie wieder einschalte</string>
+    <string name="chat_notice_mute_failed">Benachrichtigungen konnten nicht geändert werden</string>
+    <string name="chat_notice_archive_failed">Session konnte nicht archiviert werden</string>
+    <string name="chat_copy_reference">Referenz kopieren</string>
+    <string name="chat_reference_copied">Referenz kopiert</string>
+    <plurals name="chat_background_tasks_running">
+        <item quantity="one">%1$d Hintergrund-Task läuft</item>
+        <item quantity="other">%1$d Hintergrund-Tasks laufen</item>
+    </plurals>
 </resources>

@@ -4,6 +4,7 @@ import app.hapi.protocol.wire.SessionReadStateRequest
 import app.hapi.protocol.wire.SessionReadStateResponse
 import app.hapi.data.auth.HubUrls
 import app.hapi.protocol.wire.AgentAvailabilityResponse
+import app.hapi.protocol.wire.AgentQuotasResponse
 import app.hapi.protocol.wire.ApprovePermissionRequest
 import app.hapi.protocol.wire.AuthResponse
 import app.hapi.protocol.wire.CancelMessageResponse
@@ -51,6 +52,7 @@ import app.hapi.protocol.wire.ScratchlistLimitsResponse
 import app.hapi.protocol.wire.ScratchlistUploadResponse
 import app.hapi.protocol.wire.SESSION_EXPORT_SCHEMA_VERSION
 import app.hapi.protocol.wire.SendMessageRequest
+import app.hapi.protocol.wire.SessionCostResponse
 import app.hapi.protocol.wire.SessionExportResponse
 import app.hapi.protocol.wire.SessionResponse
 import app.hapi.protocol.wire.SessionsResponse
@@ -450,8 +452,51 @@ class HapiApi internal constructor(
     override suspend fun getHubSettings(): HubSettingsResponse =
         request("GET", url("api", "hub-settings").build())
 
+    /**
+     * `PUT /api/hub-settings {mute:{target,key,until}}` (SOF-39): [until] is
+     * an epoch-ms instant, null = until turned off; [unmute] sends
+     * `until: 'off'`. Answers the updated settings.
+     */
+    override suspend fun updateNotificationMute(
+        target: String,
+        key: String,
+        until: Long?,
+        unmute: Boolean,
+    ): HubSettingsResponse =
+        request(
+            "PUT",
+            url("api", "hub-settings").build(),
+            jsonBody(buildJsonObject {
+                put("mute", buildJsonObject {
+                    put("target", target)
+                    put("key", key)
+                    when {
+                        unmute -> put("until", "off")
+                        until == null -> put("until", JsonNull)
+                        else -> put("until", until)
+                    }
+                })
+            }),
+        )
+
+    /** `GET /api/sessions/:id/cost` — summed Claude Code cost estimate (SOF-27). */
+    override suspend fun getSessionCost(sessionId: String): SessionCostResponse =
+        request("GET", url("api", "sessions", sessionId, "cost").build())
+
+    /**
+     * `POST /api/sessions/:id/background-tasks/:taskId/stop` (SOF-49) — 409
+     * when the CLI could not stop it (`{error}`), 502 on an RPC failure.
+     */
+    override suspend fun stopBackgroundTask(sessionId: String, taskId: String) {
+        request<Unit>(
+            "POST",
+            url("api", "sessions", sessionId, "background-tasks", taskId, "stop").build(),
+            EMPTY_JSON,
+        )
+    }
+
     /** `GET /api/web-settings` — settings shared with the web UI. */
-    suspend fun getWebSettings(): WebSettingsResponse =
+    override suspend fun getWebSettings(): WebSettingsResponse =
         request("GET", url("api", "web-settings").build())
 
     /** `PUT /api/web-settings` — patch: a value sets the key, null removes it. */
@@ -607,7 +652,7 @@ class HapiApi internal constructor(
         request("GET", url("api", "sessions", sessionId, "slash-commands").build())
 
     /** `GET /api/sessions/:id/skills` (RPC-wrapped: check `success`). */
-    suspend fun getSkills(sessionId: String): SkillsResponse =
+    override suspend fun getSkills(sessionId: String): SkillsResponse =
         request("GET", url("api", "sessions", sessionId, "skills").build())
 
     // ------------------------------------------------------------ machines --
@@ -640,6 +685,14 @@ class HapiApi internal constructor(
      */
     suspend fun spawnSession(machineId: String, spawn: SpawnSessionRequest): SpawnResponse =
         request("POST", url("api", "machines", machineId, "spawn").build(), spawn.toJsonBody())
+
+    /**
+     * `GET /api/machines/:id/agent-quotas[?refresh=1]` — the machine's CLI
+     * account windows (5h / weekly), cached hub-side; a failed probe keeps
+     * the last windows marked `stale` (SOF-95).
+     */
+    override suspend fun getMachineAgentQuotas(machineId: String): AgentQuotasResponse =
+        request("GET", url("api", "machines", machineId, "agent-quotas").build())
 
     /** Installed/static-configured Agents reported by the selected runner. */
     suspend fun getMachineAgentAvailability(machineId: String): AgentAvailabilityResponse =

@@ -621,4 +621,34 @@ class MentionsTest {
         assertEquals("@deep", Mentions.sessionSuggestion(untitled).label)
         assertEquals("@abcdefgh", Mentions.sessionSuggestion(makeSession("abcdefgh1234")).label)
     }
+
+    // ------------------------------------------------------- skills (SOF-99) --
+
+    @Test
+    fun `skill query follows the caret and ignores other prefixes`() {
+        assertEquals("", Mentions.skillQueryOf("$", 1, 1))
+        assertEquals("rev", Mentions.skillQueryOf("please \$rev", 11, 11))
+        assertNull(Mentions.skillQueryOf("@rev", 4, 4))
+        assertNull(Mentions.skillQueryOf("a\$b", 3, 3)) // `$` mid-word is not a trigger
+        // Like `@`, one soft space stays in the word; a second one ends it.
+        assertNull(Mentions.skillQueryOf("\$rev two words", 14, 14))
+        assertNull(Mentions.skillQueryOf("\$rev", 1, 4)) // a selection suppresses it
+    }
+
+    @Test
+    fun `skill suggestions rank exact, prefix, contains and insert the dollar name`() {
+        val skills = listOf(
+            app.hapi.protocol.wire.SkillSummary("code-review", "Review a diff"),
+            app.hapi.protocol.wire.SkillSummary("review"),
+            app.hapi.protocol.wire.SkillSummary("reviewer-notes"),
+            app.hapi.protocol.wire.SkillSummary("deploy"),
+        )
+        val rows = Mentions.skillSuggestions(skills, "review")
+        assertEquals(listOf("\$review", "\$reviewer-notes", "\$code-review"), rows.map { it.label })
+        assertEquals("\$code-review", rows.last().insertText)
+        assertEquals("Review a diff", rows.last().description)
+        assertEquals(4, Mentions.skillSuggestions(skills, "").size)
+        val edit = Mentions.applySuggestion("run \$rev", 8, 8, rows.first().insertText)
+        assertEquals("run \$review ", edit.text)
+    }
 }

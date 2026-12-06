@@ -892,4 +892,44 @@
     <string name="sessions_other_project">其他</string>
     <string name="sessions_folder_expanded">已展开</string>
     <string name="sessions_folder_collapsed">已收起</string>
+    <!-- SOF-99: chat parity with the web -->
+    <string name="chat_schedule_custom_amount">时长</string>
+    <string name="chat_schedule_custom_minutes">分钟</string>
+    <string name="chat_schedule_custom_hours">小时</string>
+    <string name="chat_schedule_custom_apply">定时</string>
+    <string name="chat_schedule_after_limit_reset">会话额度重置后 (%1$s)</string>
+    <string name="chat_send_queue">排队到回合结束</string>
+    <string name="chat_config_model_locked">只有当会话不在终端中控制时才能更改模型和推理强度。</string>
+    <string name="chat_quota_title">套餐额度</string>
+    <string name="chat_quota_used">已用 %1$d%%</string>
+    <string name="chat_quota_resets_in">还有 %1$s 重置</string>
+    <string name="chat_quota_resets_soon">即将重置</string>
+    <string name="chat_quota_stale_since">截至 %1$s，最近一次查询失败</string>
+    <string name="chat_quota_close">关闭</string>
+    <string name="chat_background_tasks_title">后台任务</string>
+    <string name="chat_background_tasks_none">没有正在运行的后台任务。</string>
+    <string name="chat_background_task_stop">停止</string>
+    <string name="chat_background_task_stopping">正在停止…</string>
+    <string name="chat_background_task_stop_failed">无法停止：%1$s</string>
+    <string name="chat_background_task_type_shell">Shell</string>
+    <string name="chat_background_task_type_agent">智能体</string>
+    <string name="chat_background_task_type_remote_agent">远程智能体</string>
+    <string name="chat_background_task_type_monitor">监视器</string>
+    <string name="chat_background_task_type_other">任务</string>
+    <string name="chat_cost">费用：≈ %1$s</string>
+    <string name="chat_cost_short">≈ %1$s</string>
+    <string name="chat_mute_menu">静音通知…</string>
+    <string name="chat_mute_unmute">取消静音</string>
+    <string name="chat_mute_1h">1 小时</string>
+    <string name="chat_mute_8h">8 小时</string>
+    <string name="chat_mute_1d">1 天</string>
+    <string name="chat_mute_1w">1 周</string>
+    <string name="chat_mute_forever">直到我重新开启</string>
+    <string name="chat_notice_mute_failed">无法更改通知</string>
+    <string name="chat_notice_archive_failed">无法归档会话</string>
+    <string name="chat_copy_reference">复制引用</string>
+    <string name="chat_reference_copied">已复制引用</string>
+    <plurals name="chat_background_tasks_running">
+        <item quantity="other">%1$d 个后台任务运行中</item>
+    </plurals>
 </resources>

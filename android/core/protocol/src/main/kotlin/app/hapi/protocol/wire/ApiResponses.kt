@@ -389,6 +389,25 @@ data class HubSettingsResponse(
     val translateInputByDefault: Boolean = false,
     /** Directory new sessions start in; the form asks only for the folder below it. */
     val defaultSessionBaseDir: String? = null,
+    /**
+     * How a `deliveryMode: 'default'` message reaches a running turn
+     * (`'queue' | 'steer'`). Absent on hubs that reject `'default'`; the app
+     * then sends `'queue'` (web `hubSupportsFollowUpDefault`).
+     */
+    val followUpDefault: String? = null,
+    /** After a user stop, start the next queued message right away (SOF-57). */
+    val continueQueueAfterStop: Boolean? = null,
+    /** SOF-39: muted sessions, id → until (epoch ms) or null for "until turned off". */
+    val mutedSessions: Map<String, Long?>? = null,
+    /** SOF-39: muted folders (and their subfolders), path → until or null. */
+    val mutedFolders: Map<String, Long?>? = null,
+)
+
+/** `GET /api/sessions/:id/cost` — Claude Code's summed `total_cost_usd` (SOF-27). */
+@Serializable
+data class SessionCostResponse(
+    val totalCostUsd: Double = 0.0,
+    val rounds: Int = 0,
 )
 
 /**

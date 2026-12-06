@@ -527,4 +527,77 @@ class HapiApiTest {
         assertEquals("image/png", image.mimeType)
     }
 
+
+    // ------------------------------------------------------ SOF-99 parity --
+
+    @Test fun `machine agent quotas hit the per-machine route and decode windows`() = runBlocking {
+        server.enqueue(
+            ok(
+                """{"accounts":[{"agent":"claude","available":true,"status":"ok","updatedAt":5,
+                "buckets":[{"id":"5h","label":"5h","window":"5h","usedPercent":42,"remainingPercent":58,"resetsAt":9000}]}],
+                "fetchedAt":5}"""
+            )
+        )
+        val response = session.api.getMachineAgentQuotas("m/1")
+        val request = server.takeRequest()
+        assertEquals("GET", request.method)
+        assertEquals("/api/machines/m%2F1/agent-quotas", request.path)
+        assertEquals("5h", response.accounts.single().buckets.single().window)
+        assertEquals(9000L, response.accounts.single().buckets.single().resetsAt)
+    }
+
+    @Test fun `session cost decodes the summed estimate`() = runBlocking {
+        server.enqueue(ok("""{"totalCostUsd":1.2345,"rounds":3}"""))
+        val cost = session.api.getSessionCost("s1")
+        assertEquals("/api/sessions/s1/cost", server.takeRequest().path)
+        assertEquals(1.2345, cost.totalCostUsd)
+        assertEquals(3, cost.rounds)
+    }
+
+    @Test fun `mute puts the target, key and until into hub settings`() = runBlocking {
+        server.enqueue(ok("""{"mutedSessions":{"s1":7200000}}"""))
+        val settings = session.api.updateNotificationMute("session", "s1", until = 7_200_000L)
+        val request = server.takeRequest()
+        assertEquals("PUT", request.method)
+        assertEquals("/api/hub-settings", request.path)
+        val mute = Json.parseToJsonElement(request.body.readUtf8()).jsonObject.getValue("mute").jsonObject
+        assertEquals("session", mute.getValue("target").jsonPrimitive.content)
+        assertEquals("s1", mute.getValue("key").jsonPrimitive.content)
+        assertEquals("7200000", mute.getValue("until").jsonPrimitive.content)
+        assertEquals(7_200_000L, settings.mutedSessions?.get("s1"))
+
+        server.enqueue(ok("""{"mutedSessions":{"s1":null}}"""))
+        val forever = session.api.updateNotificationMute("session", "s1", until = null)
+        assertEquals(JsonNull, lastRequestBody().getValue("mute").jsonObject.getValue("until"))
+        assertTrue(forever.mutedSessions!!.containsKey("s1"))
+        assertNull(forever.mutedSessions!!["s1"])
+
+        server.enqueue(ok("""{}"""))
+        session.api.updateNotificationMute("session", "s1", until = null, unmute = true)
+        assertEquals("off", lastRequestBody().getValue("mute").jsonObject.getValue("until").jsonPrimitive.content)
+    }
+
+    @Test fun `background task stop posts to the task route and surfaces 409`() = runBlocking {
+        server.enqueue(ok("""{"ok":true}"""))
+        session.api.stopBackgroundTask("s1", "bg/2")
+        val request = server.takeRequest()
+        assertEquals("POST", request.method)
+        assertEquals("/api/sessions/s1/background-tasks/bg%2F2/stop", request.path)
+
+        server.enqueue(MockResponse().setResponseCode(409).setBody("""{"error":"Task already finished"}"""))
+        val error = assertFailsWith<ApiError> { session.api.stopBackgroundTask("s1", "bg-3") }
+        assertEquals(409, error.status)
+        assertEquals("Task already finished", error.code)
+    }
+
+    @Test fun `hub settings decode the follow-up default and mutes`() = runBlocking {
+        server.enqueue(
+            ok("""{"translateInputByDefault":false,"followUpDefault":"steer","continueQueueAfterStop":false,
+                "mutedFolders":{"/repo":null},"peerSpawnDefaults":{}}""")
+        )
+        val settings = session.api.getHubSettings()
+        assertEquals("steer", settings.followUpDefault)
+        assertEquals(false, settings.continueQueueAfterStop)
+        assertTrue(settings.mutedFolders!!.containsKey("/repo"))
+    }
 }

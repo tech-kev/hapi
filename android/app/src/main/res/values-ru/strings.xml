@@ -906,4 +906,47 @@
     <string name="sessions_other_project">Прочее</string>
     <string name="sessions_folder_expanded">Развёрнуто</string>
     <string name="sessions_folder_collapsed">Свёрнуто</string>
+    <!-- SOF-99: chat parity with the web -->
+    <string name="chat_schedule_custom_amount">Задержка</string>
+    <string name="chat_schedule_custom_minutes">мин</string>
+    <string name="chat_schedule_custom_hours">ч</string>
+    <string name="chat_schedule_custom_apply">Задать</string>
+    <string name="chat_schedule_after_limit_reset">После сброса лимита сессии (%1$s)</string>
+    <string name="chat_send_queue">В очередь до конца хода</string>
+    <string name="chat_config_model_locked">Модель и усилие можно менять, только пока сессией не управляют из терминала.</string>
+    <string name="chat_quota_title">Лимиты тарифа</string>
+    <string name="chat_quota_used">Использовано %1$d%%</string>
+    <string name="chat_quota_resets_in">Сброс через %1$s</string>
+    <string name="chat_quota_resets_soon">Сбрасывается</string>
+    <string name="chat_quota_stale_since">Данные на %1$s, последний запрос не удался</string>
+    <string name="chat_quota_close">Закрыть</string>
+    <string name="chat_background_tasks_title">Фоновые задачи</string>
+    <string name="chat_background_tasks_none">Фоновых задач нет.</string>
+    <string name="chat_background_task_stop">Остановить</string>
+    <string name="chat_background_task_stopping">Остановка…</string>
+    <string name="chat_background_task_stop_failed">Не удалось остановить: %1$s</string>
+    <string name="chat_background_task_type_shell">Shell</string>
+    <string name="chat_background_task_type_agent">Агент</string>
+    <string name="chat_background_task_type_remote_agent">Удалённый агент</string>
+    <string name="chat_background_task_type_monitor">Монитор</string>
+    <string name="chat_background_task_type_other">Задача</string>
+    <string name="chat_cost">Стоимость: ≈ %1$s</string>
+    <string name="chat_cost_short">≈ %1$s</string>
+    <string name="chat_mute_menu">Отключить уведомления…</string>
+    <string name="chat_mute_unmute">Включить уведомления</string>
+    <string name="chat_mute_1h">На 1 час</string>
+    <string name="chat_mute_8h">На 8 часов</string>
+    <string name="chat_mute_1d">На 1 день</string>
+    <string name="chat_mute_1w">На 1 неделю</string>
+    <string name="chat_mute_forever">Пока не включу снова</string>
+    <string name="chat_notice_mute_failed">Не удалось изменить уведомления</string>
+    <string name="chat_notice_archive_failed">Не удалось архивировать сессию</string>
+    <string name="chat_copy_reference">Копировать ссылку</string>
+    <string name="chat_reference_copied">Ссылка скопирована</string>
+    <plurals name="chat_background_tasks_running">
+        <item quantity="one">%1$d фоновая задача</item>
+        <item quantity="few">%1$d фоновые задачи</item>
+        <item quantity="many">%1$d фоновых задач</item>
+        <item quantity="other">%1$d фоновой задачи</item>
+    </plurals>
 </resources>

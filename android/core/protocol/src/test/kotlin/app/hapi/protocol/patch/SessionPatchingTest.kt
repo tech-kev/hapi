@@ -2,6 +2,7 @@ package app.hapi.protocol.patch
 
 import app.hapi.protocol.wire.AgentState
 import app.hapi.protocol.wire.AgentStateRequest
+import app.hapi.protocol.wire.BackgroundTask
 import app.hapi.protocol.wire.HapiJson
 import app.hapi.protocol.wire.OptionalField
 import app.hapi.protocol.wire.Session
@@ -382,6 +383,27 @@ class SessionPatchingTest {
             )
         )
         assertEquals(1, patch.backgroundTaskCount)
+        assertEquals(listOf(BackgroundTask("b1", "local_bash", "Run tests")), patch.backgroundTasks)
+    }
+
+    @Test
+    fun `applies the background task list last-write-wins (SOF-49)`() {
+        val running = listOf(BackgroundTask("b1", "local_bash", "Run tests"))
+        val started = assertNotNull(
+            applySessionDetailPatch(makeSession(), SessionPatch(backgroundTaskCount = 1, backgroundTasks = running)),
+        )
+        assertEquals(running, started.backgroundTasks)
+        // The same list again changes nothing that renders.
+        assertNull(applySessionDetailPatch(started, SessionPatch(backgroundTasks = running)))
+        val cleared = assertNotNull(
+            applySessionDetailPatch(started, SessionPatch(backgroundTaskCount = 0, backgroundTasks = emptyList())),
+        )
+        assertEquals(emptyList(), cleared.backgroundTasks)
+    }
+
+    @Test
+    fun `parse rejects a malformed background task list`() {
+        assertNull(SessionPatches.parse(HapiJson.parseToJsonElement("""{"backgroundTasks":{"id":"b1"}}""")))
     }
 
     @Test

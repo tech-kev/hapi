@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -27,10 +28,13 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import android.text.format.DateFormat
+import androidx.compose.ui.platform.LocalContext
 import app.hapi.companion.R
 import app.hapi.companion.ui.theme.HapiTheme
 import app.hapi.companion.ui.theme.hapi
 import java.time.ZoneId
+import java.util.Date
 
 /**
  * The schedule panel (B-M16b, web `ScheduleTimePicker.tsx` twin): Relative /
@@ -71,8 +75,16 @@ internal fun ScheduleTimePicker(
     modifier: Modifier = Modifier,
     /** Injectable clock for previews; validation runs on submit, like the web. */
     now: () -> Long = System::currentTimeMillis,
+    /**
+     * When the plan's 5h session limit resets (epoch ms), if known (SOF-35).
+     * Offers "Nach Reset des Session-Limits" (reset + 2 min) while it lies
+     * ahead; hidden once it passed (web `computeAfterLimitReset`).
+     */
+    limitResetAt: Long? = null,
 ) {
     var tab by remember { mutableStateOf(SchedulePickerTab.Relative) }
+    var customAmount by remember { mutableStateOf("") }
+    var customHours by remember { mutableStateOf(false) }
     var dateText by remember { mutableStateOf("") }
     var timeText by remember { mutableStateOf("") }
     var specificError by remember { mutableStateOf<ScheduleSend.SpecificError?>(null) }
@@ -136,6 +148,20 @@ internal fun ScheduleTimePicker(
                             pendingSchedule = pendingSchedule,
                             onSchedule = onSchedule,
                             modifier = Modifier.weight(1f),
+                        )
+                    }
+                    CustomDelayRow(
+                        amount = customAmount,
+                        hours = customHours,
+                        onAmountChange = { customAmount = it },
+                        onUnitChange = { customHours = it },
+                        onApply = { delayMs -> onSchedule(PendingSchedule.Relative(delayMs)) },
+                    )
+                    val afterLimitReset = ScheduleSend.computeAfterLimitReset(limitResetAt, now())
+                    if (afterLimitReset != null) {
+                        AfterLimitResetCell(
+                            fireAt = afterLimitReset,
+                            onClick = { onSchedule(PendingSchedule.Absolute(afterLimitReset)) },
                         )
                     }
                 }
@@ -234,6 +260,79 @@ private fun PresetCell(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(vertical = 10.dp),
+        )
+    }
+}
+
+/**
+ * Custom relative delay (SOF-35, web number + Min./Std. select + Planen):
+ * the amount accepts decimals; Apply stays disabled until
+ * [ScheduleSend.parseCustomDelay] accepts it (1 minute to 7 days).
+ */
+@Composable
+private fun CustomDelayRow(
+    amount: String,
+    hours: Boolean,
+    onAmountChange: (String) -> Unit,
+    onUnitChange: (Boolean) -> Unit,
+    onApply: (Long) -> Unit,
+) {
+    val delayMs = ScheduleSend.parseCustomDelay(amount, hours)
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+    ) {
+        OutlinedTextField(
+            value = amount,
+            onValueChange = { value -> onAmountChange(value.filter { it.isDigit() || it == '.' || it == ',' }.take(6)) },
+            modifier = Modifier
+                .weight(1f)
+                .testTag("schedule-custom-amount"),
+            singleLine = true,
+            placeholder = { Text(stringResource(R.string.chat_schedule_custom_amount)) },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        )
+        FilterChip(
+            selected = !hours,
+            onClick = { onUnitChange(false) },
+            label = { Text(stringResource(R.string.chat_schedule_custom_minutes)) },
+        )
+        FilterChip(
+            selected = hours,
+            onClick = { onUnitChange(true) },
+            label = { Text(stringResource(R.string.chat_schedule_custom_hours)) },
+        )
+        Button(
+            onClick = { delayMs?.let(onApply) },
+            enabled = delayMs != null,
+            modifier = Modifier.testTag("schedule-custom-apply"),
+        ) {
+            Text(stringResource(R.string.chat_schedule_custom_apply))
+        }
+    }
+}
+
+/** "Nach Reset des Session-Limits (14:32)" — a full-width cell under the presets. */
+@Composable
+private fun AfterLimitResetCell(fireAt: Long, onClick: () -> Unit) {
+    val context = LocalContext.current
+    val clock = DateFormat.getTimeFormat(context).format(Date(fireAt))
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("schedule-after-limit-reset"),
+    ) {
+        Text(
+            text = stringResource(R.string.chat_schedule_after_limit_reset, clock),
+            style = MaterialTheme.typography.bodyMedium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
         )
     }
 }

@@ -14,6 +14,8 @@ import app.hapi.companion.feature.chat.composer.Mentions
 import app.hapi.companion.feature.chat.composer.PendingSchedule
 import app.hapi.companion.feature.chat.composer.ScheduleSend
 import app.hapi.companion.feature.chat.composer.SlashCommands
+import app.hapi.companion.feature.chat.quota.ChatQuota
+import app.hapi.companion.feature.chat.quota.ChatQuotaPoller
 import app.hapi.companion.ui.markdown.MarkdownRenderCache
 import app.hapi.protocol.chat.AgentTextBlock
 import app.hapi.protocol.chat.AgentReasoningBlock
@@ -61,14 +63,17 @@ import app.hapi.protocol.window.asWindowMessage
 import app.hapi.protocol.wire.AgentState
 import app.hapi.protocol.wire.ApprovePermissionRequest
 import app.hapi.protocol.wire.AttachmentMetadata
+import app.hapi.protocol.wire.BackgroundTask
 import app.hapi.protocol.wire.ClaudeModelSummary
 import app.hapi.protocol.wire.CodexModelSummary
 import app.hapi.protocol.wire.HapiJson
+import app.hapi.protocol.wire.HubSettingsResponse
 import app.hapi.protocol.wire.Machine
 import app.hapi.protocol.wire.SendMessageRequest
 import app.hapi.protocol.wire.Session
 import app.hapi.protocol.wire.SessionReadState
 import app.hapi.protocol.wire.SessionSummary
+import app.hapi.protocol.wire.SkillSummary
 import app.hapi.protocol.wire.SlashCommand
 import app.hapi.protocol.wire.arrayOrNull
 import app.hapi.protocol.wire.objOrNull
@@ -137,6 +142,10 @@ data class ChatHeaderUi(
     val thinkingSince: Long? = null,
     /** Hub-owned `metadata.translateInput` from the detail (the list summary does not carry it). */
     val translateInput: Boolean = false,
+    /** [subtitle] split for the SOF-99 header: the flavor label… */
+    val flavorLabel: String? = null,
+    /** …and "machine · worktree", so model/effort/cost can sit between them. */
+    val location: String? = null,
 )
 
 /** Optimistic-permission UI state layered over the reduced blocks (M3b). */
@@ -244,6 +253,11 @@ data class SessionConfigUi(
     val effort: String?,
     /** null → hide the effort section. */
     val effortOptions: List<CatalogOption>?,
+    /**
+     * SOF-56: a locally driven Claude session only takes model/effort at
+     * spawn — the hub answers 409, so the sheet hides both pickers.
+     */
+    val modelLocked: Boolean = false,
 )
 
 /** One-shot side effects for the screen. */
@@ -290,6 +304,8 @@ sealed interface ChatNotice {
     data class ReadStateFailed(val detail: String?) : ChatNotice
     data class ConfigUpdateFailed(val detail: String?) : ChatNotice
     data class TranslateInputFailed(val detail: String?) : ChatNotice
+    data class MuteFailed(val detail: String?) : ChatNotice
+    data class ArchiveFailed(val detail: String?) : ChatNotice
 }
 
 /** A permission decision the UI can request (bodies mirror `PermissionFooter.tsx`). */
@@ -579,6 +595,15 @@ class ChatViewModel(
     }
 
     private val slashFetch = MutableStateFlow<SlashFetch>(SlashFetch.Idle)
+
+    private sealed interface SkillFetch {
+        data object Idle : SkillFetch
+        data object Loading : SkillFetch
+        data class Loaded(val skills: List<SkillSummary>) : SkillFetch
+        data object Failed : SkillFetch
+    }
+
+    private val skillFetch = MutableStateFlow<SkillFetch>(SkillFetch.Idle)
     private val sessionOpPending = MutableStateFlow(false)
     private val translateTogglePending = AtomicBoolean(false)
     private var featuresRequested = false
@@ -594,6 +619,27 @@ class ChatViewModel(
 
     /** Hub-wide `translateInputByDefault`; sessions without an explicit choice follow it. */
     private val translateInputByDefault = MutableStateFlow(false)
+
+    // ------------------------------------------------------ SOF-99 state --
+
+    private val mutableHubSettings = MutableStateFlow<HubSettingsResponse?>(null)
+
+    /** Last `GET`/`PUT /api/hub-settings` answer (mutes, follow-up default); null until loaded. */
+    val hubSettings: StateFlow<HubSettingsResponse?> = mutableHubSettings.asStateFlow()
+
+    /**
+     * Whether the hub accepts `deliveryMode: 'default'` (it advertises
+     * `followUpDefault`); null = not known yet (web `hubSupportsFollowUpDefault`).
+     */
+    @Volatile private var followUpDefaultSupport: Boolean? = null
+
+    private val quotaPoller = ChatQuotaPoller(api, scope)
+    private val sessionCost = MutableStateFlow<Double?>(null)
+    private val headerPrefs = MutableStateFlow(SessionHeaderPrefs())
+    private var headerPrefsRequested = false
+    private var extrasJobs: List<Job> = emptyList()
+    private val backgroundTaskStops = MutableStateFlow<Map<String, BackgroundTaskStopState>>(emptyMap())
+    private val muteOpPending = AtomicBoolean(false)
 
     private val _events = MutableSharedFlow<ChatEvent>(extraBufferCapacity = 16)
 
@@ -691,6 +737,53 @@ class ChatViewModel(
     }.stateIn(scope, SharingStarted.Eagerly, buildConfigUi(null, null, CodexModels.Idle, emptyList()))
 
     /**
+     * Plan quota of the session's machine (SOF-99): the 5h / weekly windows
+     * for the status line (hidden after a failed refetch, like the web) and
+     * the 5h reset for the schedule picker (kept across failures).
+     */
+    val quota: StateFlow<ChatQuotaUi> = combine(quotaPoller.state, flavorFlow()) { state, flavor ->
+        val account = ChatQuota.selectAccount(state.response, flavor)
+        ChatQuotaUi(
+            buckets = if (state.lastFetchFailed) emptyList() else ChatQuota.composerBuckets(state.response, flavor),
+            staleSince = if (account?.stale == true) account.bucketsUpdatedAt else null,
+            limitResetAt = ChatQuota.limitResetAt(state.response, flavor),
+        )
+    }.stateIn(scope, SharingStarted.Eagerly, ChatQuotaUi())
+
+    /** Model, effort and cost for the header subtitle, filtered by the web's header toggles. */
+    val headerExtras: StateFlow<ChatHeaderExtras> = combine(
+        sessionStore.sessionDetail(sessionId),
+        sessionCost,
+        headerPrefs,
+    ) { detail, cost, prefs ->
+        val flavor = detail?.metadata?.flavor
+        val effort = if (flavor == "codex" || flavor == "opencode") detail?.modelReasoningEffort else detail?.effort
+        ChatHeaderExtras(
+            modelLabel = if (prefs.model) headerModelLabel(detail?.model) else null,
+            effortLabel = if (prefs.reasoning) headerEffortLabel(effort) else null,
+            costUsd = if (prefs.cost) cost?.takeIf { it > 0 } else null,
+            showCostLabel = prefs.showLabels,
+        )
+    }.stateIn(scope, SharingStarted.Eagerly, ChatHeaderExtras())
+
+    /**
+     * Claude's running background tasks (SOF-49) while the session is live;
+     * empty at rest. The list rides the session payload and its patches.
+     */
+    val backgroundTasks: StateFlow<List<BackgroundTask>> = combine(
+        sessionStore.sessionDetail(sessionId),
+        summaryFlow(),
+    ) { detail, summary ->
+        val active = detail?.active ?: summary?.active ?: false
+        val tasks = detail?.backgroundTasks.orEmpty()
+        val count = detail?.backgroundTaskCount ?: summary?.backgroundTaskCount ?: tasks.size
+        if (active && count > 0) tasks else emptyList()
+    }.stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    /** Per-task stop progress / short error for the background-task list. */
+    val backgroundTaskStopStates: StateFlow<Map<String, BackgroundTaskStopState>> = backgroundTaskStops.asStateFlow()
+
+    /**
      * Slash-command dropdown rows (B-M3ce): non-empty only while the composer
      * text is a lone `/token`. Sources: the session's `metadata.slashCommands`
      * names merged with the `GET /slash-commands` RPC list (fetched lazily on
@@ -759,6 +852,18 @@ class ChatViewModel(
             }
         }
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    /**
+     * `$` skill rows (SOF-99, web `useSkills`): non-empty while the caret
+     * sits in a `$word` and `GET /skills` answered; rendered in the mention
+     * dropdown slot, selection swaps the word like a mention.
+     */
+    val skillSuggestions: StateFlow<List<MentionSuggestion>> = combine(composerDraft, skillFetch) { draft, fetch ->
+        val query = Mentions.skillQueryOf(draft.text, draft.selectionStart, draft.selectionEnd)
+            ?: return@combine emptyList()
+        val skills = (fetch as? SkillFetch.Loaded)?.skills ?: return@combine emptyList()
+        Mentions.skillSuggestions(skills, query)
+    }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     /**
      * Entry count for the top-bar scratchlist badge (B-M4d); stays 0 without
@@ -832,6 +937,7 @@ class ChatViewModel(
 
         // Badge count + SSE-triggered refetches while this chat is on screen.
         scratchlist?.open(sessionId)
+        startExtras()
 
     }
 
@@ -852,6 +958,68 @@ class ChatViewModel(
         sseEngine.unsubscribe(subscriptionKey)
         sessionStore.releaseDetail(sessionId)
         scratchlist?.release(sessionId)
+        extrasJobs.forEach { it.cancel() }
+        extrasJobs = emptyList()
+        quotaPoller.stop()
+    }
+
+    /**
+     * SOF-99 background work while the chat is on screen: quota polling for
+     * the session's machine, cost refreshes (web refetches on `updatedAt` /
+     * `thinking` changes and on a `/clear` marker, SOF-81) at most every
+     * [COST_MIN_INTERVAL_MS], and the web's header toggles once per screen.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun startExtras() {
+        extrasJobs.forEach { it.cancel() }
+        extrasJobs = listOf(
+            scope.launch {
+                combine(sessionStore.sessionDetail(sessionId), summaryFlow()) { detail, summary ->
+                    detail?.metadata?.machineId ?: summary?.metadata?.machineId
+                }
+                    .distinctUntilChanged()
+                    .collect { quotaPoller.watch(it) }
+            },
+            scope.launch {
+                combine(
+                    sessionStore.sessionDetail(sessionId).map { detail -> detail?.updatedAt to detail?.thinking },
+                    windowStore.filterNotNull().flatMapLatest { it.state }.map { window ->
+                        window.messages.count { message -> isContextResetEventContent(message.wire.content) }
+                    },
+                ) { session, resets -> Triple(session.first, session.second, resets) }
+                    .distinctUntilChanged()
+                    .conflate()
+                    .collect {
+                        refreshCost()
+                        delay(COST_MIN_INTERVAL_MS)
+                    }
+            },
+        )
+        if (!headerPrefsRequested) {
+            headerPrefsRequested = true
+            scope.launch { loadHeaderPrefs() }
+        }
+    }
+
+    private suspend fun refreshCost() {
+        try {
+            sessionCost.value = api.getSessionCost(sessionId).totalCostUsd
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Exception) {
+            // Keep the last value (web `placeholderData: previous`).
+        }
+    }
+
+    private suspend fun loadHeaderPrefs() {
+        try {
+            val raw = api.getWebSettings().settings[SessionHeaderPrefs.STORAGE_KEY]
+            headerPrefs.value = SessionHeaderPrefs.parse(raw)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Exception) {
+            // Web defaults stay (everything on).
+        }
     }
 
     /**
@@ -1125,6 +1293,7 @@ class ChatViewModel(
             SlashCommands.queryOf(composerDraft.value.text) == null
         composerDraft.value = ComposerDraft(text, selectionStart, selectionEnd)
         if (enteredSlashMode) loadSlashCommands()
+        if (Mentions.skillQueryOf(text, selectionStart, selectionEnd) != null) loadSkills()
         draftJob?.cancel()
         val store = drafts ?: return
         draftJob = scope.launch {
@@ -1312,6 +1481,26 @@ class ChatViewModel(
     }
 
     /**
+     * `GET /skills` once per screen on the first `$` (a failed fetch retries
+     * on the next one); RPC failure is silent — no skill rows, like the web.
+     */
+    private fun loadSkills() {
+        if (skillFetch.value is SkillFetch.Loading || skillFetch.value is SkillFetch.Loaded) return
+        skillFetch.value = SkillFetch.Loading
+        scope.launch {
+            skillFetch.value = try {
+                val response = api.getSkills(sessionId)
+                val skills = response.skills
+                if (response.success && skills != null) SkillFetch.Loaded(skills) else SkillFetch.Failed
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Exception) {
+                SkillFetch.Failed
+            }
+        }
+    }
+
+    /**
      * `GET /slash-commands` once per screen (near-static list; a failed fetch
      * retries on the next `/`). RPC failure is silent — the metadata names
      * still populate the menu, like the web's builtin fallback.
@@ -1333,10 +1522,12 @@ class ChatViewModel(
     }
 
     /**
-     * Submit the composer. Delivery defaults to durable queue; [steer] is the
-     * explicit long-press intent that delivers into the active turn
-     * (`deliveryMode: "steer"` — `messageDelivery.ts` semantics; attachments
-     * may ride a steer, only `scheduledAt` excludes them).
+     * Submit the composer. A plain Send follows the hub's follow-up default
+     * (`deliveryMode: "default"`, SOF-63 — `messageDelivery.ts` semantics;
+     * hubs that do not advertise `followUpDefault` get `"queue"`). The
+     * long-press menu overrides it for this one message: [steer] delivers
+     * into the active turn, [queue] holds it until the turn ends
+     * (attachments may ride a steer, only `scheduledAt` excludes them).
      *
      * Ready attachments are consumed into `SendMessageRequest.attachments`;
      * an unsettled chip (uploading/failed) blocks the send with a notice.
@@ -1349,7 +1540,7 @@ class ChatViewModel(
      * send intent to 'default' while a schedule is pending. The pick is
      * cleared with the draft once the send consumes it.
      */
-    fun sendMessage(steer: Boolean = false) {
+    fun sendMessage(steer: Boolean = false, queue: Boolean = false) {
         if (sendInFlight.value || importingShare.value) return
         if (attachments.hasUnsettled()) {
             _events.tryEmit(ChatEvent.Notice(ChatNotice.AttachmentsUploading))
@@ -1369,7 +1560,13 @@ class ChatViewModel(
         }
         val attachmentMetadata = attachments.consume()
         if (text.isEmpty() && attachmentMetadata == null) return
-        val deliveryMode = if (steer && scheduledAt == null) "steer" else "queue"
+        // Web `resolveMessageDeliveryMode`: a scheduled send always queues.
+        val intent = when {
+            scheduledAt != null -> DELIVERY_QUEUE
+            steer -> DELIVERY_STEER
+            queue -> DELIVERY_QUEUE
+            else -> DELIVERY_DEFAULT
+        }
         replaceComposerTextRaw("")
         // 分歧 (same intent as the web, Android-native restore): the web
         // clears the pick in SessionChat only after the send is accepted and
@@ -1398,6 +1595,11 @@ class ChatViewModel(
                         _events.tryEmit(ChatEvent.Notice(ChatNotice.ReopenFailed(error.message)))
                     } finally { sendInFlight.value = false }
                     return@launch
+                }
+                val deliveryMode = if (intent == DELIVERY_DEFAULT && !supportsFollowUpDefault()) {
+                    DELIVERY_QUEUE
+                } else {
+                    intent
                 }
                 performSend(
                     text = text,
@@ -1484,7 +1686,8 @@ class ChatViewModel(
                     text = text,
                     attachments = attachments,
                     scheduledAt = scheduledAt,
-                    deliveryMode = deliveryMode,
+                    // The hub stores a `default` send as a queued row.
+                    deliveryMode = if (deliveryMode == DELIVERY_DEFAULT) DELIVERY_QUEUE else deliveryMode,
                     createdAt = createdAt,
                 )
             }
@@ -1617,15 +1820,127 @@ class ChatViewModel(
 
     /** Best-effort feature discovery; a failure (or an older hub) leaves the toggle hidden. */
     private suspend fun loadFeatures() {
+        var available = false
         try {
-            val available = api.getFeatures().inputTranslationAvailable
+            available = api.getFeatures().inputTranslationAvailable
             mutableInputTranslationAvailable.value = available
-            // Sessions without an explicit choice follow the hub default.
-            if (available) translateInputByDefault.value = api.getHubSettings().translateInputByDefault
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (_: Exception) {
             // Hidden unless the session already has translation on.
+        }
+        try {
+            val settings = api.getHubSettings()
+            applyHubSettings(settings)
+            // Sessions without an explicit choice follow the hub default.
+            if (available) translateInputByDefault.value = settings.translateInputByDefault
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Exception) {
+            // Mutes stay unknown; sends ask again for the follow-up default.
+        }
+    }
+
+    private fun applyHubSettings(settings: HubSettingsResponse) {
+        mutableHubSettings.value = settings
+        followUpDefaultSupport = settings.followUpDefault != null
+    }
+
+    /**
+     * Web `hubSupportsFollowUpDefault`: hubs that advertise `followUpDefault`
+     * accept `deliveryMode: 'default'`; others reject it, so those sends
+     * queue. A failed probe queues this send and asks again next time.
+     */
+    private suspend fun supportsFollowUpDefault(): Boolean {
+        followUpDefaultSupport?.let { return it }
+        return try {
+            val settings = api.getHubSettings()
+            applyHubSettings(settings)
+            settings.followUpDefault != null
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    // ------------------------------------------------- mute / archive / tasks --
+
+    /**
+     * Mute this session's notifications (SOF-39): `PUT /api/hub-settings
+     * {mute:{target:'session', key, until}}`; a duration without ms = until
+     * turned off. The answer replaces [hubSettings].
+     */
+    fun muteSession(duration: ChatMute.Duration) {
+        val until = duration.ms?.let { now() + it }
+        updateMute(until = until, unmute = false)
+    }
+
+    /** Lift this session's own mute (`until: 'off'`). */
+    fun unmuteSession() {
+        updateMute(until = null, unmute = true)
+    }
+
+    private fun updateMute(until: Long?, unmute: Boolean) {
+        if (!muteOpPending.compareAndSet(false, true)) return
+        scope.launch {
+            try {
+                applyHubSettings(api.updateNotificationMute("session", sessionId, until, unmute))
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Exception) {
+                _events.tryEmit(ChatEvent.Notice(ChatNotice.MuteFailed(shortErrorMessage(error))))
+            } finally {
+                muteOpPending.set(false)
+            }
+        }
+    }
+
+    /**
+     * `POST /archive` from the chat menu: stops the running session; the
+     * chat stays open and turns inactive through the session events.
+     */
+    fun archiveSession() {
+        if (!sessionOpPending.compareAndSet(expect = false, update = true)) return
+        scope.launch {
+            try {
+                sessionStore.archiveSession(sessionId)
+                try {
+                    sessionStore.loadSessionDetail(sessionId)
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (_: Exception) {
+                    // The session events bring the inactive state anyway.
+                }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Exception) {
+                _events.tryEmit(ChatEvent.Notice(ChatNotice.ArchiveFailed(shortErrorMessage(error))))
+            } finally {
+                sessionOpPending.value = false
+            }
+        }
+    }
+
+    /**
+     * Stop one background task (SOF-49). The row shows "Wird beendet…" until
+     * the hub's next task snapshot drops it; a failure keeps the row with a
+     * short error line (the hub's `error` text, never a raw body).
+     */
+    fun stopBackgroundTask(taskId: String) {
+        if (backgroundTaskStops.value[taskId]?.stopping == true) return
+        backgroundTaskStops.update { it + (taskId to BackgroundTaskStopState(stopping = true)) }
+        scope.launch {
+            try {
+                api.stopBackgroundTask(sessionId, taskId)
+            } catch (cancellation: CancellationException) {
+                backgroundTaskStops.update { it - taskId }
+                throw cancellation
+            } catch (error: Exception) {
+                backgroundTaskStops.update {
+                    it + (taskId to BackgroundTaskStopState(stopping = false, error = shortErrorMessage(error)))
+                }
+            }
         }
     }
 
@@ -2096,8 +2411,16 @@ class ChatViewModel(
         )
     }
 
+    /**
+     * SOF-56: a locally driven Claude session takes model/effort only at
+     * spawn; the hub answers 409, so the switch is withheld (web hides it).
+     */
+    private fun modelLocked(detail: Session?): Boolean =
+        (detail?.metadata?.flavor ?: currentFlavor()) == "claude" && terminalControlled(detail)
+
     /** `POST /model` — null clears back to the agent default. */
     fun setModel(model: String?) {
+        if (modelLocked(currentDetail())) return
         runConfigChange(
             optimistic = { it.copy(model = model) },
             call = { api.setModel(sessionId, model) },
@@ -2109,6 +2432,7 @@ class ChatViewModel(
      * `POST /model-reasoning-effort`. Null clears.
      */
     fun setEffort(effort: String?) {
+        if (modelLocked(currentDetail())) return
         val usesReasoningEffort = currentFlavor() == "codex" || currentFlavor() == "opencode"
         runConfigChange(
             optimistic = {
@@ -2254,6 +2578,7 @@ class ChatViewModel(
             modelOptionsLoading = modelOptionsLoading,
             effort = effort,
             effortOptions = effortOptions,
+            modelLocked = flavor == "claude" && terminalControlled(detail),
         )
     }
 
@@ -2291,6 +2616,10 @@ class ChatViewModel(
     private fun summaryFlow() = sessionStore.sessions
         .map { list -> list.firstOrNull { it.id == sessionId } }
         .distinctUntilChanged()
+
+    private fun flavorFlow() = combine(sessionStore.sessionDetail(sessionId), summaryFlow()) { detail, summary ->
+        detail?.metadata?.flavor ?: summary?.metadata?.flavor
+    }.distinctUntilChanged()
 
     private suspend fun restoreDraft() {
         if (draftReady.isCompleted) return
@@ -2493,6 +2822,8 @@ class ChatViewModel(
             thinking = detail?.thinking ?: summary?.thinking ?: false,
             thinkingSince = workingSince(detail, summary),
             translateInput = effectiveTranslateInput(detail?.metadata?.translateInput, inputs.translateInputByDefault),
+            flavorLabel = flavor?.let(Flavors::label),
+            location = listOfNotNull(machineLabel, worktree).takeIf { it.isNotEmpty() }?.joinToString(" · "),
         )
     }
 
@@ -2523,6 +2854,14 @@ class ChatViewModel(
         const val PIPELINE_INTERVAL_MS: Long = 100
 
         const val DRAFT_SAVE_DEBOUNCE_MS: Long = 300
+
+        /** Cost refreshes follow session changes, but at most this often. */
+        const val COST_MIN_INTERVAL_MS: Long = 5_000
+
+        /** Wire `deliveryMode` values (`SendMessageRequestSchema`). */
+        const val DELIVERY_DEFAULT = "default"
+        const val DELIVERY_QUEUE = "queue"
+        const val DELIVERY_STEER = "steer"
 
         fun Exception.isSessionInactive(): Boolean =
             this is ApiError && status == 409 && code == "session_inactive"

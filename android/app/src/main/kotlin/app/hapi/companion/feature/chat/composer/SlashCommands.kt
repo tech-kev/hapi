@@ -8,8 +8,8 @@ import app.hapi.protocol.wire.SlashCommand
  * `ChatComposer`; `ChatViewModel` drives these over the session's
  * `metadata.slashCommands` + the `GET /slash-commands` RPC result.
  *
- * The skills `$` trigger is deferred (needs the `GET /skills` source and the
- * web's `$`-mention insert semantics) — `/` only for now.
+ * The skills `$` trigger lives with the mentions ([Mentions.skillQueryOf],
+ * SOF-99): it is caret-based like `@`, not a whole-input token like `/`.
  */
 object SlashCommands {
     /**

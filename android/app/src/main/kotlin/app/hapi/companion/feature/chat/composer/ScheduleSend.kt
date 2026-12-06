@@ -41,6 +41,9 @@ sealed interface PendingSchedule {
 
     /** A user-chosen instant, epoch ms; sent unchanged. */
     data class Absolute(val ms: Long) : PendingSchedule
+
+    /** A custom delay typed by the user (SOF-35); like a preset, counted from the Send tap. */
+    data class Relative(val delayMs: Long) : PendingSchedule
 }
 
 /** Pure helpers around [PendingSchedule] (web `ScheduleTimePicker.tsx` twins). */
@@ -71,6 +74,40 @@ object ScheduleSend {
         null -> null
         is PendingSchedule.Preset -> parsePreset(pending.preset, sendNow)
         is PendingSchedule.Absolute -> pending.ms
+        is PendingSchedule.Relative -> sendNow + pending.delayMs
+    }
+
+    /**
+     * Web `parseCustomDelay` (SOF-35): a typed amount in minutes or hours
+     * (comma or dot decimals) → whole minutes in ms, 1 minute up to the
+     * 7-day ceiling; null when empty, not a number or out of range.
+     */
+    fun parseCustomDelay(amount: String, hours: Boolean): Long? {
+        val value = amount.trim().replace(',', '.').toDoubleOrNull() ?: return null
+        if (value.isNaN() || value.isInfinite() || value <= 0) return null
+        val minutes = Math.round(value * (if (hours) 60 else 1))
+        val ms = minutes * 60_000L
+        if (ms < 60_000L || ms > MAX_SCHEDULE_MS) return null
+        return ms
+    }
+
+    /** Margin after the session-limit reset, so the prompt lands in the fresh window (SOF-95: 2 min). */
+    const val AFTER_LIMIT_RESET_OFFSET_MS: Long = 2 * 60_000L
+
+    /**
+     * Web `computeAfterLimitReset`: reset + 2 min, or null when the reset is
+     * unknown or already passed. A passed reset is not rolled forward —
+     * Claude starts the next 5h window with the first message after it.
+     */
+    fun computeAfterLimitReset(limitResetAt: Long?, now: Long): Long? {
+        if (limitResetAt == null || limitResetAt <= 0 || limitResetAt <= now) return null
+        return limitResetAt + AFTER_LIMIT_RESET_OFFSET_MS
+    }
+
+    /** Capsule label of a custom delay: `+90m`, or `+2h` for whole hours. */
+    fun formatRelativeDelay(delayMs: Long): String {
+        val minutes = delayMs / 60_000L
+        return if (minutes >= 60 && minutes % 60 == 0L) "+${minutes / 60}h" else "+${minutes}m"
     }
 
     /**

@@ -59,6 +59,8 @@ data class SessionPatch(
     val collaborationMode: String? = null,
     val copilotAgentMode: String? = null,
     val backgroundTaskCount: Int? = null,
+    /** SOF-49: the running background tasks; an empty list clears them. */
+    val backgroundTasks: List<BackgroundTask>? = null,
     /** Bare refetch trigger for `GET /sessions/:id/scratchlist`; carries no data. */
     val scratchlistUpdatedAt: Long? = null,
     /**
@@ -78,7 +80,7 @@ object SessionPatches {
         "model", "modelReasoningEffort", "effort", "serviceTier",
         "permissionMode", "collaborationMode", "copilotAgentMode",
         "backgroundTaskCount", "scratchlistUpdatedAt", "attachedJob",
-        // Web-only status-panel list; accepted so the patch is not refetched.
+        // SOF-49: the chat's background-task list (stop per task).
         "backgroundTasks",
     )
 
@@ -151,6 +153,10 @@ object SessionPatches {
                     if (mode == "fleet") "interactive" else mode
                 },
                 backgroundTaskCount = obj["backgroundTaskCount"]?.let { it.intOrNull ?: return null },
+                backgroundTasks = obj["backgroundTasks"]?.let { raw ->
+                    if (raw !is JsonArray) return null
+                    raw.map { HapiJson.decodeFromJsonElement(BackgroundTask.serializer(), it) }
+                },
                 scratchlistUpdatedAt = obj["scratchlistUpdatedAt"]?.let { it.longOrNull ?: return null },
                 attachedJob = obj["attachedJob"]?.let { wrapper ->
                     versioned(wrapper) { value ->

@@ -120,4 +120,56 @@ class UsageDecodingTest {
         assertEquals(32_768, storage.shmBytes)
         assertEquals(89_157_632, storage.totalBytes)
     }
+
+    @Test
+    fun `decodes machine agent quotas with windows and the stale marker (SOF-95)`() {
+        val response = HapiJson.decodeFromString(
+            AgentQuotasResponse.serializer(),
+            """
+            {
+              "accounts": [
+                {
+                  "agent": "claude",
+                  "available": true,
+                  "status": "error",
+                  "planLabel": "Max",
+                  "buckets": [
+                    {"id": "5h", "label": "Session (5h)", "window": "5h", "usedPercent": 42.5,
+                     "remainingPercent": 57.5, "resetsAt": 1789000000000},
+                    {"id": "weekly", "label": "Week", "window": "weekly", "group": null,
+                     "usedPercent": 10, "remainingPercent": 90, "resetsAt": null},
+                    {"id": "weekly-opus", "label": "Week (Opus)", "group": "opus", "window": "weekly",
+                     "usedPercent": 5, "remainingPercent": 95}
+                  ],
+                  "updatedAt": 1788990000000,
+                  "stale": true,
+                  "bucketsUpdatedAt": 1788980000000
+                }
+              ],
+              "fetchedAt": 1788990000000
+            }
+            """.trimIndent(),
+        )
+
+        val account = response.accounts.single()
+        assertTrue(account.stale)
+        assertEquals(1_788_980_000_000, account.bucketsUpdatedAt)
+        assertEquals(listOf("5h", "weekly", "weekly"), account.buckets.map { it.window })
+        assertEquals("opus", account.buckets[2].group)
+        assertNull(account.buckets[1].group)
+        assertNull(account.buckets[1].resetsAt)
+        assertEquals(1_789_000_000_000, account.buckets[0].resetsAt)
+        assertEquals(1_788_990_000_000, response.fetchedAt)
+    }
+
+    @Test
+    fun `older quota payloads without the new fields still decode`() {
+        val account = HapiJson.decodeFromString(
+            AgentQuotaAccount.serializer(),
+            """{"agent":"claude","available":true,"status":"ok","buckets":[{"label":"Monthly","usedPercent":1,"remainingPercent":99}]}""",
+        )
+        assertEquals(false, account.stale)
+        assertEquals("", account.buckets.single().id)
+        assertNull(account.buckets.single().window)
+    }
 }

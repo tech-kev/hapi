@@ -65,13 +65,21 @@ data class UsageSummaryResponse(
     val updatedAt: Long,
 )
 
-/** The quota route reports percentage points and optional epoch-millisecond reset dates. */
+/**
+ * The quota route reports percentage points and optional epoch-millisecond
+ * reset dates (`AgentQuotaBucketSchema`). [window] names the account-wide
+ * windows the chat reads (`5h`, `weekly`); [group] is set for per-model
+ * sub-buckets. New fields trail with defaults so positional call sites stay.
+ */
 @Serializable
 data class AgentQuotaBucket(
     val label: String,
     val remainingPercent: Double,
     val usedPercent: Double,
     val resetsAt: Long? = null,
+    val id: String = "",
+    val group: String? = null,
+    val window: String? = null,
 )
 
 @Serializable
@@ -84,6 +92,13 @@ data class AgentQuotaAccount(
     val accountLabel: String? = null,
     val creditsLabel: String? = null,
     val note: String? = null,
+    val updatedAt: Long = 0,
+    /**
+     * SOF-95: the probe failed and [buckets] (partly) come from the last
+     * successful probe; [bucketsUpdatedAt] is when that was.
+     */
+    val stale: Boolean = false,
+    val bucketsUpdatedAt: Long? = null,
 )
 
 @Serializable
@@ -93,6 +108,14 @@ data class UsageMachineQuotas(
     val supported: Boolean,
     val accounts: List<AgentQuotaAccount>,
     val error: String? = null,
+    val fetchedAt: Long? = null,
+)
+
+/** `GET /api/machines/:id/agent-quotas` — one machine's CLI accounts (`AgentQuotasResponseSchema`). */
+@Serializable
+data class AgentQuotasResponse(
+    val accounts: List<AgentQuotaAccount> = emptyList(),
+    val fetchedAt: Long = 0,
 )
 
 @Serializable

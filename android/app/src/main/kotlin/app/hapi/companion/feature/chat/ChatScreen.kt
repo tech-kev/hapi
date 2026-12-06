@@ -53,6 +53,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,6 +71,7 @@ import app.hapi.companion.feature.chat.attachments.AttachmentPreparer
 import app.hapi.companion.feature.chat.attachments.CameraCapture
 import app.hapi.companion.feature.chat.attachments.PrepareResult
 import app.hapi.companion.feature.chat.composer.ChatComposer
+import app.hapi.companion.feature.chat.composer.Mentions
 import app.hapi.companion.feature.chat.composer.QueuedMessagesBar
 import app.hapi.companion.feature.files.FolderGlyph
 import app.hapi.companion.feature.sessions.DeleteSessionDialog
@@ -128,6 +131,13 @@ internal fun ChatScreen(
     val codexPlanActions by viewModel.codexPlanActions.collectAsState()
     val queuedRows by viewModel.queuedRows.collectAsState()
     val configState by viewModel.config.collectAsState()
+    val quota by viewModel.quota.collectAsState()
+    val headerExtras by viewModel.headerExtras.collectAsState()
+    val backgroundTasks by viewModel.backgroundTasks.collectAsState()
+    val backgroundTaskStops by viewModel.backgroundTaskStopStates.collectAsState()
+    val hubSettings by viewModel.hubSettings.collectAsState()
+    var quotaDialogOpen by remember { mutableStateOf(false) }
+    var backgroundTasksOpen by remember { mutableStateOf(false) }
     val toolbarHeight = maxOf(64.dp, with(LocalDensity.current) { 24.sp.toDp() + 16.sp.toDp() } + 16.dp)
     var configSheetOpen by remember { mutableStateOf(false) }
     var renameDialogOpen by remember { mutableStateOf(false) }
@@ -153,6 +163,7 @@ internal fun ChatScreen(
     val scope = rememberCoroutineScope()
     val slashSuggestions by viewModel.slashSuggestions.collectAsState()
     val mentionSuggestions by viewModel.mentionSuggestions.collectAsState()
+    val skillSuggestions by viewModel.skillSuggestions.collectAsState()
 
     // --------------------------------------------------------- attachments --
     val attachmentItems by viewModel.attachments.items.collectAsState()
@@ -269,7 +280,7 @@ internal fun ChatScreen(
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.chat_back))
                     }
                 },
-                title = { ChatTitle(state.header, reconnecting, viewModel::retry) },
+                title = { ChatTitle(state.header, headerExtras, reconnecting, viewModel::retry) },
                 actions = {
                     // Two icons max (device feedback: four icons squeezed the
                     // title out) — gear for the frequent config switches,
@@ -308,6 +319,32 @@ internal fun ChatScreen(
                         } else {
                             null
                         },
+                        // SOF-39: hidden until the hub settings answered.
+                        mute = hubSettings?.let { settings ->
+                            SessionMuteMenu(
+                                mutedDirectly = ChatMute.isSessionMutedDirectly(
+                                    settings,
+                                    viewModel.sessionId,
+                                    System.currentTimeMillis(),
+                                ),
+                                onMute = viewModel::muteSession,
+                                onUnmute = viewModel::unmuteSession,
+                            )
+                        },
+                        onArchive = viewModel::archiveSession,
+                        onCopyReference = {
+                            val reference = Mentions.buildSessionReferenceText(state.header.title, viewModel.sessionId)
+                            // Text only; a clipboard failure is a silent no-op (web `safeCopyToClipboard`).
+                            val copied = runCatching {
+                                context.getSystemService(ClipboardManager::class.java)
+                                    .setPrimaryClip(ClipData.newPlainText("HAPI", reference))
+                            }.isSuccess
+                            if (copied) {
+                                scope.launch {
+                                    snackbarHostState.showSnackbar(context.getString(R.string.chat_reference_copied))
+                                }
+                            }
+                        },
                     )
                 },
             )
@@ -324,6 +361,12 @@ internal fun ChatScreen(
                         .navigationBarsPadding()
                         .imePadding(),
                 ) {
+                    ChatStatusStrip(
+                        quota = quota,
+                        backgroundTasks = backgroundTasks,
+                        onOpenQuota = { quotaDialogOpen = true },
+                        onOpenBackgroundTasks = { backgroundTasksOpen = true },
+                    )
                     QueuedMessagesBar(
                         rows = queuedRows,
                         onSteer = viewModel::steerQueuedMessage,
@@ -336,6 +379,8 @@ internal fun ChatScreen(
                         onTextChange = viewModel::onComposerChange,
                         onSend = { viewModel.sendMessage() },
                         onSendSteer = { viewModel.sendMessage(steer = true) },
+                        onSendQueue = { viewModel.sendMessage(queue = true) },
+                        limitResetAt = quota.limitResetAt,
                         onAbort = viewModel::abortSession,
                         attachments = attachmentItems,
                         onAddAttachment = { attachmentSheetOpen = true },
@@ -343,7 +388,7 @@ internal fun ChatScreen(
                         onAttachmentRemove = viewModel.attachments::remove,
                         slashSuggestions = slashSuggestions,
                         onSlashCommandSelected = viewModel::selectSlashCommand,
-                        mentionSuggestions = mentionSuggestions,
+                        mentionSuggestions = mentionSuggestions.ifEmpty { skillSuggestions },
                         onMentionSelected = viewModel::selectMentionSuggestion,
                         pendingSchedule = pendingSchedule,
                         onScheduleSelected = viewModel::setPendingSchedule,
@@ -404,10 +449,22 @@ internal fun ChatScreen(
             onPickFiles = { documentPickerLauncher.launch(arrayOf("*/*")) },
         )
     }
+    if (quotaDialogOpen && quota.buckets.isNotEmpty()) {
+        QuotaDetailsDialog(quota = quota, onDismiss = { quotaDialogOpen = false })
+    }
+    if (backgroundTasksOpen) {
+        BackgroundTasksSheet(
+            tasks = backgroundTasks,
+            stopStates = backgroundTaskStops,
+            onStop = viewModel::stopBackgroundTask,
+            onDismiss = { backgroundTasksOpen = false },
+        )
+    }
     if (configSheetOpen) {
         SessionConfigSheet(
             config = configState,
             contextUsage = state.contextUsage,
+            quota = quota,
             onDismiss = { configSheetOpen = false },
             onSetPermissionMode = viewModel::setPermissionMode,
             onSetModel = viewModel::setModel,
@@ -513,9 +570,19 @@ private fun SessionOverflowMenu(
     /** null ⇒ hidden (hub has no translation provider and the session is off). */
     onToggleTranslateInput: (() -> Unit)? = null,
     translateInputEnabled: Boolean = false,
+    /** SOF-39 mute entry; null ⇒ hidden (hub settings not loaded). */
+    mute: SessionMuteMenu? = null,
+    /** Stop a running session (`POST /archive`); offered while active. */
+    onArchive: (() -> Unit)? = null,
+    /** Copy the session reference prose (web "Referenz kopieren"). */
+    onCopyReference: (() -> Unit)? = null,
 ) {
     var open by remember { mutableStateOf(false) }
-    IconButton(onClick = { open = true }) {
+    var muteExpanded by remember { mutableStateOf(false) }
+    IconButton(onClick = {
+        muteExpanded = false
+        open = true
+    }) {
         Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.chat_session_actions))
     }
     DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
@@ -598,6 +665,58 @@ private fun SessionOverflowMenu(
                 },
             )
         }
+        if (onCopyReference != null) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.chat_copy_reference)) },
+                onClick = {
+                    open = false
+                    onCopyReference()
+                },
+            )
+        }
+        if (mute != null) {
+            if (mute.mutedDirectly) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.chat_mute_unmute)) },
+                    onClick = {
+                        open = false
+                        mute.onUnmute()
+                    },
+                )
+            } else {
+                // Web `MuteMenuItems`: "Mute…" unfolds the durations in place.
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.chat_mute_menu)) },
+                    onClick = { muteExpanded = !muteExpanded },
+                )
+                if (muteExpanded) {
+                    ChatMute.Duration.entries.forEach { duration ->
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    stringResource(muteDurationLabel(duration)),
+                                    modifier = Modifier.padding(start = 16.dp),
+                                )
+                            },
+                            onClick = {
+                                open = false
+                                muteExpanded = false
+                                mute.onMute(duration)
+                            },
+                        )
+                    }
+                }
+            }
+        }
+        if (active && onArchive != null) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.sessions_action_archive)) },
+                onClick = {
+                    open = false
+                    onArchive()
+                },
+            )
+        }
         if (!active) {
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.sessions_action_reopen)) },
@@ -618,19 +737,48 @@ private fun SessionOverflowMenu(
 }
 
 
+/** The chat menu's mute entry (SOF-39). */
+internal class SessionMuteMenu(
+    val mutedDirectly: Boolean,
+    val onMute: (ChatMute.Duration) -> Unit,
+    val onUnmute: () -> Unit,
+)
+
+private fun muteDurationLabel(duration: ChatMute.Duration): Int = when (duration) {
+    ChatMute.Duration.OneHour -> R.string.chat_mute_1h
+    ChatMute.Duration.EightHours -> R.string.chat_mute_8h
+    ChatMute.Duration.OneDay -> R.string.chat_mute_1d
+    ChatMute.Duration.OneWeek -> R.string.chat_mute_1w
+    ChatMute.Duration.Forever -> R.string.chat_mute_forever
+}
+
 @Composable
-private fun ChatTitle(header: ChatHeaderUi, reconnecting: Boolean, retry: () -> Unit) {
+private fun ChatTitle(header: ChatHeaderUi, extras: ChatHeaderExtras, reconnecting: Boolean, retry: () -> Unit) {
     Column(Modifier.heightIn(min = 48.dp).then(if (reconnecting) Modifier.clickable(onClick = retry) else Modifier),
         verticalArrangement = Arrangement.Center) {
         Text(header.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         // Always reserve the subtitle slot; reconnect phases never resize the transcript.
         // While Claude works, the running turn time leads the line (SOF-55).
         val working = header.thinkingSince?.let { stringResource(R.string.chat_working_for, rememberWorkingDuration(it)) }
+        // SOF-99 (web SessionHeader): flavor · model · effort · cost · machine · worktree.
+        val cost = extras.costUsd?.let { usd ->
+            stringResource(
+                if (extras.showCostLabel) R.string.chat_cost else R.string.chat_cost_short,
+                formatSessionCost(usd),
+            )
+        }
+        val meta = if (extras.modelLabel != null || extras.effortLabel != null || cost != null) {
+            listOfNotNull(header.flavorLabel, extras.modelLabel, extras.effortLabel, cost, header.location)
+                .joinToString(" · ")
+                .takeIf { it.isNotEmpty() }
+        } else {
+            header.subtitle
+        }
         Text(
             if (reconnecting) {
                 stringResource(R.string.chat_reconnecting_retry)
             } else {
-                listOfNotNull(working, header.subtitle).joinToString(" · ")
+                listOfNotNull(working, meta).joinToString(" · ")
             },
             style = app.hapi.companion.ui.theme.HapiTypography.caption,
             color = if (reconnecting) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -746,4 +894,6 @@ internal fun chatNoticeText(context: Context, notice: ChatNotice): String = when
     is ChatNotice.ReadStateFailed -> notice.detail ?: context.getString(R.string.chat_notice_read_state_failed)
     is ChatNotice.ConfigUpdateFailed -> notice.detail ?: context.getString(R.string.chat_notice_config_failed)
     is ChatNotice.TranslateInputFailed -> notice.detail ?: context.getString(R.string.chat_notice_config_failed)
+    is ChatNotice.MuteFailed -> notice.detail ?: context.getString(R.string.chat_notice_mute_failed)
+    is ChatNotice.ArchiveFailed -> notice.detail ?: context.getString(R.string.chat_notice_archive_failed)
 }
