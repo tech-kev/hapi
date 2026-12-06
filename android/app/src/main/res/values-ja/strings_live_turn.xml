@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SOF-107: live streaming (SOF-58) and the stop notice (SOF-60). -->
+<resources>
+    <string name="chat_streaming_label">Claude が書いています…</string>
+    <string name="chat_stop_stopping">停止中</string>
+    <string name="chat_stop_stopping_body">通常は1秒以内に停止します。5秒経っても動いている場合は強制停止します。</string>
+    <string name="chat_stop_force">強制停止</string>
+    <string name="chat_stop_forcing">強制停止中</string>
+    <string name="chat_stop_stopped">停止しました</string>
+    <string name="chat_stop_forced">強制停止しました</string>
+    <string name="chat_stop_forced_body">セッションのプロセスを終了しました。次のメッセージで会話を再開できます。</string>
+    <string name="chat_stop_detached">ここでは停止済みとしました</string>
+    <string name="chat_stop_detached_body">エージェントのマシンに現在接続できません。接続が戻り次第、再度停止します。</string>
+    <string name="chat_stop_failed">停止できませんでした</string>
+    <string name="chat_stop_retry">再試行</string>
+    <string name="chat_stop_dismiss">閉じる</string>
+</resources>

@@ -15,6 +15,7 @@ import app.hapi.protocol.wire.CodexModelsResponse
 import app.hapi.protocol.wire.DeleteUploadResponse
 import app.hapi.protocol.wire.FeaturesResponse
 import app.hapi.protocol.wire.FileSearchResponse
+import app.hapi.protocol.wire.ForceStopResponse
 import app.hapi.protocol.wire.HubSettingsResponse
 import app.hapi.protocol.wire.ResumeSessionResponse
 import app.hapi.protocol.wire.SendMessageRequest
@@ -75,8 +76,19 @@ interface ChatSessionApi : MessagesApi, AttachmentUploadApi {
     /** `POST /api/sessions/:id/messages/:messageId/steer` — `steered`/`invoked`/`failed`. */
     suspend fun steerMessage(sessionId: String, messageId: String): SteerQueuedMessageResponse
 
-    /** `POST /api/sessions/:id/abort` — active sessions only, confirm-free. */
+    /**
+     * `POST /api/sessions/:id/abort` — active sessions only, confirm-free.
+     * Answers within ~8 s; 503 `rpc_target_missing` / `engine_unresponsive`
+     * when the CLI cannot be reached or does not acknowledge (SOF-60).
+     */
     suspend fun abortSession(sessionId: String)
+
+    /**
+     * `POST /api/sessions/:id/force-stop {kill}` (SOF-60) — for a session an
+     * abort did not stop or cannot reach; also takes an offline session.
+     */
+    suspend fun forceStopSession(sessionId: String, kill: Boolean): ForceStopResponse =
+        throw UnsupportedOperationException("force-stop not supported")
 
     /** `GET /api/features` — hub feature discovery (input translation availability). */
     suspend fun getFeatures(): FeaturesResponse

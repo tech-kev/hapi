@@ -147,6 +147,7 @@ internal fun ChatScreen(
     val scratchlistCount by viewModel.scratchlistCount.collectAsState()
     val backgroundTaskStops by viewModel.backgroundTaskStopStates.collectAsState()
     val hubSettings by viewModel.hubSettings.collectAsState()
+    val stopNotice by viewModel.stopNotice.collectAsState()
     var quotaDialogOpen by remember { mutableStateOf(false) }
     // Live status panel (SOF-72): collapsed by default, survives rotation.
     var statusPanelExpanded by rememberSaveable { mutableStateOf(false) }
@@ -503,12 +504,22 @@ internal fun ChatScreen(
                             messageAggregates = state.messageAggregates,
                             onShowMessageInfo = { messageInfoBlock = it },
                             onHistoryAction = viewModel::onHistoryAction,
+                            assistantStream = viewModel.assistantStream,
                         )
                     }
                     if (!state.loadFailed) state.warning?.let { warning ->
                         Box(Modifier.align(Alignment.TopCenter).padding(8.dp)) {
                             DegradedBanner(warning, viewModel::retry)
                         }
+                    }
+                    // SOF-60: what became of the last stop.
+                    stopNotice?.let { notice ->
+                        StopNoticeCard(
+                            notice = notice,
+                            onForce = viewModel::forceStopSession,
+                            onDismiss = viewModel::dismissStopNotice,
+                            modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 12.dp, vertical = 8.dp),
+                        )
                     }
                 }
             }

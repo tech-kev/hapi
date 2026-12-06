@@ -18,6 +18,7 @@ import app.hapi.protocol.wire.DeleteUploadResponse
 import app.hapi.protocol.wire.DenyPermissionRequest
 import app.hapi.protocol.wire.FileReadResponse
 import app.hapi.protocol.wire.FileSearchResponse
+import app.hapi.protocol.wire.ForceStopResponse
 import app.hapi.protocol.wire.GitCommandResponse
 import app.hapi.protocol.wire.GrokModelsResponse
 import app.hapi.protocol.wire.HapiJson
@@ -401,6 +402,10 @@ class HapiApi internal constructor(
     override suspend fun abortSession(sessionId: String) {
         request<Unit>("POST", url("api", "sessions", sessionId, "abort").build(), EMPTY_JSON)
     }
+
+    /** `POST /api/sessions/:id/force-stop {kill}` (SOF-60) — `{ok, outcome}`. */
+    override suspend fun forceStopSession(sessionId: String, kill: Boolean): ForceStopResponse =
+        request("POST", url("api", "sessions", sessionId, "force-stop").build(), jsonBody(buildJsonObject { put("kill", kill) }))
 
     /**
      * `POST /api/sessions/:id/viewed` (SOF-80) — the chat is on screen; the hub

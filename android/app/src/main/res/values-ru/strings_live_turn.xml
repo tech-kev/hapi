@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SOF-107: live streaming (SOF-58) and the stop notice (SOF-60). -->
+<resources>
+    <string name="chat_streaming_label">Claude пишет…</string>
+    <string name="chat_stop_stopping">Остановка</string>
+    <string name="chat_stop_stopping_body">Обычно это занимает меньше секунды. Если сессия всё ещё работает через 5 секунд, она будет остановлена принудительно.</string>
+    <string name="chat_stop_force">Остановить принудительно</string>
+    <string name="chat_stop_forcing">Принудительная остановка</string>
+    <string name="chat_stop_stopped">Остановлено</string>
+    <string name="chat_stop_forced">Остановлено принудительно</string>
+    <string name="chat_stop_forced_body">Процесс сессии завершён. Следующее сообщение продолжит разговор.</string>
+    <string name="chat_stop_detached">Отмечено здесь как остановленное</string>
+    <string name="chat_stop_detached_body">Компьютер агента сейчас недоступен. Когда он вернётся, остановка будет повторена.</string>
+    <string name="chat_stop_failed">Не удалось остановить</string>
+    <string name="chat_stop_retry">Повторить</string>
+    <string name="chat_stop_dismiss">Закрыть</string>
+</resources>

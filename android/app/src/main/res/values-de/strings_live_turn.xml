@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SOF-107: Live-Streaming (SOF-58) und der Hinweis zum Stoppen (SOF-60). -->
+<resources>
+    <string name="chat_streaming_label">Claude schreibt…</string>
+    <string name="chat_stop_stopping">Wird gestoppt</string>
+    <string name="chat_stop_stopping_body">Meist dauert das unter einer Sekunde. Läuft die Session nach 5 Sekunden noch, wird der Stopp erzwungen.</string>
+    <string name="chat_stop_force">Stopp erzwingen</string>
+    <string name="chat_stop_forcing">Stopp wird erzwungen</string>
+    <string name="chat_stop_stopped">Gestoppt</string>
+    <string name="chat_stop_forced">Stopp erzwungen</string>
+    <string name="chat_stop_forced_body">Der Prozess der Session wurde beendet. Mit der nächsten Nachricht geht das Gespräch weiter.</string>
+    <string name="chat_stop_detached">Hier als gestoppt markiert</string>
+    <string name="chat_stop_detached_body">Der Rechner des Agents ist gerade nicht erreichbar. Sobald er wieder da ist, wird erneut gestoppt.</string>
+    <string name="chat_stop_failed">Stoppen fehlgeschlagen</string>
+    <string name="chat_stop_retry">Erneut versuchen</string>
+    <string name="chat_stop_dismiss">Schließen</string>
+</resources>

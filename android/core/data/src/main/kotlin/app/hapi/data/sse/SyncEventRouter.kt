@@ -90,6 +90,9 @@ class SyncEventRouter(private val targets: SyncTargets) {
 
             is SyncEvent.Toast -> targets.onToast(event)
 
+            // SOF-58: ephemeral, never a store concern. The owner of the
+            // session pipe (the chat screen) reads it off the engine stream.
+            is SyncEvent.AssistantStream,
             is SyncEvent.Heartbeat,
             is SyncEvent.ConnectionChanged,
             is SyncEvent.Unknown,

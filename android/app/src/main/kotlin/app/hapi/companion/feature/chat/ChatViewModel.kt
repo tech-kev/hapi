@@ -68,6 +68,7 @@ import app.hapi.protocol.window.OlderLoadOutcome
 import app.hapi.protocol.window.WindowMessage
 import app.hapi.protocol.window.asWindowMessage
 import app.hapi.protocol.wire.AgentState
+import app.hapi.protocol.wire.AssistantStreamSnapshot
 import app.hapi.protocol.wire.ApprovePermissionRequest
 import app.hapi.protocol.wire.AttachmentMetadata
 import app.hapi.protocol.wire.BackgroundTask
@@ -852,6 +853,29 @@ class ChatViewModel(
         .flowOn(pipelineDispatcher)
         .stateIn(scope, SharingStarted.Eagerly, initialState())
 
+    // ------------------------------------------ SOF-58 / SOF-60 live turn --
+
+    /** Live text/thinking block from the session pipe; handed over once its final row rendered. */
+    private val assistantStreams = AssistantStreamTracker(
+        sessionId = sessionId,
+        scope = scope,
+        revision = { uiState.value.tailRevision },
+        awaitRevisionAfter = { since -> uiState.first { it.tailRevision != since } },
+    )
+
+    /** The block Claude is writing right now; only the streaming row collects it. */
+    val assistantStream: StateFlow<AssistantStreamSnapshot?> = assistantStreams.stream
+
+    private val stopController = StopSessionController(
+        scope = scope,
+        abort = { api.abortSession(sessionId) },
+        forceStop = { kill -> api.forceStopSession(sessionId, kill).outcome },
+        canKill = ::canKillProcess,
+    )
+
+    /** The stop notice (SOF-60), or null. */
+    val stopNotice: StateFlow<StopNoticeUi?> = stopController.notice
+
     /**
      * Web `scratchlistMode` composer toggle (SOF-75): while on, Send parks the
      * draft (see [scratchlistSendRouting]); promote actions and the toggle
@@ -1148,7 +1172,10 @@ class ChatViewModel(
             sseJob = scope.launch {
                 sseEngine.events(subscriptionKey)
                     .onSubscription { sseEngine.subscribe(subscriptionKey) }
-                    .collect { router.route(subscriptionKey, it) }
+                    .collect {
+                        assistantStreams.onEngineEvent(it)
+                        router.route(subscriptionKey, it)
+                    }
             }
 
             launch(workerContext) {
@@ -1180,6 +1207,8 @@ class ChatViewModel(
         historyObserver = null
         sseJob?.cancel()
         sseJob = null
+        // The next subscription's handshake brings the current snapshot again.
+        assistantStreams.clear()
         initJob?.cancel()
         cancelHistory()
         jumpJob?.cancel()
@@ -1214,6 +1243,10 @@ class ChatViewModel(
             // A start/stop of the turn re-asks an open fork preview (web useForkFlow).
             scope.launch {
                 sessionStateFlow().map { it.thinking }.distinctUntilChanged().collect(forkFlow::onThinkingChanged)
+            },
+            // SOF-60: the hub's `thinking` decides whether a stop is over.
+            scope.launch {
+                sessionStateFlow().map { it.thinking }.distinctUntilChanged().collect(stopController::onRunningChanged)
             },
             scope.launch {
                 combine(
@@ -2232,17 +2265,25 @@ class ChatViewModel(
         return accepted
     }
 
-    /** `POST /abort` — confirm-free stop of the active turn. */
-    fun abortSession() {
-        scope.launch {
-            try {
-                api.abortSession(sessionId)
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (error: Exception) {
-                _events.tryEmit(ChatEvent.Notice(ChatNotice.AbortFailed(error.message)))
-            }
-        }
+    /**
+     * Confirm-free stop of the active turn (SOF-60): `POST /abort` with the
+     * notice up at once, `force-stop` after 5 s or when the abort cannot
+     * reach the agent. See [StopSessionController].
+     */
+    fun abortSession() = stopController.stop()
+
+    /** The notice's "Stopp erzwingen" / "Erneut versuchen". */
+    fun forceStopSession() = stopController.force()
+
+    fun dismissStopNotice() = stopController.dismiss()
+
+    /** Web `inactiveSessionCanResume`: a Claude session with a path resumes on its next message. */
+    private fun canKillProcess(): Boolean {
+        val detail = currentDetail()
+        val summary = sessionStore.sessions.value.firstOrNull { it.id == sessionId }
+        val flavor = currentFlavor()
+        val path = detail?.metadata?.path ?: summary?.metadata?.path
+        return (flavor == null || flavor == "claude") && !path.isNullOrBlank()
     }
 
     // ---------------------------------------------------------- session ops --

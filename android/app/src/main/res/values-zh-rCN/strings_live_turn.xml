@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SOF-107: live streaming (SOF-58) and the stop notice (SOF-60). -->
+<resources>
+    <string name="chat_streaming_label">Claude 正在输入…</string>
+    <string name="chat_stop_stopping">正在停止</string>
+    <string name="chat_stop_stopping_body">通常一秒内即可停止。如果 5 秒后仍在运行，将强制停止。</string>
+    <string name="chat_stop_force">强制停止</string>
+    <string name="chat_stop_forcing">正在强制停止</string>
+    <string name="chat_stop_stopped">已停止</string>
+    <string name="chat_stop_forced">已强制停止</string>
+    <string name="chat_stop_forced_body">会话进程已结束。下一条消息会继续对话。</string>
+    <string name="chat_stop_detached">已在此标记为停止</string>
+    <string name="chat_stop_detached_body">暂时无法连接到代理所在的机器。恢复连接后将再次停止。</string>
+    <string name="chat_stop_failed">停止失败</string>
+    <string name="chat_stop_retry">重试</string>
+    <string name="chat_stop_dismiss">关闭</string>
+</resources>

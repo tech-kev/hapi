@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SOF-107: live streaming (SOF-58) and the stop notice (SOF-60). -->
+<resources>
+    <string name="chat_streaming_label">Claude is writing…</string>
+    <string name="chat_stop_stopping">Stopping</string>
+    <string name="chat_stop_stopping_body">It usually stops within a second. If it has not stopped in 5 seconds, it is stopped for good.</string>
+    <string name="chat_stop_force">Force stop</string>
+    <string name="chat_stop_forcing">Stopping for good</string>
+    <string name="chat_stop_stopped">Stopped</string>
+    <string name="chat_stop_forced">Stopped for good</string>
+    <string name="chat_stop_forced_body">The session process has been ended. Your next message picks the conversation back up.</string>
+    <string name="chat_stop_detached">Marked as stopped here</string>
+    <string name="chat_stop_detached_body">The agent\'s machine cannot be reached right now. It will be stopped again once it is back.</string>
+    <string name="chat_stop_failed">Could not stop</string>
+    <string name="chat_stop_retry">Retry</string>
+    <string name="chat_stop_dismiss">Close</string>
+</resources>
