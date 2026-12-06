@@ -67,17 +67,42 @@ export class RunnerStopRpcError extends Error {
  * timeouts or protocol failures.
  */
 export class RpcTargetMissingError extends Error {
-    readonly code: 'handler-not-registered' | 'socket-disconnected'
+    readonly code: 'handler-not-registered' | 'socket-disconnected' | 'foreign-namespace'
     readonly method: string
 
-    constructor(method: string, reason: 'handler-not-registered' | 'socket-disconnected') {
+    constructor(method: string, reason: 'handler-not-registered' | 'socket-disconnected' | 'foreign-namespace') {
         super(reason === 'handler-not-registered'
             ? `RPC handler not registered: ${method}`
-            : `RPC socket disconnected: ${method}`)
+            : reason === 'socket-disconnected'
+                ? `RPC socket disconnected: ${method}`
+                : `RPC handler registered from another namespace: ${method}`)
         this.name = 'RpcTargetMissingError'
         this.code = reason
         this.method = method
     }
+}
+
+/**
+ * SOF-60 (upstream #2722): the CLI's socket took the RPC but never
+ * acknowledged it within the deadline: a process that is alive and not
+ * processing what it is sent. Distinct from {@link RpcTargetMissingError}:
+ * there the hub knows up front that nobody can answer.
+ */
+export class RpcTimeoutError extends Error {
+    readonly method: string
+    readonly timeoutMs: number
+
+    constructor(method: string, timeoutMs: number) {
+        super(`RPC timed out after ${Math.round(timeoutMs / 1000)}s without an ack: ${method}`)
+        this.name = 'RpcTimeoutError'
+        this.method = method
+        this.timeoutMs = timeoutMs
+    }
+}
+
+/** socket.io rejects an `emitWithAck` that ran out of time with this plain error; it exports no class for it. */
+function isAckTimeout(error: unknown): boolean {
+    return error instanceof Error && error.message === 'operation has timed out'
 }
 
 /**
@@ -157,12 +182,23 @@ export class RpcGateway {
         assertPermissionResponseAccepted(response, requestId)
     }
 
-    async abortSession(sessionId: string, options?: { continueQueue?: boolean }): Promise<void> {
-        await this.sessionRpc(sessionId, RPC_METHODS.Abort, {
-            reason: 'User aborted',
-            // SOF-57: false keeps the CLI's queued messages waiting after the stop.
-            continueQueue: options?.continueQueue !== false
-        })
+    /**
+     * `timeoutMs` bounds the wait for the CLI's acknowledgement (SOF-60). A
+     * CLI that lets it pass is reported as {@link RpcTimeoutError}; any other
+     * failure is thrown as it is.
+     */
+    async abortSession(sessionId: string, options?: { continueQueue?: boolean; timeoutMs?: number }): Promise<void> {
+        const timeoutMs = options?.timeoutMs ?? DEFAULT_RPC_TIMEOUT_MS
+        try {
+            await this.sessionRpc(sessionId, RPC_METHODS.Abort, {
+                reason: 'User aborted',
+                // SOF-57: false keeps the CLI's queued messages waiting after the stop.
+                continueQueue: options?.continueQueue !== false
+            }, timeoutMs)
+        } catch (error) {
+            if (isAckTimeout(error)) throw new RpcTimeoutError(`${sessionId}:${RPC_METHODS.Abort}`, timeoutMs)
+            throw error
+        }
     }
 
     async stopBackgroundTask(sessionId: string, taskId: string): Promise<{ stopped: boolean; error?: string }> {
@@ -221,10 +257,15 @@ export class RpcGateway {
         }
     }
 
+    /**
+     * Have the machine's Runner stop a session's process. `opts.namespace` is
+     * the namespace the caller is acting for: the request is sent only to a
+     * Runner socket that authenticated for that namespace (SOF-60).
+     */
     async stopRunnerSession(
         machineId: string,
         sessionId: string,
-        opts?: { processStartMarker?: string; timeoutMs?: number }
+        opts?: { processStartMarker?: string; timeoutMs?: number; namespace?: string }
     ): Promise<'stopped' | 'already_gone' | 'still_alive' | 'unknown'> {
         const timeoutMs = opts?.timeoutMs ?? DEFAULT_RPC_TIMEOUT_MS
         const started = performance.now()
@@ -233,7 +274,7 @@ export class RpcGateway {
             result = await this.machineRpc(machineId, RPC_METHODS.StopSession, {
                 sessionId,
                 ...(opts?.processStartMarker ? { processStartMarker: opts.processStartMarker } : {}),
-            }, timeoutMs)
+            }, timeoutMs, opts?.namespace)
         } catch (error) {
             if (error instanceof RpcTargetMissingError) throw error
             // Ack timeout does not cancel the remote stop. Preserve uncertainty
@@ -654,12 +695,13 @@ export class RpcGateway {
         machineId: string,
         method: string,
         params: unknown,
-        timeoutMs: number = DEFAULT_RPC_TIMEOUT_MS
+        timeoutMs: number = DEFAULT_RPC_TIMEOUT_MS,
+        namespace?: string
     ): Promise<unknown> {
-        return await this.rpcCall(`${machineId}:${method}`, params, timeoutMs)
+        return await this.rpcCall(`${machineId}:${method}`, params, timeoutMs, namespace)
     }
 
-    private async rpcCall(method: string, params: unknown, timeoutMs: number = DEFAULT_RPC_TIMEOUT_MS): Promise<unknown> {
+    private async rpcCall(method: string, params: unknown, timeoutMs: number = DEFAULT_RPC_TIMEOUT_MS, namespace?: string): Promise<unknown> {
         const socketId = this.rpcRegistry.getSocketIdForMethod(method)
         if (!socketId) {
             throw new RpcTargetMissingError(method, 'handler-not-registered')
@@ -668,6 +710,11 @@ export class RpcGateway {
         const socket = this.io.of('/cli').sockets.get(socketId)
         if (!socket) {
             throw new RpcTargetMissingError(method, 'socket-disconnected')
+        }
+        // A machine's methods are registered by whichever socket says so. For a call that
+        // names the namespace it is for, a socket of another namespace is not that machine's Runner.
+        if (namespace !== undefined && socket.data.namespace !== namespace) {
+            throw new RpcTargetMissingError(method, 'foreign-namespace')
         }
 
         const response = await socket.timeout(timeoutMs).emitWithAck('rpc-request', {

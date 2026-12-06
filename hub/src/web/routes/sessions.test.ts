@@ -4,7 +4,7 @@ import type { Session, SyncEngine } from '../../sync/syncEngine'
 import type { WebAppEnv } from '../middleware/auth'
 import { createSessionsRoutes } from './sessions'
 import { ArchiveCleanupError } from '../../sync/archiveCleanupError'
-import { RpcTargetMissingError } from '../../sync/rpcGateway'
+import { RpcTargetMissingError, RpcTimeoutError } from '../../sync/rpcGateway'
 
 function createSession(overrides?: Partial<Session>): Session {
     const baseMetadata = {
@@ -80,6 +80,8 @@ function createApp(session: Session, opts?: {
     setSessionPinned?: (sessionId: string, pinned: boolean) => void
     setSessionPinMode?: (sessionId: string, mode: 'none' | 'project' | 'global') => void
     stopBackgroundTask?: SyncEngine['stopBackgroundTask']
+    abortSession?: SyncEngine['abortSession']
+    forceStopSession?: SyncEngine['forceStopSession']
     namespace?: string
 }) {
     const applySessionConfigCalls: Array<[string, Record<string, unknown>]> = []
@@ -189,7 +191,9 @@ function createApp(session: Session, opts?: {
         updateSessionSummary: opts?.updateSessionSummary ?? (async () => {}),
         getPrimaryAttachedJobsBySessionIds: opts?.getPrimaryAttachedJobsBySessionIds ?? (() => new Map()),
         allocateAttachedJobVersion: opts?.allocateAttachedJobVersion ?? (() => Date.now()),
-        stopBackgroundTask: opts?.stopBackgroundTask ?? (async () => ({ stopped: true }))
+        stopBackgroundTask: opts?.stopBackgroundTask ?? (async () => ({ stopped: true })),
+        abortSession: opts?.abortSession ?? (async () => {}),
+        forceStopSession: opts?.forceStopSession ?? (async () => ({ outcome: 'already-idle' as const }))
     } as Partial<SyncEngine>
 
     const app = new Hono<WebAppEnv>()
@@ -203,6 +207,77 @@ function createApp(session: Session, opts?: {
 
     return { app, applySessionConfigCalls }
 }
+
+// SOF-60: an abort whose CLI socket is gone or wedged used to escape as a bare
+// 500. It fails fast with typed 503s instead.
+describe('session abort delivery errors (SOF-60)', () => {
+    it('returns 503 rpc_target_missing when the CLI socket is gone', async () => {
+        const { app } = createApp(createSession(), {
+            abortSession: async () => { throw new RpcTargetMissingError('session-1:abort', 'handler-not-registered') }
+        })
+        const res = await app.request('/api/sessions/session-1/abort', { method: 'POST' })
+        expect(res.status).toBe(503)
+        expect(await res.json()).toEqual({
+            error: expect.stringContaining('not connected to the hub'),
+            code: 'rpc_target_missing'
+        })
+    })
+
+    it('returns 503 engine_unresponsive when the CLI never acks the abort', async () => {
+        const { app } = createApp(createSession(), {
+            abortSession: async () => { throw new RpcTimeoutError('session-1:abort', 8_000) }
+        })
+        const res = await app.request('/api/sessions/session-1/abort', { method: 'POST' })
+        expect(res.status).toBe(503)
+        expect(await res.json()).toEqual({
+            error: expect.stringContaining('did not acknowledge the abort within 8s'),
+            code: 'engine_unresponsive'
+        })
+    })
+
+    it('returns ok when the abort is delivered', async () => {
+        let aborted: string | undefined
+        const { app } = createApp(createSession(), {
+            abortSession: async (sessionId: string) => { aborted = sessionId }
+        })
+        const res = await app.request('/api/sessions/session-1/abort', { method: 'POST' })
+        expect(res.status).toBe(200)
+        expect(await res.json()).toEqual({ ok: true })
+        expect(aborted).toBe('session-1')
+    })
+})
+
+describe('session force-stop (SOF-60)', () => {
+    const post = (app: ReturnType<typeof createApp>['app'], body?: string) => app.request('/api/sessions/session-1/force-stop', {
+        method: 'POST',
+        ...(body === undefined ? {} : { body, headers: { 'content-type': 'application/json' } })
+    })
+
+    it('takes a session that is offline and says which way the stop went', async () => {
+        const calls: Array<[string, { kill: boolean }]> = []
+        const { app } = createApp(createSession({ active: false }), {
+            forceStopSession: async (sessionId: string, options: { kill: boolean }) => {
+                calls.push([sessionId, options])
+                return { outcome: 'killed' }
+            }
+        })
+        const res = await post(app, JSON.stringify({ kill: true }))
+        expect(res.status).toBe(200)
+        expect(await res.json()).toEqual({ ok: true, outcome: 'killed' })
+        // The process is ended only on the caller's explicit word
+        for (const body of [undefined, '{}', '{"kill":"yes"}', 'not json']) {
+            expect(((await (await post(app, body)).json()) as { outcome: string }).outcome).toBe('killed')
+        }
+        expect(calls).toEqual(Array.from({ length: 5 }, (_, index) => ['session-1', { kill: index === 0 }]))
+    })
+
+    it('answers 404 for a session that is gone by the time of the stop', async () => {
+        const gone = createApp(createSession(), {
+            forceStopSession: async () => { throw new Error('Session not found') }
+        })
+        expect((await post(gone.app)).status).toBe(404)
+    })
+})
 
 describe('sessions routes', () => {
     it('stops one background task through the session (SOF-49)', async () => {

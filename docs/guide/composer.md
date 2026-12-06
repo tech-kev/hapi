@@ -49,6 +49,16 @@ To choose for one message, right-click **Send** (long-press on a touchscreen, or
 
 The queued-message bar works the same way, with **Steer**, **Edit**, and **Cancel** per row. The native apps also let you steer at send time: while a steerable turn is running, **long-press Send** and choose **Send & steer into current turn**. A normal tap queues, except on iOS connected to a hub that has the follow-up default: there a tap follows that default, long-press also offers **Send & queue until the turn ends**, and the owner can change the default in iOS Settings.
 
+## Stopping the turn
+
+**Stop** in the composer's toolbar (or Esc) asks the agent to stop the turn it is on. A notice comes up at once and says **Stopping**; it then says what became of it. **Stopped** is said once the agent has stopped, which usually takes about a second. Meanwhile the Stop button spins and does nothing.
+
+A turn that has not stopped five seconds later is stopped for good: the hub has the session's process ended by the Runner. The conversation is kept, and the next message you send picks it up again; the notice says **Stopped for good**. To not wait for the five seconds, press **Force stop** on the notice. The same happens at once when the abort could not reach the agent (its CLI is no longer connected, or it did not acknowledge within 8 s).
+
+A process is ended only for a session that can be resumed afterwards; one that cannot is only marked as stopped. If the agent's machine cannot be reached either, the session is marked as stopped on the hub's side (**Marked as stopped here**) and the turn is stopped again once the machine is back.
+
+The Android app sends the abort only: it has no notice and no forced stop.
+
 ## Scheduled send
 
 Use the **clock** button in the composer toolbar to send a message later.

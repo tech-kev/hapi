@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test'
 import type { Server, Socket } from 'socket.io'
 import { getSessionStopPreparationMethod, PERMISSION_REQUEST_NOT_FOUND_MESSAGE, RPC_METHODS } from '@hapi/protocol/rpcMethods'
 import { RpcRegistry } from '../socket/rpcRegistry'
-import { PermissionRequestNotFoundError, RpcGateway, RpcTargetMissingError } from './rpcGateway'
+import { PermissionRequestNotFoundError, RpcGateway, RpcTargetMissingError, RpcTimeoutError } from './rpcGateway'
 
 function createGateway() {
     const timeouts: number[] = []
@@ -255,4 +255,87 @@ describe('RpcGateway permission RPC error surfacing (tiann/hapi#1735)', () => {
 
 describe('RpcGateway preview boundary error surfacing', () => {
 
+})
+
+// SOF-60: a CLI that takes an Abort and never acknowledges it is a different
+// failure from a CLI that is gone: the HTTP layer answers them differently.
+describe('RpcGateway abort acknowledgement (SOF-60)', () => {
+    function gatewayAnswering(emitWithAck: () => Promise<unknown>) {
+        const timeouts: number[] = []
+        const socket = {
+            data: { namespace: 'default' },
+            timeout(timeoutMs: number) {
+                timeouts.push(timeoutMs)
+                return { emitWithAck }
+            }
+        }
+        const io = { of() { return { sockets: { get() { return socket } } } } } as unknown as Server
+        const rpcRegistry = { getSocketIdForMethod() { return 'socket-1' } } as unknown as RpcRegistry
+        return { gateway: new RpcGateway(io, rpcRegistry), timeouts }
+    }
+
+    it('waits the timeout the caller names for the acknowledgement', async () => {
+        const { gateway, timeouts } = gatewayAnswering(async () => JSON.stringify({ success: true }))
+        await gateway.abortSession('session-1', { timeoutMs: 8_000 })
+        expect(timeouts).toEqual([8_000])
+    })
+
+    it('reports a CLI that never acknowledges as RpcTimeoutError', async () => {
+        const { gateway } = gatewayAnswering(async () => { throw new Error('operation has timed out') })
+        const error = await gateway.abortSession('session-1', { timeoutMs: 8_000 }).catch((e: unknown) => e)
+        expect(error).toBeInstanceOf(RpcTimeoutError)
+        expect((error as RpcTimeoutError).timeoutMs).toBe(8_000)
+        expect((error as RpcTimeoutError).method).toBe(`session-1:${RPC_METHODS.Abort}`)
+    })
+
+    it('lets any other failure through as it is', async () => {
+        const { gateway } = gatewayAnswering(async () => { throw new Error('connection closed') })
+        const error = await gateway.abortSession('session-1', { timeoutMs: 8_000 }).catch((e: unknown) => e)
+        expect(error).not.toBeInstanceOf(RpcTimeoutError)
+        expect((error as Error).message).toBe('connection closed')
+    })
+})
+
+// SOF-60: a machine's methods are registered by whichever socket says so. A
+// call that names its namespace is not sent to a socket of another one.
+describe('RpcGateway machine RPC namespace (SOF-60)', () => {
+    function gatewayWithRunner(socketNamespace: string) {
+        const calls: Array<{ method: string; params: string }> = []
+        const socket = {
+            id: 'runner-socket',
+            data: { namespace: socketNamespace },
+            timeout() {
+                return {
+                    async emitWithAck(_event: string, payload: { method: string; params: string }) {
+                        calls.push(payload)
+                        return JSON.stringify({ status: 'stopped' })
+                    }
+                }
+            }
+        }
+        const io = { of() { return { sockets: { get() { return socket } } } } } as unknown as Server
+        const registry = new RpcRegistry()
+        registry.register(socket as unknown as Socket, 'machine-1:stop-session')
+        return { gateway: new RpcGateway(io, registry), calls }
+    }
+
+    it('sends to a Runner that authenticated for the namespace the call names', async () => {
+        const { gateway, calls } = gatewayWithRunner('tenant-a')
+        expect(await gateway.stopRunnerSession('machine-1', 'session-1', { namespace: 'tenant-a' })).toBe('stopped')
+        expect(calls).toHaveLength(1)
+    })
+
+    it('does not send to one that authenticated for another namespace', async () => {
+        const { gateway, calls } = gatewayWithRunner('tenant-b')
+        const error = await gateway.stopRunnerSession('machine-1', 'session-1', { namespace: 'tenant-a' }).catch((e: unknown) => e)
+        expect(error).toBeInstanceOf(RpcTargetMissingError)
+        expect((error as RpcTargetMissingError).code).toBe('foreign-namespace')
+        expect(calls).toEqual([])
+    })
+
+    it('sends as before to a call that names no namespace', async () => {
+        const { gateway, calls } = gatewayWithRunner('tenant-b')
+        await gateway.stopRunnerSession('machine-1', 'session-1')
+        expect(calls).toHaveLength(1)
+    })
 })

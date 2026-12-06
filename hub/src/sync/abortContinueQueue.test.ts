@@ -30,12 +30,12 @@ describe('abortSession passes the continue-queue setting (SOF-57)', () => {
     it('continues the queue by default', async () => {
         await createEngine(null)
         await engine.abortSession('s1')
-        expect(abort).toHaveBeenCalledWith('s1', { continueQueue: true })
+        expect(abort).toHaveBeenCalledWith('s1', { continueQueue: true, timeoutMs: 8_000 })
     })
 
     it('keeps the queue waiting when the hub setting is off', async () => {
         await createEngine({ continueQueueAfterStop: false })
         await engine.abortSession('s1')
-        expect(abort).toHaveBeenCalledWith('s1', { continueQueue: false })
+        expect(abort).toHaveBeenCalledWith('s1', { continueQueue: false, timeoutMs: 8_000 })
     })
 })

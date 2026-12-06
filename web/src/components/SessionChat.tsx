@@ -35,6 +35,7 @@ import { useUnseenBlockCount } from '@/hooks/useUnseenBlockCount'
 import { useCodexExplorationCollapse } from '@/hooks/useCodexExplorationCollapse'
 import { isQueuedForInvocation } from '@/lib/messages'
 import { inactiveSessionBannerKey, inactiveSessionCanResume } from '@/lib/sessionResume'
+import { useStopSession } from '@/hooks/useStopSession'
 import { createSerialAsyncQueue } from '@/lib/serialAsyncQueue'
 import { HappyComposer, type ComposerSendError } from '@/components/AssistantChat/HappyComposer'
 import type { PendingSchedule } from '@/components/AssistantChat/ScheduleTimePicker'
@@ -1126,8 +1127,6 @@ function SessionChatInner(props: SessionChatProps) {
     ), [props.session.model, claudeModelsState.availableModels])
     const claudeDefaultEffort = getClaudeDefaultEffortForModel(props.session.model ?? null, claudeModelsState.availableModels)
     const {
-        abortSession,
-        isAborting,
         switchSession,
         setPermissionMode,
         setModel,
@@ -1427,11 +1426,20 @@ function SessionChatInner(props: SessionChatProps) {
         }
     }, [setEffort, props.onRefresh, haptic, reportChangeNotConfirmed])
 
-    // Abort handler
+    // SOF-60: the stop is run from useStopSession; the notice is up at once and
+    // what the hub says of the session decides when it is over. The process
+    // may only be ended for a session that its next message can resume.
+    const stopSession = useStopSession({
+        api: props.api,
+        sessionId: props.session.id,
+        running: props.session.thinking || hasRunningChildAgent,
+        canKill: inactiveSessionCanResume({ ...props.session, active: false }, props.messages.length),
+        onAborted: () => props.onRefresh(),
+    })
+    const startStop = stopSession.stop
     const handleAbort = useCallback(async () => {
-        await abortSession()
-        props.onRefresh()
-    }, [abortSession, props.onRefresh])
+        startStop()
+    }, [startStop])
 
     // Stop one background task; the hub then gets a new task snapshot (SOF-49).
     const handleStopBackgroundTask = useCallback(async (taskId: string) => {
@@ -1936,7 +1944,7 @@ function SessionChatInner(props: SessionChatProps) {
                         key={`composer-${props.session.id}`}
                         sessionId={props.session.id}
                         canRestoreAttachments={props.session.active}
-                        isAborting={isAborting}
+                        isAborting={stopSession.busy}
                         attachmentsEnabled={attachmentAdapter !== undefined}
                         onUploadDraftSnapshot={(text, attachments) => {
                             uploadDraftSnapshotRef.current = { text, attachments }
