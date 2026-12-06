@@ -976,4 +976,14 @@
         <item quantity="many">%1$d фоновых задач</item>
         <item quantity="other">%1$d фоновой задачи</item>
     </plurals>
+    <!-- Scratchlist promote + composer mode (SOF-75) -->
+    <string name="chat_notice_scratchlist_stage_failed">Не удалось подготовить вложения заметки — проверьте подключение к хабу</string>
+    <string name="chat_notice_scratchlist_rehydrate_failed">Не удалось вернуть часть вложений в поле ввода</string>
+    <string name="chat_notice_promoted_attachments_loading">Вложения заметки ещё загружаются — отправка подождёт их</string>
+    <string name="chat_composer_send_to_scratchlist">Отправить в заметки</string>
+    <string name="chat_composer_scratchlist_toggle">Заметки — откладывать записи и черновики</string>
+    <string name="chat_scratchlist_held_label">отложено — не отправлено</string>
+    <string name="chat_scratchlist_mode_hint">Отправка добавит текст в заметки, а не в чат. Нажмите значок заметки ещё раз, чтобы выйти.</string>
+    <string name="scratchlist_action_promote_to_queue">Отправить в очередь</string>
+    <string name="scratchlist_notice_promote_failed">Не удалось отправить заметку в очередь — проверьте подключение к хабу</string>
 </resources>

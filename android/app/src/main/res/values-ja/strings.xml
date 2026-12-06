@@ -953,4 +953,14 @@
     <plurals name="session_status_summary_terminals">
         <item quantity="other">バックグラウンドタスク %1$d 件</item>
     </plurals>
+    <!-- Scratchlist promote + composer mode (SOF-75) -->
+    <string name="chat_notice_scratchlist_stage_failed">ノートの添付ファイルを準備できませんでした。Hub との接続を確認してください</string>
+    <string name="chat_notice_scratchlist_rehydrate_failed">一部の添付ファイルを入力欄に戻せませんでした</string>
+    <string name="chat_notice_promoted_attachments_loading">ノートの添付ファイルを読み込み中です — 送信は完了まで待機します</string>
+    <string name="chat_composer_send_to_scratchlist">スクラッチリストに送る</string>
+    <string name="chat_composer_scratchlist_toggle">スクラッチリスト — メモと下書きを置いておく</string>
+    <string name="chat_scratchlist_held_label">保留中 — 未送信</string>
+    <string name="chat_scratchlist_mode_hint">送信するとチャットではなくスクラッチリストに追加されます。ノートのアイコンをもう一度タップすると終了します。</string>
+    <string name="scratchlist_action_promote_to_queue">送信キューに追加</string>
+    <string name="scratchlist_notice_promote_failed">ノートを送信キューに追加できませんでした。Hub との接続を確認してください</string>
 </resources>

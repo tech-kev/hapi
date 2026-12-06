@@ -956,4 +956,14 @@
         <item quantity="one">%1$d background task</item>
         <item quantity="other">%1$d background tasks</item>
     </plurals>
+    <!-- Scratchlist promote + composer mode (SOF-75) -->
+    <string name="chat_notice_scratchlist_stage_failed">Couldn’t prepare the note’s attachments — check the hub connection</string>
+    <string name="chat_notice_scratchlist_rehydrate_failed">Couldn’t re-add some attachments to the composer</string>
+    <string name="chat_notice_promoted_attachments_loading">Note attachments are still loading — sending waits for them</string>
+    <string name="chat_composer_send_to_scratchlist">Send to scratchlist</string>
+    <string name="chat_composer_scratchlist_toggle">Scratchlist — park notes &amp; drafts</string>
+    <string name="chat_scratchlist_held_label">held — not sent</string>
+    <string name="chat_scratchlist_mode_hint">Send adds to the scratchlist instead of the chat. Tap the note icon again to leave.</string>
+    <string name="scratchlist_action_promote_to_queue">Send to queue</string>
+    <string name="scratchlist_notice_promote_failed">Couldn’t send the note to the queue — check the hub connection</string>
 </resources>

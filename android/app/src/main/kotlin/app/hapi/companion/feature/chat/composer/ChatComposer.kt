@@ -66,6 +66,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
@@ -134,6 +136,10 @@ fun ChatComposer(
      * hub default; [onSendSteer] injects into the running turn.
      */
     onSendQueue: () -> Unit = onSend,
+    /** Scratchlist entry count for the mode-toggle badge; 0 hides it. */
+    scratchlistCount: Int = 0,
+    /** null ⇒ the scratchlist mode toggle is hidden (no store wired, SOF-75). */
+    onToggleScratchlist: (() -> Unit)? = null,
 ) {
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -176,8 +182,9 @@ fun ChatComposer(
         }
     }
     val gate = composerSendGate(state, attachments)
+    // Scratchlist mode keeps the tool row (and its toggle) on screen.
     val collapsed = !focused && state.text.isEmpty() && attachments.isEmpty() && !hasSchedule &&
-        !schedulePickerOpen && !state.isImportingShare
+        !schedulePickerOpen && !state.isImportingShare && !state.scratchlistMode
     val composerSurface = MaterialTheme.hapi.composerSurface
 
     // Opaque strip, deliberately not a Surface: Surface clips its content, which
@@ -207,6 +214,11 @@ fun ChatComposer(
                     modifier = Modifier.padding(bottom = 6.dp),
                     limitResetAt = limitResetAt,
                 )
+            }
+            // Scratchlist mode banner (SOF-75, web drawer hint): while Send
+            // parks instead of delivering, an amber hint rides above the card.
+            if (state.routesToScratchlist) {
+                ScratchlistModeHint(modifier = Modifier.padding(bottom = 6.dp))
             }
             val dark = MaterialTheme.hapi.isDark
             Surface(
@@ -351,6 +363,18 @@ fun ChatComposer(
                                 enabled = !state.isSending && attachments.isEmpty(),
                                 tint = if (hasSchedule || schedulePickerOpen) MaterialTheme.colorScheme.primary else null,
                             )
+                            // Scratchlist mode (web toolbar `scratchlist` slot):
+                            // while on, Send parks the draft instead of delivering.
+                            if (onToggleScratchlist != null) {
+                                ScratchlistToggleButton(
+                                    // The toggle shows and flips the mode itself
+                                    // (web aria-pressed={scratchlistMode}); the
+                                    // routing only drives Send and the banner.
+                                    active = state.scratchlistMode,
+                                    count = scratchlistCount,
+                                    onToggle = onToggleScratchlist,
+                                )
+                            }
                             Spacer(modifier = Modifier.weight(1f))
                             PrimaryActionButton(
                                 state = state,
@@ -391,7 +415,11 @@ internal fun composerSendGate(state: ComposerUiState, attachments: List<Composer
     // allows an attachments-only send (wire: text or attachments required).
     val attachmentsBusy = attachments.any { it.status != ComposerAttachmentStatus.Ready }
     val attachmentsReady = attachments.isNotEmpty() && !attachmentsBusy
-    val canSubmit = (hasText || attachmentsReady) && !attachmentsBusy && !state.isSending && !state.isImportingShare
+    // Promoted scratchlist attachments still rehydrating hold the text: no
+    // chip exists yet, so only this flag keeps the text-only draft unsent.
+    val restoring = state.isRestoringAttachments
+    val canSubmit = (hasText || attachmentsReady) && !attachmentsBusy && !restoring &&
+        !state.isSending && !state.isImportingShare
     val action = when {
         state.isSending || state.isImportingShare -> ComposerPrimaryAction.Sending
         state.canSteer && !hasDraft -> ComposerPrimaryAction.Stop
@@ -625,6 +653,116 @@ private fun ComposerFilledButton(
     }
 }
 
+// ------------------------------------------------------- scratchlist mode --
+
+/**
+ * Scratchlist composer-mode toggle (SOF-75, web `ScratchlistToggleButton`): a
+ * bare sticky-note symbol like the other tools while off; while on, the same
+ * filled circle as the Send key in `warningFill` — the mode is a state, and
+ * state is color. The entry count rides as a small amber badge (99+ cap).
+ * [active] is the raw mode, also published as `toggleableState` (the web
+ * button's `aria-pressed`).
+ */
+@Composable
+private fun ScratchlistToggleButton(
+    active: Boolean,
+    count: Int,
+    onToggle: () -> Unit,
+) {
+    val label = stringResource(R.string.chat_composer_scratchlist_toggle)
+    val pressed = Modifier
+        .testTag("chat-composer-scratchlist-toggle")
+        .semantics { toggleableState = if (active) ToggleableState.On else ToggleableState.Off }
+    Box {
+        if (active) {
+            ComposerFilledButton(
+                contentDescription = label,
+                onClick = onToggle,
+                color = MaterialTheme.hapi.warningFill,
+                modifier = pressed,
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_sym_sticky_note),
+                    contentDescription = null,
+                    tint = MaterialTheme.hapi.onWarningFill,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        } else {
+            ComposerToolButton(
+                iconRes = R.drawable.ic_sym_sticky_note,
+                contentDescription = label,
+                onClick = onToggle,
+                modifier = pressed,
+            )
+        }
+        if (count > 0) {
+            Surface(
+                color = MaterialTheme.hapi.warningFill,
+                contentColor = MaterialTheme.hapi.onWarningFill,
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.align(Alignment.TopEnd),
+            ) {
+                Text(
+                    text = if (count > 99) "99+" else count.toString(),
+                    style = HapiTypography.caption,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Mode banner above the composer card while Send parks instead of delivering
+ * (the web drawer's amber border + "zurückgehalten – nicht gesendet" pill).
+ */
+@Composable
+private fun ScratchlistModeHint(modifier: Modifier = Modifier) {
+    val amber = MaterialTheme.hapi.warning
+    Surface(
+        color = MaterialTheme.hapi.warningFill.copy(alpha = 0.12f),
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, amber.copy(alpha = 0.55f)),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("chat-composer-scratchlist-hint"),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+        ) {
+            Icon(
+                painterResource(R.drawable.ic_sym_sticky_note),
+                contentDescription = null,
+                tint = amber,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = stringResource(R.string.chat_scratchlist_mode_hint),
+                style = HapiTypography.caption,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 8.dp),
+            )
+            Surface(
+                color = MaterialTheme.hapi.warningFill,
+                contentColor = MaterialTheme.hapi.onWarningFill,
+                shape = RoundedCornerShape(8.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.chat_scratchlist_held_label),
+                    style = HapiTypography.caption,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                )
+            }
+        }
+    }
+}
+
 // -------------------------------------------------------- slash dropdown --
 
 private val PopupShape = RoundedCornerShape(16.dp)
@@ -765,7 +903,10 @@ private fun PrimaryActionButton(
 ) {
     var steerMenuOpen by remember { mutableStateOf(false) }
     val canSubmit = gate.canSubmit
-    val menuAvailable = state.canSteer && canSubmit && !hasSchedule
+    val routesToScratchlist = state.routesToScratchlist
+    // Steer/queue cannot coexist with the park routing (the web interceptor
+    // runs before any intent handling), so the long-press menu stays closed.
+    val menuAvailable = state.canSteer && canSubmit && !hasSchedule && !routesToScratchlist
     // A turn that ends while the menu is open closes it (web SOF-63).
     LaunchedEffect(menuAvailable) { if (!menuAvailable) steerMenuOpen = false }
     Box(modifier) {
@@ -803,7 +944,9 @@ private fun PrimaryActionButton(
                 )
             }
             ComposerPrimaryAction.Send -> ComposerFilledButton(
-                contentDescription = stringResource(R.string.chat_composer_send),
+                contentDescription = stringResource(
+                    if (routesToScratchlist) R.string.chat_composer_send_to_scratchlist else R.string.chat_composer_send,
+                ),
                 onClick = onSend,
                 onLongClick = if (menuAvailable) {
                     { steerMenuOpen = true }
@@ -811,12 +954,22 @@ private fun PrimaryActionButton(
                     null
                 },
                 enabled = canSubmit,
-                color = if (canSubmit) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest,
+                // Amber while Send parks instead of delivering (web
+                // `bg-amber-500`): the single visual signal for the mode.
+                color = when {
+                    !canSubmit -> MaterialTheme.colorScheme.surfaceContainerHighest
+                    routesToScratchlist -> MaterialTheme.hapi.warningFill
+                    else -> MaterialTheme.colorScheme.primary
+                },
             ) {
                 Icon(
                     painterResource(R.drawable.ic_sym_arrow_upward),
                     contentDescription = null,
-                    tint = if (canSubmit) MaterialTheme.colorScheme.onPrimary else MaterialTheme.hapi.hint,
+                    tint = when {
+                        !canSubmit -> MaterialTheme.hapi.hint
+                        routesToScratchlist -> MaterialTheme.hapi.onWarningFill
+                        else -> MaterialTheme.colorScheme.onPrimary
+                    },
                     modifier = Modifier.size(20.dp),
                 )
             }

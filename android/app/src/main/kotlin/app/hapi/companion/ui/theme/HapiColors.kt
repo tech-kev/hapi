@@ -44,6 +44,13 @@ data class HapiExtendedColors(
     /** Amber caution accent for warning bands (context indicator, cautions). */
     val warning: Color,
     /**
+     * Amber fill for a control that itself carries an "amber means held / not
+     * sent" contract (web `bg-amber-500`, the scratchlist send button, SOF-75),
+     * with [onWarningFill] as its foreground. [warning] stays a text tint.
+     */
+    val warningFill: Color = Color(0xFFF59E0B),
+    val onWarningFill: Color = Color(0xFFFFFFFF),
+    /**
      * Secondary reading text (iOS `textSecondary`): tool subtitles, reasoning
      * labels, status captions. Darker than [hint], which stays for
      * placeholders and disabled-looking metadata.

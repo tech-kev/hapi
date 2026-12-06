@@ -956,4 +956,14 @@
         <item quantity="one">%1$d Hintergrund-Task</item>
         <item quantity="other">%1$d Hintergrund-Tasks</item>
     </plurals>
+    <!-- Scratchlist promote + composer mode (SOF-75) -->
+    <string name="chat_notice_scratchlist_stage_failed">Die Anhänge des Entwurfs konnten nicht vorbereitet werden – prüfe die Verbindung zum Hub</string>
+    <string name="chat_notice_scratchlist_rehydrate_failed">Einige Anhänge konnten nicht ins Eingabefeld übernommen werden</string>
+    <string name="chat_notice_promoted_attachments_loading">Die Anhänge des Entwurfs werden noch geladen – Senden wartet darauf</string>
+    <string name="chat_composer_send_to_scratchlist">In Entwürfe ablegen</string>
+    <string name="chat_composer_scratchlist_toggle">Entwürfe – Notizen &amp; Entwürfe parken</string>
+    <string name="chat_scratchlist_held_label">zurückgehalten – nicht gesendet</string>
+    <string name="chat_scratchlist_mode_hint">„Senden“ legt die Nachricht in den Entwürfen ab statt im Chat. Tippe erneut auf das Notizsymbol, um den Modus zu verlassen.</string>
+    <string name="scratchlist_action_promote_to_queue">In die Warteschlange</string>
+    <string name="scratchlist_notice_promote_failed">Der Entwurf konnte nicht in die Warteschlange gesendet werden – prüfe die Verbindung zum Hub</string>
 </resources>

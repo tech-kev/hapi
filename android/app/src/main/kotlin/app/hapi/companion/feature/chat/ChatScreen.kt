@@ -136,6 +136,7 @@ internal fun ChatScreen(
     val quota by viewModel.quota.collectAsState()
     val headerExtras by viewModel.headerExtras.collectAsState()
     val backgroundTasks by viewModel.backgroundTasks.collectAsState()
+    val scratchlistCount by viewModel.scratchlistCount.collectAsState()
     val backgroundTaskStops by viewModel.backgroundTaskStopStates.collectAsState()
     val hubSettings by viewModel.hubSettings.collectAsState()
     var quotaDialogOpen by remember { mutableStateOf(false) }
@@ -292,7 +293,6 @@ internal fun ChatScreen(
                     IconButton(onClick = { configSheetOpen = true }) {
                         Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.chat_open_settings))
                     }
-                    val scratchlistCount by viewModel.scratchlistCount.collectAsState()
                     val inputTranslationAvailable by viewModel.inputTranslationAvailable.collectAsState()
                     SessionOverflowMenu(
                         active = state.header.active,
@@ -318,7 +318,10 @@ internal fun ChatScreen(
                         onDelete = { deleteDialogOpen = true },
                         // Draft-level action, relocated from the composer's
                         // own overflow (one less button in the input bar).
-                        onParkDraft = if (viewModel.scratchlistEnabled && composerState.text.isNotBlank()) {
+                        onParkDraft = if (
+                            viewModel.scratchlistEnabled &&
+                            (composerState.text.isNotBlank() || attachmentItems.isNotEmpty())
+                        ) {
                             viewModel::parkComposerDraft
                         } else {
                             null
@@ -401,6 +404,13 @@ internal fun ChatScreen(
                         pendingSchedule = pendingSchedule,
                         onScheduleSelected = viewModel::setPendingSchedule,
                         onClearSchedule = { viewModel.setPendingSchedule(null) },
+                        // SOF-75: scratchlist mode — Send parks the draft as an entry.
+                        scratchlistCount = scratchlistCount,
+                        onToggleScratchlist = if (viewModel.scratchlistEnabled) {
+                            viewModel::toggleScratchlistMode
+                        } else {
+                            null
+                        },
                     )
                 }
             }
@@ -897,7 +907,13 @@ internal fun chatNoticeText(context: Context, notice: ChatNotice): String = when
     ChatNotice.DraftParked -> context.getString(R.string.chat_notice_draft_parked)
     ChatNotice.ScratchlistFull -> context.getString(R.string.chat_notice_scratchlist_full)
     ChatNotice.ScratchlistParkFailed -> context.getString(R.string.chat_notice_park_failed)
+    ChatNotice.ScratchlistPromoteStagingFailed ->
+        context.getString(R.string.chat_notice_scratchlist_stage_failed)
+    ChatNotice.ScratchlistRehydratePartial ->
+        context.getString(R.string.chat_notice_scratchlist_rehydrate_failed)
     ChatNotice.AttachmentsUploading -> context.getString(R.string.chat_notice_attachments_uploading)
+    ChatNotice.PromotedAttachmentsLoading ->
+        context.getString(R.string.chat_notice_promoted_attachments_loading)
     ChatNotice.ResumeFailed -> context.getString(R.string.chat_notice_resume_failed)
     ChatNotice.QueuedEditKeptDraft -> context.getString(R.string.chat_notice_edit_kept_draft)
     ChatNotice.QueuedEditScheduleDropped -> context.getString(R.string.chat_notice_edit_schedule_dropped)
