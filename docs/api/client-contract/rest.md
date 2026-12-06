@@ -95,7 +95,7 @@ Source: `hub/src/web/routes/sessions.ts`; request schemas in `shared/src/apiType
 Both endpoints return the id of the session that now carries the conversation — which **may differ from the id you called them on** (fresh spawn under a new id; the old row is superseded). Clients must migrate composer drafts and replace navigation to the returned id. Reference: `web/src/routes/sessions/followSupersedingSession.ts`; the durable link also appears as `metadata.supersededBySessionId` on the old session.
 :::
 
-Conversation history APIs (iOS has UI for them; Android does not): `POST /api/sessions/:id/fork` `{messageLocalId?} | {latestCompleted?: true}` → `{sessionId}`, `POST /api/sessions/:id/rewind` `{messageLocalId}` → `{success: true}`, `GET /api/sessions/:id/export` (413 when too large). Availability also depends on session history capabilities.
+Conversation history APIs (Android has UI only for export): `POST /api/sessions/:id/fork` `{messageLocalId?} | {latestCompleted?: true}` → `{sessionId}`, `POST /api/sessions/:id/rewind` `{messageLocalId}` → `{success: true}`, `GET /api/sessions/:id/export` (413 when too large). Availability also depends on session history capabilities.
 
 ### Portable conversation branches
 
@@ -406,7 +406,7 @@ internal and must never be used by clients.
 | Telegram | `POST /api/bind` | Telegram Mini App binding only |
 | Web voice | `/api/voice/token`, `/voices`, `/backend`, `/gemini-token`, `/qwen-token`, `/qwen-ws`, `/gemini-ws`, `/transcription/realtime-token`, `/telemetry`, credentials endpoints | Realtime assistant/dictation and provider administration; native apps use standard dictation |
 | Cursor maintenance | `/api/sessions/:id/migrate-to-acp`, `/cursor-chat-store` | Desktop store migration |
-| Session export | `GET /api/sessions/:id/export` | Whole-session export (web and iOS); separate from Android's full-text reader file export |
+| Session export | `GET /api/sessions/:id/export` | Whole-session export (web and Android: JSON or Markdown, save or share; `?force=true` after the over-limit warning); separate from Android's full-text reader file export |
 | **CLI plane** | `/cli/*` (`hub/src/web/routes/cli.ts`), including the resume/handoff helpers (`/cli/sessions/resumable`, `/resume-target`, `/prepare-local-resume`, `/prepare-stop`, `/handoff-local`, `/opencode-rewind`, `/clear-opencode*`) | **Forbidden for clients** — internal CLI↔hub surface; authenticates with the raw access token instead of a JWT and bypasses the client middleware. Never call it from a client, and never send the access token as a bearer anywhere except `POST /api/auth`'s JSON body |
 
 ### Session title protection

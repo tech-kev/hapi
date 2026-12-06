@@ -73,6 +73,8 @@ import app.hapi.companion.feature.chat.composer.QueuedMessagesBar
 import app.hapi.companion.feature.files.FolderGlyph
 import app.hapi.companion.feature.sessions.DeleteSessionDialog
 import app.hapi.companion.feature.sessions.RenameSessionDialog
+import app.hapi.companion.feature.sessions.SessionExportDialog
+import app.hapi.companion.feature.sessions.SessionExportSupport
 import app.hapi.companion.ui.components.rememberWorkingDuration
 import app.hapi.companion.ui.markdown.LocalMarkdownRenderCache
 import app.hapi.companion.ui.markdown.LocalMarkdownLinkHandler
@@ -108,6 +110,8 @@ internal fun ChatScreen(
     onOpenFile: (path: String, line: Int?) -> Unit = { _, _ -> },
     /** null ⇒ no scratchlist top-bar entry (tests / previews). */
     onOpenScratchlist: (() -> Unit)? = null,
+    /** null ⇒ no export entry in the overflow menu (tests / previews). */
+    sessionExport: SessionExportSupport? = null,
     transcriptList: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(),
     readingState: TranscriptReadingState = rememberTranscriptReadingState(viewModel.sessionId),
 ) {
@@ -128,6 +132,9 @@ internal fun ChatScreen(
     var renameDialogOpen by remember { mutableStateOf(false) }
     var deleteDialogOpen by remember { mutableStateOf(false) }
     var messageInfoBlock by remember { mutableStateOf<VisibleChatBlock?>(null) }
+    // Saveable: a SAF export picker open on top may rotate/kill this activity,
+    // and the dialog must come back to re-register for its picker result.
+    var exportDialogOpen by rememberSaveable { mutableStateOf(false) }
 
     DisposableEffect(viewModel) {
         viewModel.setTranscriptVisible(true)
@@ -258,6 +265,11 @@ internal fun ChatScreen(
                         scratchlistCount = scratchlistCount,
                         onOpenScratchlist = if (viewModel.scratchlistEnabled) onOpenScratchlist else null,
                         onRename = { renameDialogOpen = true },
+                        onExport = if (sessionExport != null) {
+                            { exportDialogOpen = true }
+                        } else {
+                            null
+                        },
                         translateInputEnabled = state.header.translateInput,
                         // Web parity: offered when the hub has a provider, or to
                         // switch off a session that was left translating.
@@ -410,6 +422,20 @@ internal fun ChatScreen(
             onDismiss = { deleteDialogOpen = false },
         )
     }
+    if (exportDialogOpen && sessionExport != null) {
+        SessionExportDialog(
+            sessionId = viewModel.sessionId,
+            support = sessionExport,
+            onDismiss = { exportDialogOpen = false },
+            onSaved = { filename ->
+                scope.launch {
+                    snackbarHostState.showSnackbar(
+                        context.getString(R.string.session_export_saved, filename),
+                    )
+                }
+            },
+        )
+    }
     messageInfoBlock?.let { infoBlock ->
         val labels = remember(infoBlock, state.messageAggregates) {
             messageMetadataForBlock(infoBlock, state.messageAggregates)
@@ -427,8 +453,9 @@ internal fun ChatScreen(
 
 /**
  * Top-bar ⋮ menu: navigation entries first (Files always, Scratchlist with
- * entry count when enabled), then Rename always; the input-translation toggle
- * when offered; Reopen only for inactive sessions; Delete last.
+ * entry count when enabled), then Rename always,
+ * Export when supported; the input-translation toggle when offered; Reopen
+ * only for inactive sessions; Delete last.
  */
 @Composable
 private fun SessionOverflowMenu(
@@ -441,6 +468,8 @@ private fun SessionOverflowMenu(
     scratchlistCount: Int = 0,
     /** null ⇒ scratchlist row hidden (feature off / tests). */
     onOpenScratchlist: (() -> Unit)? = null,
+    /** null ⇒ hidden (no export support / tests). */
+    onExport: (() -> Unit)? = null,
     /** null ⇒ hidden (scratchlist off or empty composer). */
     onParkDraft: (() -> Unit)? = null,
     /** null ⇒ hidden (hub has no translation provider and the session is off). */
@@ -485,6 +514,15 @@ private fun SessionOverflowMenu(
                 onRename()
             },
         )
+        if (onExport != null) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.sessions_action_export)) },
+                onClick = {
+                    open = false
+                    onExport()
+                },
+            )
+        }
         if (onToggleTranslateInput != null) {
             DropdownMenuItem(
                 text = {

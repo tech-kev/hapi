@@ -774,6 +774,24 @@
     <string name="sessions_time_filter_empty_title">Keine Sessions in diesem Zeitraum</string>
     <string name="sessions_time_filter_empty_hint">Passe den Datumsfilter an oder entferne ihn, um mehr Sessions zu sehen.</string>
     <string name="sessions_time_filter_recent_activity">Letzte Aktivität</string>
+    <string name="sessions_action_export">Gespräch exportieren</string>
+    <string name="session_export_title">Gespräch exportieren</string>
+    <string name="session_export_description">Wähle ein Format und exportiere dann das vollständige sichtbare Gespräch samt Entwürfen.</string>
+    <string name="session_export_format_json">JSON</string>
+    <string name="session_export_format_json_description">Verlustfreie Daten mit Session-Metadaten, Nachrichten und Entwürfen (nur Metadaten der Anhänge).</string>
+    <string name="session_export_format_markdown">Markdown</string>
+    <string name="session_export_format_markdown_description">Lesbare Ansicht, erzeugt aus denselben Exportdaten.</string>
+    <string name="session_export_save">Speichern</string>
+    <string name="session_export_save_anyway">Trotzdem speichern</string>
+    <string name="session_export_share">Teilen</string>
+    <string name="session_export_share_anyway">Trotzdem teilen</string>
+    <string name="session_export_progress">Wird exportiert…</string>
+    <string name="session_export_warning_title">Großer Export</string>
+    <string name="session_export_warning_description">Dieser Export enthält %1$s Nachrichten, geschätzte Größe %2$s. Das übersteigt den empfohlenen Grenzwert von %3$s Nachrichten.</string>
+    <string name="session_export_error_too_large">Dieser Export ist zu groß, um ihn sicher vorzubereiten (%1$s Nachrichten, %2$s; Maximum %3$s).</string>
+    <string name="session_export_error_default">Gespräch konnte nicht exportiert werden</string>
+    <string name="session_export_error_write">Die Exportdatei konnte nicht geschrieben werden.</string>
+    <string name="session_export_saved">%1$s gespeichert</string>
     <string name="privacy_policy">Datenschutzerklärung</string>
     <string name="privacy_open_failed">Keine App kann diesen Link öffnen.</string>
     <!-- Eingehendes Teilen unter Android -->
