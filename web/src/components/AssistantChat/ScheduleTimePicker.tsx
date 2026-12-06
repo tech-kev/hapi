@@ -1,5 +1,39 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import type { CreateSessionTaskRequest } from '@hapi/protocol'
 import { useTranslation } from '@/lib/use-translation'
+import { SessionTaskForm, type SessionTaskFormValues } from './SessionTaskForm'
+
+/**
+ * Repeat and queue tasks in the clock panel (SOF-65). Without it the panel
+ * offers "send later" alone.
+ */
+export type ScheduleTaskOptions = {
+    /** The composer's text: a new task starts from it. */
+    draftText: string
+    /** Create the task; throws to keep the panel open with the error. */
+    onCreate: (request: CreateSessionTaskRequest) => Promise<void>
+    /** The composer's text became a task: clear the composer. */
+    onDraftConsumed: () => void
+    /** What the tasks did; rendered when "History" is open. */
+    renderHistory?: () => ReactNode
+}
+
+type PanelMode = 'later' | 'repeat' | 'queue' | 'history'
+
+/** Build the create request from the form. */
+export function buildCreateTaskRequest(values: SessionTaskFormValues): CreateSessionTaskRequest {
+    const startAt = values.startAt !== null ? { startAt: values.startAt } : {}
+    if (values.kind === 'repeat') {
+        return {
+            kind: 'repeat',
+            text: values.text,
+            intervalMs: values.intervalMs,
+            ...startAt,
+            ...(values.maxRuns !== null ? { maxRuns: values.maxRuns } : {})
+        }
+    }
+    return { kind: 'queue', items: values.items.map((text) => ({ text })), intervalMs: values.intervalMs, ...startAt }
+}
 
 // ---------------------------------------------------------------------------
 // PendingSchedule — discriminated union for "what the user chose"
@@ -178,10 +212,13 @@ interface ScheduleTimePickerProps {
     pendingSchedule?: PendingSchedule | null
     /** When the plan's 5h session limit resets (epoch ms), if known (SOF-35). */
     limitResetAt?: number | null
+    /** Repeat / queue tasks (SOF-65). */
+    tasks?: ScheduleTaskOptions
 }
 
-export function ScheduleTimePicker({ onSchedule, onClose, anchorRef, pendingSchedule, limitResetAt }: ScheduleTimePickerProps) {
+export function ScheduleTimePicker({ onSchedule, onClose, anchorRef, pendingSchedule, limitResetAt, tasks }: ScheduleTimePickerProps) {
     const { t } = useTranslation()
+    const [mode, setMode] = useState<PanelMode>('later')
     const [tab, setTab] = useState<'relative' | 'specific'>('relative')
     const [customAmount, setCustomAmount] = useState('')
     const [customUnit, setCustomUnit] = useState<'m' | 'h'>('m')
@@ -233,18 +270,26 @@ export function ScheduleTimePicker({ onSchedule, onClose, anchorRef, pendingSche
             setPos(placement)
         }
         measure()
+        // Content that grows after mount (history loading in) moves the panel too.
+        const observer = typeof ResizeObserver !== 'undefined' && panelRef.current
+            ? new ResizeObserver(() => measure())
+            : null
+        if (observer && panelRef.current) {
+            for (const child of Array.from(panelRef.current.children)) observer.observe(child)
+        }
         window.addEventListener('resize', measure, { passive: true })
         window.addEventListener('scroll', measure, { passive: true, capture: true })
         window.visualViewport?.addEventListener('resize', measure, { passive: true })
         window.visualViewport?.addEventListener('scroll', measure, { passive: true })
         return () => {
+            observer?.disconnect()
             window.removeEventListener('resize', measure)
             window.removeEventListener('scroll', measure, true)
             window.visualViewport?.removeEventListener('resize', measure)
             window.visualViewport?.removeEventListener('scroll', measure)
         }
     // anchorRef is a useRef object — stable identity, so this effect runs once on mount.
-    }, [anchorRef, tab])
+    }, [anchorRef, tab, mode])
 
     // Click-outside closes the panel.
     //
@@ -336,11 +381,65 @@ export function ScheduleTimePicker({ onSchedule, onClose, anchorRef, pendingSche
             onPointerDown={(e) => e.stopPropagation()}
         >
             {/* Header */}
-            <div className="px-3 pt-3 pb-2">
+            <div className="flex items-center justify-between gap-2 px-3 pt-3 pb-2">
                 <p className="text-xs font-semibold text-[var(--app-hint)]">
-                    {t('composer.scheduleSend')}
+                    {mode === 'history' ? t('tasks.history.title') : tasks ? t('composer.taskMode.label') : t('composer.scheduleSend')}
                 </p>
+                {tasks?.renderHistory ? (
+                    <button
+                        type="button"
+                        onClick={() => setMode(mode === 'history' ? 'later' : 'history')}
+                        className="rounded-md px-2 py-0.5 text-xs font-medium text-[var(--app-link)] hover:bg-[var(--app-secondary-bg)]"
+                    >
+                        {mode === 'history' ? t('tasks.history.back') : t('tasks.history')}
+                    </button>
+                ) : null}
             </div>
+
+            {/* Mode switch (SOF-65) */}
+            {tasks && mode !== 'history' ? (
+                <div role="radiogroup" aria-label={t('composer.taskMode.label')} className="mx-3 mb-2 grid grid-cols-3 gap-1 rounded-lg bg-[var(--app-secondary-bg)] p-0.5">
+                    {(['later', 'repeat', 'queue'] as const).map((value) => (
+                        <button
+                            key={value}
+                            type="button"
+                            role="radio"
+                            aria-checked={mode === value}
+                            onClick={() => setMode(value)}
+                            className={`min-w-0 rounded-md px-1 py-1 text-[11px] font-medium leading-tight transition-colors ${
+                                mode === value
+                                    ? 'bg-[var(--app-bg)] text-[var(--app-fg)] shadow-sm'
+                                    : 'text-[var(--app-hint)] hover:text-[var(--app-fg)]'
+                            }`}
+                        >
+                            {t(`composer.taskMode.${value}`)}
+                        </button>
+                    ))}
+                </div>
+            ) : null}
+
+            {tasks && mode === 'history' ? (
+                <div className="px-3 pb-3">{tasks.renderHistory?.()}</div>
+            ) : tasks && (mode === 'repeat' || mode === 'queue') ? (
+                <div className="px-3 pb-3">
+                    <SessionTaskForm
+                        key={mode}
+                        kind={mode}
+                        mode="create"
+                        initialText={mode === 'repeat' ? tasks.draftText : undefined}
+                        initialItems={mode === 'queue' && tasks.draftText.trim() ? [tasks.draftText] : undefined}
+                        onSubmit={async (values) => {
+                            await tasks.onCreate(buildCreateTaskRequest(values))
+                            const draft = tasks.draftText.trim()
+                            const usedDraft = draft.length > 0 && (values.kind === 'repeat'
+                                ? values.text.trim() === draft
+                                : values.items.some((item) => item.trim() === draft))
+                            if (usedDraft) tasks.onDraftConsumed()
+                            onClose()
+                        }}
+                    />
+                </div>
+            ) : (<>
 
             {/* Tab buttons */}
             <div className="flex px-3 gap-1 mb-2">
@@ -466,6 +565,7 @@ export function ScheduleTimePicker({ onSchedule, onClose, anchorRef, pendingSche
                     </div>
                 )}
             </div>
+            </>)}
         </div>
     )
 }

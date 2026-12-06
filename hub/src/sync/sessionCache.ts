@@ -2336,6 +2336,14 @@ export class SessionCache {
         // the operator's per-session notes, contradicting the v2.0
         // promise that scratchlist survives reloads.
         const movedScratchlist = this.store.scratchlist.transfer(oldSessionId, newSessionId)
+        // SOF-65: session tasks and their run history follow the surviving row
+        // (also before the cascade of deleteSession below).
+        if (this.store.sessionTasks?.transfer(oldSessionId, newSessionId)) {
+            this.publisher.emit({ type: 'session-tasks-changed', sessionId: newSessionId, namespace })
+            if (!options.deleteOldSession) {
+                this.publisher.emit({ type: 'session-tasks-changed', sessionId: oldSessionId, namespace })
+            }
+        }
         // Snapshot before transfer: if newSessionId previously redirected its
         // jobs to oldSessionId (A→B history, then B→A reclaim), clear that
         // stale outgoing pointer so the reclaimed owner resolves to itself.

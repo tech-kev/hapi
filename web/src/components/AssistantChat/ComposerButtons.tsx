@@ -6,7 +6,7 @@ import { useTranslation } from '@/lib/use-translation'
 import { ScheduleIcon } from '@/components/icons'
 import { AttachmentPicker } from './AttachmentPicker'
 import { ScheduleTimePicker } from './ScheduleTimePicker'
-import type { PendingSchedule } from './ScheduleTimePicker'
+import type { PendingSchedule, ScheduleTaskOptions } from './ScheduleTimePicker'
 import { useFue } from '@/lib/use-fue'
 import { FueCallout, FueDot } from '@/components/Fue'
 import { Children, isValidElement, useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactElement, type ReactNode, type Ref } from 'react'
@@ -663,6 +663,8 @@ export function ComposerButtons(props: {
     pendingSchedule?: PendingSchedule | null
     onSchedule?: (pending: PendingSchedule) => void
     onClearSchedule?: () => void
+    /** Repeat / queue tasks in the clock panel (SOF-65). */
+    scheduleTasks?: ScheduleTaskOptions
     // The backend rejects scheduled-send + attachment combinations (the per-CLI
     // upload directory is torn down before a mature emit could read the files).
     // The composer must surface that constraint at UI time so the user never
@@ -938,6 +940,7 @@ export function ComposerButtons(props: {
                                 onClose={() => setShowSchedulePicker(false)}
                                 pendingSchedule={props.pendingSchedule}
                                 limitResetAt={props.limitResetAt}
+                                tasks={props.scheduleTasks}
                             />
                         )}
                     </div>

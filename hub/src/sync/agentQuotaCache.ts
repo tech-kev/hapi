@@ -102,6 +102,23 @@ export class AgentQuotaCache {
         return accounts.length > 0 ? { accounts, fetchedAt: now } : null
     }
 
+    /**
+     * When the last known Claude window that is used up resets (epoch ms), or
+     * null when none is (SOF-65: session tasks hold their runs until then).
+     * Usage of a window cannot drop before its reset, so a full window from an
+     * older probe still holds.
+     */
+    exhaustedUntil(machineId: string, now: number = Date.now()): number | null {
+        const entry = this.load().get(machineId)?.get('claude')
+        if (!entry) return null
+        let until: number | null = null
+        for (const bucket of entry.buckets) {
+            if (bucket.usedPercent < 100 || typeof bucket.resetsAt !== 'number' || bucket.resetsAt <= now) continue
+            until = Math.max(until ?? 0, bucket.resetsAt)
+        }
+        return until
+    }
+
     private fillFromCache(account: AgentQuotaAccount, entry: StoredAccount | undefined, now: number): AgentQuotaAccount {
         if (!entry) return account
         // Windows the failed probe still reported (live rate-limit events) win.

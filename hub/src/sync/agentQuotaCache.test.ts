@@ -187,3 +187,19 @@ describe('SyncEngine.getAgentQuotas falls back to the last success (SOF-95)', ()
         }
     })
 })
+
+describe('AgentQuotaCache.exhaustedUntil (SOF-65)', () => {
+    it('answers the reset of a used-up window and nothing once it passed', () => {
+        const cache = new AgentQuotaCache(() => null)
+        cache.apply('m1', okResponse([bucket('5h', NOW + HOUR, 100), bucket('weekly', NOW + 50 * HOUR, 60)]), NOW)
+        expect(cache.exhaustedUntil('m1', NOW)).toBe(NOW + HOUR)
+        expect(cache.exhaustedUntil('m1', NOW + HOUR + 1)).toBeNull()
+        expect(cache.exhaustedUntil('other', NOW)).toBeNull()
+    })
+
+    it('is null while there is quota left', () => {
+        const cache = new AgentQuotaCache(() => null)
+        cache.apply('m1', okResponse([bucket('5h', NOW + HOUR, 99)]), NOW)
+        expect(cache.exhaustedUntil('m1', NOW)).toBeNull()
+    })
+})

@@ -54,5 +54,7 @@ export const queryKeys = {
     sessionCost: (sessionId: string) => ['session-cost', sessionId] as const,
     skills: (sessionId: string) => ['skills', sessionId] as const,
     scratchlist: (sessionId: string) => ['scratchlist', sessionId] as const,
+    sessionTasks: (sessionId: string) => ['session-tasks', sessionId] as const,
+    sessionTaskHistory: (sessionId: string) => ['session-task-history', sessionId] as const,
     features: ['features'] as const,
 }

@@ -751,6 +751,13 @@ export function useSSE(options: {
                 queueSessionListInvalidation()
             }
 
+            // SOF-65: tasks carry no payload; refetch what is cached for the session.
+            if (event.type === 'session-tasks-changed') {
+                void queryClient.invalidateQueries({ queryKey: queryKeys.sessionTasks(event.sessionId) })
+                void queryClient.invalidateQueries({ queryKey: queryKeys.sessionTaskHistory(event.sessionId) })
+                return
+            }
+
             // SOF-81: a /clear resets the header cost; refetch it as soon as
             // the marker is stored instead of waiting for the next round.
             if (event.type === 'message-received' && isContextResetEventContent(event.message.content)) {

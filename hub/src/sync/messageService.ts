@@ -11,7 +11,7 @@ import {
     isRedundantGoalStatusEventContent,
     unwrapRoleWrappedRecordEnvelope
 } from '@hapi/protocol/messages'
-import { AGENT_MESSAGE_PAYLOAD_TYPE, isObject } from '@hapi/protocol'
+import { AGENT_MESSAGE_PAYLOAD_TYPE, SESSION_TASK_MESSAGE_LOCAL_ID_PREFIX, isObject } from '@hapi/protocol'
 import type {
     MessageContextResponse,
     MessageDeliveryMode,
@@ -1215,8 +1215,8 @@ export class MessageService {
      * see the row in the next mature-scan tick and the user's prompt would be
      * silently dropped.  See HAPI Bot R4 finding.
      *
-     * Peer rows (`ping-peer-` localIds) and job-complete wakes (`hapi-job-wake:`)
-     * are also skipped: the sweep's synthetic invokedAt is not a runtime-consumption
+     * Peer rows (`ping-peer-` localIds), job-complete wakes (`hapi-job-wake:`)
+     * and session-task prompts (`hapi-task:`, SOF-65) are also skipped: the sweep's synthetic invokedAt is not a runtime-consumption
      * ACK, so stamping one would falsely confirm a delivery the recipient runtime
      * never made. Skipped rows stay pending and replayable on re-attach; only a
      * real runtime ACK (messages-consumed) confirms them. Job wakes additionally
@@ -1237,6 +1237,7 @@ export class MessageService {
                 typeof id === 'string'
                 && !id.startsWith(PEER_MESSAGE_LOCAL_ID_PREFIX)
                 && !id.startsWith(JOB_WAKE_MESSAGE_LOCAL_ID_PREFIX)
+                && !id.startsWith(SESSION_TASK_MESSAGE_LOCAL_ID_PREFIX)
             )
         if (localIds.length === 0) return null
         this.store.messages.markMessagesInvoked(sessionId, localIds, invokedAt)

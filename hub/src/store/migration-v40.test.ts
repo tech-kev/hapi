@@ -27,7 +27,7 @@ describe('migration v39 → v40 (TOTP and recovery codes)', () => {
                 expect(store.adminMfa.isTotpEnabled()).toBe(true)
                 expect(store.adminMfa.countUnusedRecoveryCodes()).toBe(2)
                 const version = (store as unknown as { db: Database }).db.prepare('PRAGMA user_version').get() as { user_version: number }
-                expect(version.user_version).toBe(40)
+                expect(version.user_version).toBe(41)
             } finally {
                 store.close()
             }

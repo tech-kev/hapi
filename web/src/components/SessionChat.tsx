@@ -43,6 +43,9 @@ import type { PendingSchedule } from '@/components/AssistantChat/ScheduleTimePic
 import { resolvePendingSchedule } from '@/components/AssistantChat/ScheduleTimePicker'
 import { HappyThread } from '@/components/AssistantChat/HappyThread'
 import { QueuedMessagesBar } from '@/components/AssistantChat/QueuedMessagesBar'
+import { SessionTasksBar } from '@/components/AssistantChat/SessionTasksBar'
+import { SessionTaskHistory } from '@/components/AssistantChat/SessionTaskHistory'
+import { useSessionTasks } from '@/hooks/queries/useSessionTasks'
 import { AsyncQuestionsPanel } from '@/components/AssistantChat/AsyncQuestionsPanel'
 import { isAsyncRequestUserInput } from '@/components/ToolCard/requestUserInput'
 import { getPendingRequestNavigationTarget } from '@/lib/pendingRequests'
@@ -67,7 +70,7 @@ import {
     resolveMessageDeliveryMode,
     type ComposerSendIntent,
 } from '@/lib/messageDelivery'
-import type { MessageDeliveryMode } from '@hapi/protocol'
+import type { CreateSessionTaskRequest, MessageDeliveryMode } from '@hapi/protocol'
 import { getFlavorLabel, getWorkingSince, hasActiveSteeringTurn } from '@hapi/protocol'
 import { getClaudeDefaultEffortForModel, getClaudeEffortLevelsForModel, resolveClaudeEffortForModel } from '@hapi/protocol'
 import { getClaudeCatalogOptions } from '@/components/AssistantChat/modelOptions'
@@ -857,6 +860,18 @@ function SessionChatInner(props: SessionChatProps) {
     const enqueueCursorModelApply = useMemo(() => createSerialAsyncQueue(), [])
     const lastSyncedCursorModelRef = useRef<string | null | undefined>(undefined)
     const scratchlist = useHubScratchlist(props.session.id, props.api)
+    // Repeat / queue tasks (SOF-65): bar above the composer, modes in the clock panel.
+    const sessionTasks = useSessionTasks(props.api, props.session.id)
+    const sessionTaskApi = props.api
+    const sessionTaskSessionId = props.session.id
+    const tasksQueryClient = useQueryClient()
+    const composerSessionTasks = useMemo(() => sessionTasks.unsupported ? undefined : {
+        onCreate: async (request: CreateSessionTaskRequest) => {
+            await sessionTaskApi.createSessionTask(sessionTaskSessionId, request)
+            await tasksQueryClient.invalidateQueries({ queryKey: queryKeys.sessionTasks(sessionTaskSessionId) })
+        },
+        renderHistory: () => <SessionTaskHistory api={sessionTaskApi} sessionId={sessionTaskSessionId} />
+    }, [sessionTasks.unsupported, sessionTaskApi, sessionTaskSessionId, tasksQueryClient])
     // Quotes from selected message text (SOF-66). Read at send time from the
     // ref (same pattern as pendingScheduleRef), serialized in handleSend.
     const composerQuotes = useComposerQuotes(props.session.id)
@@ -1992,6 +2007,12 @@ function SessionChatInner(props: SessionChatProps) {
                                     disabled={props.isSending || isScratchlistParking}
                                 />
                             ) : null}
+                            <SessionTasksBar
+                                api={props.api}
+                                sessionId={props.session.id}
+                                tasks={sessionTasks.tasks}
+                                sessionBusy={props.session.active && props.session.thinking}
+                            />
                             <QueuedMessagesBar
                                 sessionId={props.session.id}
                                 compactionPendingMessageIds={agentFlavor === 'codex' && props.session.active
@@ -2027,6 +2048,7 @@ function SessionChatInner(props: SessionChatProps) {
                         pendingSchedule={pendingSchedule}
                         onSchedule={updatePendingSchedule}
                         onClearSchedule={() => updatePendingSchedule(null)}
+                        sessionTasks={composerSessionTasks}
                         permissionMode={props.session.permissionMode}
                         model={props.session.model}
                         effort={props.session.effort}

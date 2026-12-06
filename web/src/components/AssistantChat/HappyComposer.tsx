@@ -2,7 +2,8 @@ import {
     getCodexCollaborationModeOptions,
     getCopilotAgentModeOptions,
     getPermissionModeOptionsForFlavor,
-    type CopilotAgentMode
+    type CopilotAgentMode,
+    type CreateSessionTaskRequest
 } from '@hapi/protocol'
 import { QuotaResetProbe } from './AgentQuotaStatus'
 import type { SessionStatusTerminal } from '@/chat/sessionStatus'
@@ -14,6 +15,7 @@ import {
     type FormEvent as ReactFormEvent,
     type KeyboardEvent as ReactKeyboardEvent,
     type MutableRefObject,
+    type ReactNode,
     type SyntheticEvent as ReactSyntheticEvent,
     Fragment,
     useCallback,
@@ -56,7 +58,7 @@ import {
     UnifiedButton,
     isComposerPrimaryFillHeight,
 } from '@/components/AssistantChat/ComposerButtons'
-import type { PendingSchedule } from '@/components/AssistantChat/ScheduleTimePicker'
+import type { PendingSchedule, ScheduleTaskOptions } from '@/components/AssistantChat/ScheduleTimePicker'
 import { SortableComposerAttachments } from '@/components/AssistantChat/SortableComposerAttachments'
 import { QuoteChips } from '@/components/AssistantChat/QuoteChips'
 import type { Quote } from '@/lib/quotes'
@@ -409,6 +411,14 @@ export function HappyComposer(props: {
     pendingSchedule?: PendingSchedule | null
     onSchedule?: (pending: PendingSchedule) => void
     onClearSchedule?: () => void
+    /**
+     * Repeat / queue tasks in the clock panel (SOF-65). SessionChat owns the
+     * API calls; the composer adds its draft. Keep the object stable (memo).
+     */
+    sessionTasks?: {
+        onCreate: (request: CreateSessionTaskRequest) => Promise<void>
+        renderHistory?: () => ReactNode
+    }
     // Scratchlist drawer props - SessionChat owns the state. Threaded
     // straight through to ComposerButtons. When undefined, the toggle
     // button doesn't render (back-compat for any other consumer).
@@ -567,6 +577,13 @@ export function HappyComposer(props: {
     composerTextRef.current = composerText
     const getCurrentComposerText = useCallback(() => composerTextRef.current, [])
     const setComposerText = useCallback((text: string) => api.composer().setText(text), [api])
+    const sessionTasksProp = props.sessionTasks
+    const scheduleTasks = useMemo<ScheduleTaskOptions | undefined>(() => sessionTasksProp ? {
+        draftText: composerText,
+        onCreate: sessionTasksProp.onCreate,
+        onDraftConsumed: () => setComposerText(''),
+        renderHistory: sessionTasksProp.renderHistory
+    } : undefined, [sessionTasksProp, composerText, setComposerText])
     const [isParkingScratchlist, setIsParkingScratchlist] = useState(false)
     const parkInFlightRef = useRef(false)
     const onScratchlistParkingChange = props.onScratchlistParkingChange
@@ -2334,6 +2351,7 @@ export function HappyComposer(props: {
                                 limitResetAt={limitResetAt}
                                 onSchedule={handleUserSchedule}
                                 onClearSchedule={onUserClearSchedule}
+                                scheduleTasks={scheduleTasks}
                                 hasAttachments={blocksScheduling}
                                 attachmentsEnabled={props.attachmentsEnabled}
                                 modelValueLabel={modelValueLabel}

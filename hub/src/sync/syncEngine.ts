@@ -76,6 +76,10 @@ import { SessionEnumerationCache } from './sessionEnumerationCache'
 import { MetadataSchema, type OpenCodeRewindOperation } from '@hapi/protocol/schemas'
 import type { AgentQuotasResponse, ClaudeInstructionsResponse, OpenCodeRewindReport } from '@hapi/protocol/apiTypes'
 import { AGENT_QUOTA_CACHE_FILE, AgentQuotaCache } from './agentQuotaCache'
+import { SessionTaskRunner, type SessionWakeOutcome } from './sessionTaskRunner'
+import { SessionTaskService } from './sessionTaskService'
+import { parseClaudeUsageLimitReset } from './usageLimitSignal'
+import type { CreateSessionTaskRequest, SessionTaskPromptOutcome, UpdateSessionTaskRequest } from '@hapi/protocol'
 import { extractTodoWriteTodosFromMessageContent } from './todos'
 import {
     FLAVOR_REMOVED_CODE,
@@ -111,6 +115,10 @@ const SCHEDULED_WAKE_WINDOW_MS = 15 * 60_000
 const SCHEDULED_WAKE_ACTIVE_GRACE_MS = 60_000
 const SCHEDULED_WAKE_MIN_BACKOFF_MS = 15_000
 const SCHEDULED_WAKE_MAX_BACKOFF_MS = 60_000
+/** SOF-65: at most this many task wakes (session resumes) run at once. */
+const TASK_WAKE_MAX_CONCURRENT = 3
+
+type SessionWakeState = { inFlight: boolean; retryAt: number; backoffMs: number; lastError?: string; lastCode?: string }
 
 /**
  * SOF-60 (upstream #2722): how long the hub waits for a CLI to acknowledge an
@@ -303,7 +311,13 @@ export class SyncEngine {
     private readonly jobTerminalWakeRetryTimers = new Map<string, ReturnType<typeof setTimeout>>()
     private readonly jobTerminalWakeRetryAttempts = new Map<string, number>()
     /** SOF-57: resume attempts for inactive sessions with a due scheduled message. */
-    private readonly scheduledMessageWakes = new Map<string, { inFlight: boolean; retryAt: number; backoffMs: number; lastError?: string }>()
+    private readonly scheduledMessageWakes = new Map<string, SessionWakeState>()
+    /** SOF-65: resume attempts for inactive sessions with a due task. */
+    private readonly taskWakes = new Map<string, SessionWakeState>()
+    /** SOF-65: usage limit reported by Claude in a session ("usage limit reached"), per machine -> reset (ms). */
+    private readonly usageLimitUntil = new Map<string, number>()
+    private sessionTaskRunnerInstance: SessionTaskRunner | null = null
+    private sessionTaskServiceInstance: SessionTaskService | null = null
     /** Debounced scan of DB-pending wakes after runner recovery / hub start. */
     private jobWakeRequeueTimer: ReturnType<typeof setTimeout> | null = null
     /** Base delay for wake retries; tests may lower this. */
@@ -378,6 +392,7 @@ export class SyncEngine {
                 // display-only and gated on the session being untitled, so
                 // they may still seed it.
                 this.recordPromptTitle(event.sessionId, event.message.content)
+                this.noteUsageLimit(event.sessionId, event.message.content)
                 if (!this.sessionCache.getSession(event.sessionId)?.hasConversationContent
                     && hasConversationMessageContent(event.message.content)) {
                     this.sessionCache.refreshConversationContent(event.sessionId)
@@ -1765,6 +1780,7 @@ export class SyncEngine {
             this.markPromptQueued(sessionId, Date.now())
         }
         this.wakeSessionsForScheduledMessages(releasedTo, Date.now())
+        this.tickSessionTasks()
         this.reconcileDerivedToolWork()
     }
 
@@ -1785,29 +1801,193 @@ export class SyncEngine {
             if (!session || session.active || getRemovedSessionFlavor(session) !== null) continue
             const previous = this.scheduledMessageWakes.get(sessionId)
             if (previous && (previous.inFlight || now < previous.retryAt)) continue
-            const wake = { inFlight: true, retryAt: 0, backoffMs: previous?.backoffMs ?? 0, lastError: previous?.lastError }
-            this.scheduledMessageWakes.set(sessionId, wake)
-            const settle = (error: { code: string; message: string } | null) => {
-                wake.inFlight = false
-                if (!error) {
-                    // Give the spawned process time to connect before another try.
-                    wake.backoffMs = 0
-                    wake.retryAt = Date.now() + SCHEDULED_WAKE_ACTIVE_GRACE_MS
-                    return
-                }
-                wake.backoffMs = Math.min(Math.max(wake.backoffMs * 2, SCHEDULED_WAKE_MIN_BACKOFF_MS), SCHEDULED_WAKE_MAX_BACKOFF_MS)
-                wake.retryAt = Date.now() + wake.backoffMs
-                const key = `${error.code}:${error.message}`
-                if (wake.lastError !== key) {
-                    wake.lastError = key
-                    console.warn('[scheduled-wake] resume failed', { sessionId, ...error })
-                }
-            }
-            void this.resumeSession(sessionId, session.namespace).then(
-                (result) => settle(result.type === 'success' ? null : { code: result.code, message: result.message }),
-                (error: unknown) => settle({ code: 'resume_failed', message: error instanceof Error ? error.message : String(error) })
-            )
+            this.startSessionWake(this.scheduledMessageWakes, session, previous, '[scheduled-wake]')
         }
+    }
+
+    /**
+     * Resume an inactive session for a wake (SOF-57 scheduled message, SOF-65
+     * task). A successful resume waits `SCHEDULED_WAKE_ACTIVE_GRACE_MS` for the
+     * process before another try; failures back off up to a minute.
+     */
+    private startSessionWake(
+        wakes: Map<string, SessionWakeState>,
+        session: Session,
+        previous: SessionWakeState | undefined,
+        logTag: string
+    ): void {
+        const sessionId = session.id
+        const wake: SessionWakeState = {
+            inFlight: true,
+            retryAt: 0,
+            backoffMs: previous?.backoffMs ?? 0,
+            lastError: previous?.lastError,
+            lastCode: previous?.lastCode
+        }
+        wakes.set(sessionId, wake)
+        const settle = (error: { code: string; message: string } | null) => {
+            wake.inFlight = false
+            if (!error) {
+                // Give the spawned process time to connect before another try.
+                wake.backoffMs = 0
+                wake.retryAt = Date.now() + SCHEDULED_WAKE_ACTIVE_GRACE_MS
+                wake.lastCode = undefined
+                return
+            }
+            wake.backoffMs = Math.min(Math.max(wake.backoffMs * 2, SCHEDULED_WAKE_MIN_BACKOFF_MS), SCHEDULED_WAKE_MAX_BACKOFF_MS)
+            wake.retryAt = Date.now() + wake.backoffMs
+            wake.lastCode = error.code
+            const key = `${error.code}:${error.message}`
+            if (wake.lastError !== key) {
+                wake.lastError = key
+                console.warn(`${logTag} resume failed`, { sessionId, ...error })
+            }
+        }
+        void this.resumeSession(sessionId, session.namespace).then(
+            (result) => settle(result.type === 'success' ? null : { code: result.code, message: result.message }),
+            (error: unknown) => settle({ code: 'resume_failed', message: error instanceof Error ? error.message : String(error) })
+        )
+    }
+
+    // ----- Session tasks (SOF-65) -----
+
+    private get sessionTaskRunner(): SessionTaskRunner {
+        this.sessionTaskRunnerInstance ??= new SessionTaskRunner({
+            store: this.store,
+            getSession: (sessionId) => this.sessionCache.getSession(sessionId),
+            isIdle: (session) => this.isSessionIdleForTask(session),
+            wake: (session) => this.wakeSessionForTask(session),
+            sendPrompt: async (sessionId, payload) => {
+                await this.sendMessage(sessionId, {
+                    text: payload.text,
+                    localId: payload.localId,
+                    sentFrom: 'webapp',
+                    deliveryMode: 'queue'
+                })
+            },
+            cancelPrompt: (sessionId, localId) => this.cancelTaskPrompt(sessionId, localId),
+            quotaBlockedUntil: (session) => this.quotaBlockedUntil(session),
+            onTasksChanged: (sessionId) => this.emitSessionTasksChanged(sessionId),
+            log: (message, detail) => console.warn(message, detail)
+        })
+        return this.sessionTaskRunnerInstance
+    }
+
+    private get sessionTasks(): SessionTaskService {
+        this.sessionTaskServiceInstance ??= new SessionTaskService({
+            store: this.store,
+            runner: this.sessionTaskRunner,
+            cancelPrompt: (sessionId, localId) => this.cancelTaskPrompt(sessionId, localId),
+            onTasksChanged: (sessionId) => this.emitSessionTasksChanged(sessionId)
+        })
+        return this.sessionTaskServiceInstance
+    }
+
+    private tickSessionTasks(): void {
+        // Tests may build the engine around a partial store.
+        if (!this.store.sessionTasks) return
+        for (const [sessionId, wake] of this.taskWakes) {
+            const session = this.sessionCache.getSession(sessionId)
+            if (!wake.inFlight && (!session || session.active)) this.taskWakes.delete(sessionId)
+        }
+        void this.sessionTaskRunner.tick().catch((error: unknown) => {
+            console.warn('[session-task] tick failed', { error: error instanceof Error ? error.message : String(error) })
+        })
+    }
+
+    /**
+     * A task's prompt goes out only into an idle session: running, no turn,
+     * nothing waiting for the user, no other prompt queued, no stop or history
+     * action under way. The run waits otherwise (see SessionTaskRunner).
+     */
+    private isSessionIdleForTask(session: Session): boolean {
+        if (!session.active || session.thinking) return false
+        if (Object.keys(session.agentState?.requests ?? {}).length > 0) return false
+        if (this.historyActionsInFlight.has(session.id) || this.stops.stopping.has(session.id)) return false
+        const now = Date.now()
+        return !this.store.messages.getUninvokedLocalMessages(session.id).some((message) =>
+            message.deliveryState !== 'indeterminate'
+            && (message.scheduledAt === null || message.scheduledAt <= now))
+    }
+
+    private wakeSessionForTask(session: Session): SessionWakeOutcome {
+        if (session.active) return { type: 'active' }
+        if (getRemovedSessionFlavor(session) !== null) return { type: 'refused', code: FLAVOR_REMOVED_CODE }
+        const now = Date.now()
+        const previous = this.taskWakes.get(session.id)
+        if (previous?.inFlight) return { type: 'waking' }
+        if (previous && now < previous.retryAt) {
+            return previous.lastCode ? { type: 'refused', code: previous.lastCode } : { type: 'waking' }
+        }
+        let running = 0
+        for (const wake of this.taskWakes.values()) if (wake.inFlight) running += 1
+        if (running >= TASK_WAKE_MAX_CONCURRENT) return { type: 'waking' }
+        this.startSessionWake(this.taskWakes, session, previous, '[session-task-wake]')
+        return { type: 'waking' }
+    }
+
+    private quotaBlockedUntil(session: Session): number | null {
+        const now = Date.now()
+        const machineId = session.metadata?.machineId
+        const key = machineId ?? `session:${session.id}`
+        let until: number | null = null
+        const reported = this.usageLimitUntil.get(key)
+        if (reported !== undefined) {
+            if (reported > now) until = reported
+            else this.usageLimitUntil.delete(key)
+        }
+        if (machineId) {
+            const cached = this.agentQuotaCache.exhaustedUntil(machineId, now)
+            if (cached !== null) until = Math.max(until ?? 0, cached)
+        }
+        return until
+    }
+
+    /** Claude reported "usage limit reached" in a session: remember the reset for its machine. */
+    private noteUsageLimit(sessionId: string, content: unknown): void {
+        const resetAt = parseClaudeUsageLimitReset(content)
+        if (resetAt === null || resetAt <= Date.now()) return
+        const session = this.sessionCache.getSession(sessionId)
+        const key = session?.metadata?.machineId ?? `session:${sessionId}`
+        this.usageLimitUntil.set(key, Math.max(this.usageLimitUntil.get(key) ?? 0, resetAt))
+    }
+
+    private async cancelTaskPrompt(sessionId: string, localId: string): Promise<SessionTaskPromptOutcome> {
+        const lookup = this.store.messages.lookupQueuedMessage(sessionId, localId)
+        if (lookup.status === 'absent') return 'none'
+        if (lookup.status === 'invoked') return 'taken'
+        const result = await this.messageService.cancelQueuedMessage(sessionId, localId)
+        if (result.status === 'cancelled') return 'cancelled'
+        if (result.status === 'invoked') return 'taken'
+        return 'unconfirmed'
+    }
+
+    private emitSessionTasksChanged(sessionId: string): void {
+        this.eventPublisher.emit({ type: 'session-tasks-changed', sessionId })
+    }
+
+    listSessionTasks(sessionId: string) {
+        return this.sessionTasks.list(sessionId)
+    }
+
+    listSessionTaskRuns(sessionId: string, limit: number) {
+        return this.sessionTasks.listRuns(sessionId, limit)
+    }
+
+    createSessionTask(sessionId: string, request: CreateSessionTaskRequest) {
+        return this.sessionTasks.create(sessionId, request)
+    }
+
+    updateSessionTask(sessionId: string, taskId: string, patch: UpdateSessionTaskRequest) {
+        return this.sessionTasks.update(sessionId, taskId, patch)
+    }
+
+    runSessionTaskNow(sessionId: string, taskId: string) {
+        return this.sessionTasks.runNow(sessionId, taskId)
+    }
+
+    deleteSessionTask(sessionId: string, taskId: string) {
+        return this.sessionTasks.delete(sessionId, taskId)
     }
 
     /**

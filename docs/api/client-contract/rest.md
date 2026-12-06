@@ -138,6 +138,19 @@ Source: `hub/src/web/routes/sessions.ts`; schema `BranchConversationRequestSchem
 - Response: `{sessionId, warning?}`. Navigate to that child even when `warning` reports an uncertain launch; inspect it before creating another branch. Ambiguous launches retain the child and its instruction. A confirmed pre-exec rejection returns 409 and removes the unused stub.
 - `metadata.forkedFrom` and `metadata.conversationBranch` record provenance, cutoff, import mode and launch state. Existing native `/fork` semantics are unchanged; this endpoint deliberately uses portable reference context even when targeting the same harness.
 
+### Session tasks
+
+Source: `hub/src/web/routes/sessionTasks.ts`; schemas in `shared/src/sessionTasks.ts`. Scoped to the session's access check; a task of another session answers 404. Every change emits `session-tasks-changed`. A task's prompts are ordinary user messages with `localId` `hapi-task:<taskId>:<n>`.
+
+| Method & path | Request | Response |
+|---|---|---|
+| `GET /api/sessions/:id/tasks` | — | `{tasks: SessionTask[]}` |
+| `POST /api/sessions/:id/tasks` | `{kind: 'repeat', text, intervalMs, startAt?, maxRuns?}` or `{kind: 'queue', items: [{text}], intervalMs, startAt?}` — repeat interval 1 min–30 days, queue gap 0–30 days, 1–50 prompts, `startAt` at most 366 days ahead | 201 `{task}`; 400 `invalid_start_at`, 409 `too_many_tasks` (20 active per session), 413 over 1 MB |
+| `PATCH /api/sessions/:id/tasks/:taskId` | any of `{paused, text, items, intervalMs, maxRuns}` — `items` replaces the prompts a queue has not sent, `maxRuns: null` removes the limit | `{task}`; 400 `wrong_task_kind`, `invalid_max_runs`, `invalid_interval`, 409 `too_many_tasks`. A pause withdraws a waiting prompt when the CLI confirms (`task.pending` stays true otherwise) |
+| `POST /api/sessions/:id/tasks/:taskId/run` | — | `{task}` — the next run is due now; a paused task becomes active. 409 `prompt_pending` |
+| `DELETE /api/sessions/:id/tasks/:taskId` | — | `{ok: true, prompt: 'none'\|'cancelled'\|'taken'\|'unconfirmed'}` — what became of a prompt the agent had not taken |
+| `GET /api/sessions/:id/tasks/history?limit=1..200` | — | `{runs: SessionTaskRun[]}`, newest first (default 50); runs stay after their task is gone, 300 per session, 30 days |
+
 ### Messages
 
 Source: `hub/src/web/routes/messages.ts`; schemas `MessagesQuerySchema`, `SendMessageRequestSchema`, `QueuedStateRequestSchema` (`shared/src/apiTypes.ts`), responses `CancelMessageResponseSchema`, `SteerQueuedMessageResponseSchema` (`shared/src/schemas.ts`). Unknown steer delivery is durable and user-resolvable; native clients must implement the same transitions.

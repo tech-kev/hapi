@@ -76,6 +76,23 @@ Limits:
 
 Scheduled send is available on web, iOS (clock menu with the same presets plus **Pick a Time…**), and Android (clock button with Relative and Specific tabs).
 
+### Repeat and queue (session tasks)
+
+On the web, the clock panel also offers **Repeat** and **Queue**. Both create a *task* that the hub runs by itself, also while no browser is open:
+
+- **Repeat** sends the same message every interval (1 minute to 30 days), optionally starting at a given time and stopping after a number of runs. The message box starts with the composer's text, which is cleared once it became a task.
+- **Queue** sends a list of prompts one after another. The next prompt goes out when the agent took the previous one, its turn has finished and the gap (0 = right away) has passed.
+
+Rules the hub follows:
+
+- A run only goes out while the session is idle: no turn running, no approval or question waiting and no other queued message. Otherwise it waits. A repeat slot that passes while a run waits is skipped, not caught up, so a busy session, an offline machine or a hub restart never produces a burst of runs.
+- A session that is not running (also an archived one) is resumed first. If that fails (machine offline, session cannot be resumed), the task shows why and tries again with a backoff.
+- When Claude reported the usage limit, or the last quota check shows a used-up window, runs wait until the reset (plus 2 minutes).
+- Tasks are stored in the hub's database: they survive a hub restart, follow a session that is resumed under a new id, and are deleted with their session.
+- Turns started by a task notify like any other turn; muted sessions and folders stay quiet.
+
+The **task bar** above the queued-message bar lists the session's tasks with schedule, progress, next prompt and status. Per task: **Pause/Resume** (pausing withdraws a prompt that is still waiting, a resumed queue sends it again), **Run now**, **Edit** and **Delete** (asks first). **History** in the clock panel shows what the tasks did: prompts sent and when the agent took them, skipped slots and runs that could not go out. A session holds at most 20 active tasks. The Android app shows a task's prompts like any other message but has no task UI yet.
+
 ## Model and effort
 
 Open the composer **Settings** button (or the model/effort buttons in the toolbar) to change the model, effort, and permission mode for the running session. Changes apply to the next turn.

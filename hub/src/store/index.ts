@@ -19,6 +19,7 @@ import { PASSKEY_CREDENTIALS_TABLE_SQL } from './passkeyStore'
 import { ADMIN_AUTH_TABLES_SQL, AdminAccountStore } from './adminAccountStore'
 import { ADMIN_MFA_TABLES_SQL, AdminMfaStore } from './adminMfaStore'
 import { TurnStore } from './turnStore'
+import { SESSION_TASK_TABLES_SQL, SessionTaskStore } from './sessionTaskStore'
 import { UsageStore } from './usageStore'
 import {
     backfillMessageContentSearchLookup,
@@ -48,10 +49,12 @@ export { ScratchlistStore } from './scratchlistStore'
 export { SessionJobsStore } from './sessionJobsStore'
 export { SessionStore } from './sessionStore'
 export { TurnStore } from './turnStore'
+export { SessionTaskStore } from './sessionTaskStore'
+export type { StoredSessionTask } from './sessionTaskStore'
 export type { SessionTurn, SessionTurnEndReason, SessionTurnTrigger } from './turns'
 export { UsageStore } from './usageStore'
 
-const SCHEMA_VERSION: number = 40
+const SCHEMA_VERSION: number = 41
 const REQUIRED_TABLES = [
     'sessions',
     'machines',
@@ -75,7 +78,9 @@ const REQUIRED_TABLES = [
     'admin_account',
     'auth_refresh_tokens',
     'admin_totp',
-    'admin_recovery_codes'
+    'admin_recovery_codes',
+    'session_tasks',
+    'session_task_runs'
 ] as const
 
 export class Store {
@@ -95,6 +100,7 @@ export class Store {
     readonly adminAccount: AdminAccountStore
     readonly adminMfa: AdminMfaStore
     readonly turns: TurnStore
+    readonly sessionTasks: SessionTaskStore
 
     /**
      * Filesystem path of the underlying SQLite database, or ':memory:' for
@@ -152,6 +158,7 @@ export class Store {
         this.adminAccount = new AdminAccountStore(this.db)
         this.adminMfa = new AdminMfaStore(this.db)
         this.turns = new TurnStore(this.db)
+        this.sessionTasks = new SessionTaskStore(this.db)
     }
 
     /**
@@ -401,7 +408,8 @@ export class Store {
             // passkey_credentials at v35→v36; null run_id backfill at v36→v37;
             // per-device push preferences_json at v37→v38;
             // fork: admin account + refresh tokens at v38→v39;
-            // fork: TOTP + recovery codes at v39→v40
+            // fork: TOTP + recovery codes at v39→v40;
+            // fork: session tasks (SOF-65) at v40→v41
             // (jobs remapped again after upstream took 28/29/30).
             21: () => this.migrateFromV21ToV22(),
             22: () => this.migrateFromV22ToV23(),
@@ -422,6 +430,7 @@ export class Store {
             37: () => this.migrateFromV37ToV38(),
             38: () => this.migrateFromV38ToV39(),
             39: () => this.migrateFromV39ToV40(),
+            40: () => this.migrateFromV40ToV41(),
         }
 
         if (currentVersion !== 0 && (currentVersion > SCHEMA_VERSION || !stepMigrations[currentVersion])) {
@@ -456,6 +465,7 @@ export class Store {
             this.migrateFromV37ToV38()
             this.migrateFromV38ToV39()
             this.migrateFromV39ToV40()
+            this.migrateFromV40ToV41()
         } else {
             for (let v = currentVersion; v < SCHEMA_VERSION; v++) {
                 const step = stepMigrations[v]
@@ -645,6 +655,8 @@ export class Store {
             ${ADMIN_AUTH_TABLES_SQL}
 
             ${ADMIN_MFA_TABLES_SQL}
+
+            ${SESSION_TASK_TABLES_SQL}
 
             CREATE TABLE IF NOT EXISTS usage_events (
                 session_id TEXT NOT NULL,
@@ -1441,6 +1453,13 @@ export class Store {
      */
     private migrateFromV39ToV40(): void {
         this.db.exec(ADMIN_MFA_TABLES_SQL)
+    }
+
+    /**
+     * v40→v41 (fork, SOF-65): session tasks (repeat / queue) and their run history.
+     */
+    private migrateFromV40ToV41(): void {
+        this.db.exec(SESSION_TASK_TABLES_SQL)
     }
 
     private ensureUsageScanParserVersion(): void {

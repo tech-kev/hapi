@@ -1747,6 +1747,49 @@ export class ApiClient {
         )
     }
 
+    /* Session tasks (SOF-65): repeat and queue prompts the hub sends on its own. */
+
+    async getSessionTasks(sessionId: string): Promise<import('@hapi/protocol').SessionTaskListResponse> {
+        return await this.request(`/api/sessions/${encodeURIComponent(sessionId)}/tasks`)
+    }
+
+    async getSessionTaskHistory(sessionId: string, limit: number = 50): Promise<import('@hapi/protocol').SessionTaskRunListResponse> {
+        return await this.request(`/api/sessions/${encodeURIComponent(sessionId)}/tasks/history?limit=${limit}`)
+    }
+
+    async createSessionTask(
+        sessionId: string,
+        body: import('@hapi/protocol').CreateSessionTaskRequest
+    ): Promise<import('@hapi/protocol').SessionTaskResponse> {
+        return await this.request(`/api/sessions/${encodeURIComponent(sessionId)}/tasks`, {
+            method: 'POST',
+            body: JSON.stringify(body)
+        })
+    }
+
+    async updateSessionTask(
+        sessionId: string,
+        taskId: string,
+        body: import('@hapi/protocol').UpdateSessionTaskRequest
+    ): Promise<import('@hapi/protocol').SessionTaskResponse> {
+        return await this.request(`/api/sessions/${encodeURIComponent(sessionId)}/tasks/${encodeURIComponent(taskId)}`, {
+            method: 'PATCH',
+            body: JSON.stringify(body)
+        })
+    }
+
+    async runSessionTaskNow(sessionId: string, taskId: string): Promise<import('@hapi/protocol').SessionTaskResponse> {
+        return await this.request(`/api/sessions/${encodeURIComponent(sessionId)}/tasks/${encodeURIComponent(taskId)}/run`, {
+            method: 'POST'
+        })
+    }
+
+    async deleteSessionTask(sessionId: string, taskId: string): Promise<import('@hapi/protocol').SessionTaskDeleteResponse> {
+        return await this.request(`/api/sessions/${encodeURIComponent(sessionId)}/tasks/${encodeURIComponent(taskId)}`, {
+            method: 'DELETE'
+        })
+    }
+
     async uploadScratchlistAttachment(
         sessionId: string,
         filename: string,

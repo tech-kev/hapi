@@ -21,6 +21,7 @@
         "./schemas": "./src/schemas.ts",
         "./sessionExport": "./src/sessionExport.ts",
         "./sessionLifecycle": "./src/sessionLifecycle.ts",
+        "./sessionTasks": "./src/sessionTasks.ts",
         "./sessionTitle": "./src/sessionTitle.ts",
         "./types": "./src/types.ts",
         "./usage": "./src/usage.ts",
