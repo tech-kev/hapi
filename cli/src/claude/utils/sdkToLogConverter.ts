@@ -5,7 +5,7 @@
 
 import { randomUUID } from 'node:crypto'
 import { execSync } from 'node:child_process'
-import { recordClaudeRateLimitEvent, resolveClaudeSessionAccountKey } from '@/agent/agentQuotas'
+import { recordClaudeRateLimitEvent, resolveClaudeSessionAccountKey, roundResetToMinute } from '@/agent/agentQuotas'
 import type {
     SDKMessage,
     SDKUserMessage,
@@ -306,7 +306,8 @@ export class SDKToLogConverter {
         if (status === 'allowed') return null
         if (typeof resetsAt !== 'number') return null
 
-        const resetsAtInt = Math.round(resetsAt)
+        // Epoch seconds, on the full minute like the quota windows (SOF-101).
+        const resetsAtInt = roundResetToMinute(resetsAt * 1000) / 1000
         let text: string
 
         if (status === 'allowed_warning') {

@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { AgentQuotaAccount, AgentQuotaBucket, UsageSummaryBucket } from '@hapi/protocol/apiTypes'
 import { SettingsPageContent, SettingsRow, SettingsSection } from '@/components/settings/SettingsPrimitives'
 import { useAppContext } from '@/lib/app-context'
+import { formatClockParts } from '@/lib/clockTime'
 import { queryKeys } from '@/lib/query-keys'
 import { useTranslation } from '@/lib/use-translation'
 
@@ -32,6 +33,19 @@ function formatResetTime(timestampMs: number): string {
     } catch {
         return new Date(timestampMs).toISOString()
     }
+}
+
+/**
+ * Future resets read like claude.ai ("Wird um 15:50 zurückgesetzt", with the
+ * date when not today); a passed one reads as resetting now (SOF-101).
+ */
+function formatResetLabel(resetsAt: number, t: (key: string, params?: Record<string, string | number>) => string): string {
+    const now = Date.now()
+    if (resetsAt <= now) return t('settings.usage.quotas.resetsSoon')
+    const { date, time } = formatClockParts(resetsAt, now)
+    return date
+        ? t('settings.usage.quotas.resetsAtDate', { date, time })
+        : t('settings.usage.quotas.resetsAtTime', { time })
 }
 
 function quotaBarColorClass(remainingPercent: number): string {
@@ -64,7 +78,7 @@ function QuotaBucketRow(props: { bucket: AgentQuotaBucket }) {
             </div>
             {bucket.resetsAt ? (
                 <div className="text-[11px] text-[var(--app-hint)]">
-                    {t('settings.usage.quotas.resetsAt', { time: formatResetTime(bucket.resetsAt) })}
+                    {formatResetLabel(bucket.resetsAt, t)}
                 </div>
             ) : null}
         </div>

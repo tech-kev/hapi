@@ -1,6 +1,5 @@
 package app.hapi.companion.feature.settings
 
-import android.text.format.DateFormat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,17 +14,15 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.R
+import app.hapi.companion.ui.components.clockParts
 import app.hapi.data.api.ApiError
 import app.hapi.protocol.catalog.AgentFlavor
 import app.hapi.protocol.catalog.Flavors
 import app.hapi.protocol.wire.AgentQuotaAccount
-import java.text.SimpleDateFormat
-import java.util.Date
 import kotlin.math.roundToInt
 
 @Composable
@@ -108,11 +105,20 @@ private fun QuotaAccount(account: AgentQuotaAccount) {
                 modifier = Modifier.fillMaxWidth(),
             )
             bucket.resetsAt?.takeIf { it != 0L }?.let { timestamp ->
-                val locale = LocalConfiguration.current.locales[0]
-                val skeleton = if (DateFormat.is24HourFormat(context)) "MMMdHm" else "MMMdhm"
-                val pattern = DateFormat.getBestDateTimePattern(locale, skeleton)
-                val date = SimpleDateFormat(pattern, locale).format(Date(timestamp))
-                Text(stringResource(R.string.quota_resets, date), style = MaterialTheme.typography.bodySmall)
+                // Future resets read like claude.ai ("Wird um 15:50 zurückgesetzt",
+                // with the date when not today); a passed one reads as resetting now (SOF-101).
+                val now = System.currentTimeMillis()
+                val text = if (timestamp <= now) {
+                    stringResource(R.string.chat_quota_resets_soon)
+                } else {
+                    val parts = clockParts(context, timestamp, now)
+                    if (parts.date == null) {
+                        stringResource(R.string.quota_resets_at_time, parts.time)
+                    } else {
+                        stringResource(R.string.quota_resets_at_date, parts.date, parts.time)
+                    }
+                }
+                Text(text, style = MaterialTheme.typography.bodySmall)
             }
         }
         val note = account.note?.takeIf { it.isNotBlank() } ?: when (account.status) {

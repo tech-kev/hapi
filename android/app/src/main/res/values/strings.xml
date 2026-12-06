@@ -170,7 +170,8 @@
     <string name="quota_empty">No online machines with installed CLI accounts.</string>
     <string name="quota_runner">Update the runner on this machine to view CLI account quotas.</string>
     <string name="quota_remaining">%1$d%% remaining (%2$d%% used)</string>
-    <string name="quota_resets">Resets %1$s</string>
+    <string name="quota_resets_at_time">Resets at %1$s</string>
+    <string name="quota_resets_at_date">Resets %1$s at %2$s</string>
     <string name="quota_unauthenticated">Not signed in</string>
     <string name="quota_custom_provider">Custom endpoint / API key</string>
     <string name="quota_error">Quota unavailable</string>

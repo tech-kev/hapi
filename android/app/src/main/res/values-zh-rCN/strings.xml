@@ -177,7 +177,8 @@
     <string name="quota_empty">暂无在线机器或可用 CLI 账号。</string>
     <string name="quota_runner">请更新此机器上的 runner 以查看 CLI 账号额度。</string>
     <string name="quota_remaining">剩余 %1$d%%（已用 %2$d%%）</string>
-    <string name="quota_resets">重置时间：%1$s</string>
+    <string name="quota_resets_at_time">重置时间：%1$s</string>
+    <string name="quota_resets_at_date">重置时间：%1$s %2$s</string>
     <string name="quota_unauthenticated">未登录</string>
     <string name="quota_custom_provider">自定义接口 / API Key</string>
     <string name="quota_error">无法获取额度</string>

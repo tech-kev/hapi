@@ -11,7 +11,8 @@ import {
     getAgentQuotasResponse,
     parseClaudeQuotaControlLine,
     probeClaudeQuota,
-    recordClaudeRateLimitEvent
+    recordClaudeRateLimitEvent,
+    roundResetToMinute
 } from './agentQuotas'
 
 describe('agentQuotas parsers and probes', () => {
@@ -105,6 +106,12 @@ describe('agentQuotas parsers and probes', () => {
         expect(target.rateLimits).toBeNull()
     })
 
+    it('rounds reset times to the full minute in both directions (SOF-101)', () => {
+        expect(roundResetToMinute(Date.parse('2026-12-06T14:49:59.794Z'))).toBe(Date.parse('2026-12-06T14:50:00Z'))
+        expect(roundResetToMinute(Date.parse('2026-12-08T19:00:01.369Z'))).toBe(Date.parse('2026-12-08T19:00:00Z'))
+        expect(roundResetToMinute(Date.parse('2026-12-06T14:50:00Z'))).toBe(Date.parse('2026-12-06T14:50:00Z'))
+    })
+
     it('extracts Claude 5h and weekly buckets from get_usage rate limits', () => {
         expect(extractClaudeUsageBuckets({
             five_hour: { utilization: 37.5, resets_at: '2026-11-16T18:49:59.838Z' },
@@ -119,7 +126,8 @@ describe('agentQuotas parsers and probes', () => {
                 window: '5h',
                 usedPercent: 37.5,
                 remainingPercent: 62.5,
-                resetsAt: Date.parse('2026-11-16T18:49:59.838Z')
+                // Rounded to the full minute like claude.ai shows it (SOF-101).
+                resetsAt: Date.parse('2026-11-16T18:50:00Z')
             },
             {
                 id: 'claude-seven_day',
@@ -132,6 +140,8 @@ describe('agentQuotas parsers and probes', () => {
             }
         ])
         expect(extractClaudeUsageBuckets(null)).toEqual([])
+        expect(extractClaudeUsageBuckets({ five_hour: { utilization: 0, resets_at: '2026-12-06T19:50:00.368926+00:00' } })[0]?.resetsAt)
+            .toBe(Date.parse('2026-12-06T19:50:00Z'))
         expect(extractClaudeUsageBuckets({ five_hour: { utilization: null, resets_at: null }, seven_day: null })).toEqual([])
     })
 
@@ -473,7 +483,7 @@ describe('agentQuotas parsers and probes', () => {
                     window: '5h',
                     usedPercent: 100,
                     remainingPercent: 0,
-                    resetsAt: resetSec * 1000
+                    resetsAt: roundResetToMinute(resetSec * 1000)
                 }
             ])
         } finally {

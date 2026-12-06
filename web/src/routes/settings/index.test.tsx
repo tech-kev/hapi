@@ -78,7 +78,8 @@ const getUsageQuotas = vi.fn().mockResolvedValue({
                             window: 'weekly',
                             usedPercent: 18,
                             remainingPercent: 82,
-                            resetsAt: 1700600000000
+                            // Future reset on another day (SOF-101 label).
+                            resetsAt: Date.now() + 3 * 86_400_000
                         }
                     ],
                     updatedAt: 1700000000000
@@ -556,6 +557,7 @@ describe('responsive settings pages', () => {
         expect(screen.getByText('Pro')).toBeInTheDocument()
         expect(screen.getByText('500 credits · 1 free reset')).toBeInTheDocument()
         expect(screen.getByText('82% remaining (18% used)')).toBeInTheDocument()
+        expect(screen.getByText(/^Resets .+ at .+$/)).toBeInTheDocument()
         expect(screen.getByText('Endpoint: https://any.s6o.org · Auth: apiKeyHelper')).toBeInTheDocument()
 
         fireEvent.click(screen.getByRole('button', { name: 'Refresh quotas' }))

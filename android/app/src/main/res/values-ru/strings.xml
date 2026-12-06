@@ -170,7 +170,8 @@
     <string name="quota_empty">Нет машин онлайн с установленными аккаунтами CLI.</string>
     <string name="quota_runner">Обновите раннер на этой машине, чтобы видеть квоты аккаунтов CLI.</string>
     <string name="quota_remaining">Осталось %1$d%% (использовано %2$d%%)</string>
-    <string name="quota_resets">Сброс: %1$s</string>
+    <string name="quota_resets_at_time">Сброс в %1$s</string>
+    <string name="quota_resets_at_date">Сброс %1$s в %2$s</string>
     <string name="quota_unauthenticated">Не выполнен вход</string>
     <string name="quota_custom_provider">Свой эндпоинт / API-ключ</string>
     <string name="quota_error">Квота недоступна</string>

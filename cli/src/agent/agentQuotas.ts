@@ -44,14 +44,27 @@ function clampPercent(value: number): number {
     return Math.max(0, Math.min(100, Math.round(value * 10) / 10))
 }
 
+const MINUTE_MS = 60_000
+
+/**
+ * Claude's plan windows reset on a full minute, but the API reports the reset
+ * with jitter around it (e.g. `14:49:59.8` or `19:50:00.37`). Clients format
+ * with minute precision and so truncated `14:49:59.8` to 14:49 while claude.ai
+ * shows 14:50 (SOF-101). Rounding to the nearest minute here gives web, app
+ * and the schedule picker the same time as claude.ai.
+ */
+export function roundResetToMinute(ms: number): number {
+    return Math.round(ms / MINUTE_MS) * MINUTE_MS
+}
+
 function normalizeResetTimestampMs(value: unknown): number | null {
     if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
-        return value < 1_000_000_000_000 ? Math.round(value * 1000) : Math.round(value)
+        return roundResetToMinute(value < 1_000_000_000_000 ? value * 1000 : value)
     }
     if (typeof value === 'string' && value.trim()) {
         const parsed = Date.parse(value.trim())
         if (Number.isFinite(parsed) && parsed > 0) {
-            return parsed
+            return roundResetToMinute(parsed)
         }
     }
     return null
@@ -225,7 +238,8 @@ function parsePersistedClaudeBucket(raw: unknown): LiveClaudeBucketRecord | null
         window: asNonEmptyString(entry.window),
         usedPercent,
         remainingPercent,
-        resetsAt: asFiniteNumber(entry.resetsAt),
+        // Files written before SOF-101 may hold an unrounded reset.
+        resetsAt: normalizeResetTimestampMs(entry.resetsAt),
         updatedAt,
         accountKey,
         rateLimitType

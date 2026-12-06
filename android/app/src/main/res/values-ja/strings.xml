@@ -177,7 +177,8 @@
     <string name="quota_empty">CLI アカウントがインストールされたオンラインのマシンはありません。</string>
     <string name="quota_runner">CLI アカウントのクォータを表示するには、このマシンの runner を更新してください。</string>
     <string name="quota_remaining">残り %1$d%%（使用済み %2$d%%）</string>
-    <string name="quota_resets">%1$s にリセット</string>
+    <string name="quota_resets_at_time">%1$s にリセット</string>
+    <string name="quota_resets_at_date">%1$s %2$s にリセット</string>
     <string name="quota_unauthenticated">未サインイン</string>
     <string name="quota_custom_provider">カスタムエンドポイント / API キー</string>
     <string name="quota_error">クォータを取得できません</string>

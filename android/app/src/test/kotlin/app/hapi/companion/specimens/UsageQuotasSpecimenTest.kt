@@ -28,7 +28,8 @@ class UsageQuotasSpecimenTest {
             AgentQuotaAccount(
                 agent = "cursor", available = true, status = "ok",
                 planLabel = "Pro", creditsLabel = "USD 10",
-                buckets = listOf(AgentQuotaBucket("Monthly", 42.75, 57.25, 1789000000000)),
+                // A future reset on another day: "Resets <date> at <time>" (SOF-101).
+                buckets = listOf(AgentQuotaBucket("Monthly", 42.75, 57.25, System.currentTimeMillis() + 3 * 86_400_000L)),
             ),
             AgentQuotaAccount("future-cli", true, "unauthenticated", emptyList()),
         )
@@ -44,6 +45,7 @@ class UsageQuotasSpecimenTest {
         compose.onNodeWithText("Cursor").assertIsDisplayed()
         compose.onNodeWithText("43% remaining (57% used)").assertIsDisplayed()
         compose.onNodeWithText("Resets ", substring = true).assertIsDisplayed()
+        compose.onNodeWithText(" at ", substring = true).assertIsDisplayed()
         compose.onNodeWithText("future-cli").assertIsDisplayed()
         compose.onNodeWithText("Not signed in").assertIsDisplayed()
         compose.onNodeWithText("Update the runner", substring = true).assertIsDisplayed()

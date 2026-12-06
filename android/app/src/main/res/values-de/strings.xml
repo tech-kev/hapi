@@ -170,7 +170,8 @@
     <string name="quota_empty">Keine Online-Rechner mit eingerichteten CLI-Konten.</string>
     <string name="quota_runner">Aktualisiere den Runner auf diesem Rechner, um die Kontingente der CLI-Konten zu sehen.</string>
     <string name="quota_remaining">%1$d %% übrig (%2$d %% verbraucht)</string>
-    <string name="quota_resets">Zurückgesetzt %1$s</string>
+    <string name="quota_resets_at_time">Wird um %1$s zurückgesetzt</string>
+    <string name="quota_resets_at_date">Wird am %1$s um %2$s zurückgesetzt</string>
     <string name="quota_unauthenticated">Nicht angemeldet</string>
     <string name="quota_custom_provider">Eigener Endpunkt / API-Key</string>
     <string name="quota_error">Kontingent nicht verfügbar</string>
@@ -902,7 +903,7 @@
     <string name="chat_config_model_locked">Modell und Aufwand lassen sich nur ändern, solange die Session nicht im Terminal gesteuert wird.</string>
     <string name="chat_quota_title">Plan-Kontingent</string>
     <string name="chat_quota_used">%1$d %% verbraucht</string>
-    <string name="chat_quota_resets_in">Zurückgesetzt in %1$s</string>
+    <string name="chat_quota_resets_in">Wird zurückgesetzt in %1$s</string>
     <string name="chat_quota_resets_soon">Wird gerade zurückgesetzt</string>
     <string name="chat_quota_stale_since">Stand: %1$s, letzte Abfrage fehlgeschlagen</string>
     <string name="chat_quota_close">Schließen</string>
