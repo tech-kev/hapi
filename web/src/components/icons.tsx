@@ -31,6 +31,39 @@ export function CloseIcon(props: IconProps) {
     )
 }
 
+export function ArrowUpIcon(props: IconProps) {
+    return createIcon(
+        <>
+            <path d="M12 19V5" />
+            <path d="m5 12 7-7 7 7" />
+        </>,
+        props,
+        2
+    )
+}
+
+export function ArrowDownIcon(props: IconProps) {
+    return createIcon(
+        <>
+            <path d="M12 5v14" />
+            <path d="m19 12-7 7-7-7" />
+        </>,
+        props,
+        2
+    )
+}
+
+export function DoubleChevronUpIcon(props: IconProps) {
+    return createIcon(
+        <>
+            <path d="m6 11 6-6 6 6" />
+            <path d="m6 18 6-6 6 6" />
+        </>,
+        props,
+        2
+    )
+}
+
 export function ArrowLeftIcon(props: IconProps) {
     return createIcon(
         <path d="M19 12H5m7-7-7 7 7 7" />,

@@ -99,6 +99,46 @@ describe('MessageActions', () => {
         expect(copy).toHaveBeenCalledWith('message body')
     })
 
+    it('renders the response navigation icons and calls their handlers (SOF-67)', () => {
+        const onJumpToConversationStart = vi.fn()
+        const onJumpToTurnInput = vi.fn()
+        const onJumpToNextResponse = vi.fn()
+        renderActions({ align: 'start', onJumpToConversationStart, onJumpToTurnInput, onJumpToNextResponse })
+
+        const nav = screen.getByTestId('message-navigation')
+        fireEvent.click(within(nav).getByRole('button', { name: 'Jump to conversation start' }))
+        fireEvent.click(within(nav).getByRole('button', { name: 'Jump to your message for this response' }))
+        fireEvent.click(within(nav).getByRole('button', { name: 'Jump to next response' }))
+
+        expect(onJumpToConversationStart).toHaveBeenCalledOnce()
+        expect(onJumpToTurnInput).toHaveBeenCalledOnce()
+        expect(onJumpToNextResponse).toHaveBeenCalledOnce()
+    })
+
+    it('omits navigation without handlers and the next arrow when absent', () => {
+        const { unmount } = renderActions({ align: 'start', copyText: 'x' })
+        expect(screen.queryByTestId('message-navigation')).toBeNull()
+        unmount()
+
+        renderActions({ align: 'start', onJumpToConversationStart: vi.fn(), onJumpToTurnInput: vi.fn() })
+        expect(screen.queryByRole('button', { name: 'Jump to next response' })).toBeNull()
+    })
+
+    it('shows a busy state while a navigation that loads history is running', async () => {
+        let finish: () => void = () => {}
+        const onJumpToConversationStart = vi.fn(() => new Promise<void>((resolve) => { finish = resolve }))
+        renderActions({ align: 'start', onJumpToConversationStart })
+
+        const button = screen.getByRole('button', { name: 'Jump to conversation start' })
+        fireEvent.click(button)
+        expect(button).toHaveAttribute('aria-busy', 'true')
+        fireEvent.click(button)
+        expect(onJumpToConversationStart).toHaveBeenCalledOnce()
+
+        finish()
+        await waitFor(() => expect(button).not.toHaveAttribute('aria-busy'))
+    })
+
     it('shows meaningful assistant metadata in a popover without invoke time', () => {
         renderActions({
             align: 'start',

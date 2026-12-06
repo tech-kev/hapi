@@ -91,6 +91,7 @@ The Hub persists and enforces the lock across clients, restarts, and resume.
 
 - Message thread with infinite scroll.
 - Concise view (header toggle or `/settings/chat`, per device): shows only user input and each round's final reply (`src/chat/conciseView.ts`). Permission requests, questions, plan proposals, user shell commands, and errors stay visible; the full thread returns while a search target is active.
+- Response navigation in each assistant footer: jump to the conversation start (pages in all older history), to the user message that started the response (pages in older history as needed), or to the next response (or the end if there is none yet). Rows are found in the DOM; a card re-keyed by a history merge is found again via `data-hapi-source-message-ids`.
 - Composer for sending messages.
 - Composer send shortcut: Alt+S (independent of the Enter behavior setting).
 - Quote selected text (desktop pointer only): selecting text in a message shows a Quote / Copy bubble. Quotes become chips above the composer (per session in `hapi.quotes.v1.<sessionId>`), the source passage is highlighted and numbered via the CSS Custom Highlight API, and on send `SessionChat` serializes them into Markdown blockquotes (`[N]` markers from two quotes on). See `src/lib/quotes.ts`.

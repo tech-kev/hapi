@@ -1,7 +1,17 @@
 import * as Popover from '@radix-ui/react-popover'
-import { useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useAuiState } from '@assistant-ui/react'
-import { CheckIcon, CopyIcon, ForkIcon, InfoIcon, RewindIcon } from '@/components/icons'
+import {
+    ArrowDownIcon,
+    ArrowUpIcon,
+    CheckIcon,
+    CopyIcon,
+    DoubleChevronUpIcon,
+    ForkIcon,
+    InfoIcon,
+    RewindIcon
+} from '@/components/icons'
+import { Spinner } from '@/components/Spinner'
 import { useCopyToClipboard } from '@/hooks/useCopyToClipboard'
 import { useTranslation } from '@/lib/use-translation'
 import { MessageMetadata, buildMessageMetadataLabels, type MessageMetadataProps } from './MessageMetadata'
@@ -39,6 +49,10 @@ type MessageActionsProps = {
     historyActionPending?: boolean
     onFork?: () => Promise<void>
     onRewind?: () => Promise<void>
+    /** Response navigation (SOF-67), shown on the right of assistant footers. */
+    onJumpToConversationStart?: () => Promise<void> | void
+    onJumpToTurnInput?: () => Promise<void> | void
+    onJumpToNextResponse?: () => Promise<void> | void
 }
 
 type MessageActionsAuiState = {
@@ -69,7 +83,10 @@ export function MessageActions({
     showRewind = false,
     historyActionPending = false,
     onFork,
-    onRewind
+    onRewind,
+    onJumpToConversationStart,
+    onJumpToTurnInput,
+    onJumpToNextResponse
 }: MessageActionsProps) {
     const { copied, copy } = useCopyToClipboard()
     const { t } = useTranslation()
@@ -77,6 +94,8 @@ export function MessageActions({
     const canCopy = Boolean(copyText)
     const hasMetadata = metadata ? buildMessageMetadataLabels(metadata).length > 0 : false
     const actionsLocked = historyActionPending
+    const hasNavigation = align === 'start'
+        && Boolean(onJumpToConversationStart || onJumpToTurnInput || onJumpToNextResponse)
 
     const shareButton = messageElementId ? (
         <ShareTurnButton
@@ -140,8 +159,68 @@ onClick={() => { void onFork() }}
                 {align === 'start' ? shareButton : null}
                 {align === 'start' && hasMetadata && metadata ? <MessageInfoPopover metadata={metadata} /> : null}
                 {align === 'start' ? <DesktopTimestamp /> : null}
+                {hasNavigation ? (
+                    <div className="ml-auto flex h-5 items-center gap-1" data-testid="message-navigation">
+                        {onJumpToConversationStart ? (
+                            <NavigationButton
+                                label={t('message.jumpToConversationStart')}
+                                onClick={onJumpToConversationStart}
+                            >
+                                <DoubleChevronUpIcon className="h-3.5 w-3.5" />
+                            </NavigationButton>
+                        ) : null}
+                        {onJumpToTurnInput ? (
+                            <NavigationButton label={t('message.jumpToTurnInput')} onClick={onJumpToTurnInput}>
+                                <ArrowUpIcon className="h-3.5 w-3.5" />
+                            </NavigationButton>
+                        ) : null}
+                        {onJumpToNextResponse ? (
+                            <NavigationButton label={t('message.jumpToNextResponse')} onClick={onJumpToNextResponse}>
+                                <ArrowDownIcon className="h-3.5 w-3.5" />
+                            </NavigationButton>
+                        ) : null}
+                    </div>
+                ) : null}
             </div>
         </>
+    )
+}
+
+/**
+ * Icon-only navigation button. Tracks its own pending state, so a jump that
+ * pages in older history shows a spinner on this button only and the chat
+ * context stays untouched (SOF-77).
+ */
+function NavigationButton(props: {
+    label: string
+    onClick: () => Promise<void> | void
+    children: ReactNode
+}) {
+    const [pending, setPending] = useState(false)
+    const mountedRef = useRef(true)
+    useEffect(() => {
+        mountedRef.current = true
+        return () => { mountedRef.current = false }
+    }, [])
+    const handleClick = () => {
+        if (pending) return
+        const result = props.onClick()
+        if (!result) return
+        setPending(true)
+        void Promise.resolve(result)
+            .catch(() => {})
+            .finally(() => { if (mountedRef.current) setPending(false) })
+    }
+    return (
+        <MessageActionButton
+            label={props.label}
+            aria-busy={pending || undefined}
+            aria-disabled={pending || undefined}
+            onClick={handleClick}
+            className="aria-disabled:cursor-wait"
+        >
+            {pending ? <Spinner size="sm" label={null} className="h-3.5 w-3.5" /> : props.children}
+        </MessageActionButton>
     )
 }
 

@@ -190,6 +190,10 @@ const MANUAL_SCROLL_EPSILON_PX = 1
 const INITIAL_SCROLL_SETTLE_MS = 1800
 const INITIAL_SCROLL_SETTLE_DELAYS_MS = [0, 16, 50, 120, 250, 500, 900, 1400, 1800] as const
 const HISTORY_PRELOAD_MARGIN_PX = 200
+// Response navigation (SOF-67): upper bound for older pages per jump, and the
+// pause while another history load is still settling.
+const MAX_NAVIGATION_LOAD_ATTEMPTS = 200
+const NAVIGATION_RETRY_DELAY_MS = 150
 // Bounded backoff for the same logical history load. A failed page leaves the
 // viewport geometry unchanged, so no new scroll/resize signal is guaranteed.
 const COVERAGE_FAILURE_RETRY_DELAY_MS = 1000
@@ -2651,6 +2655,112 @@ export function HappyThread(props: {
         props.onOutlineOpenChange(false)
     }, [loadOlderForOutline, props.onOutlineItemClick, props.onOutlineOpenChange])
 
+    // Response navigation in the assistant footer (SOF-67). Works on the
+    // rendered rows; older history is paged in on demand like the outline.
+    const takeViewportForNavigation = useCallback(() => {
+        // An explicit jump owns the viewport: neither the initial tail
+        // settling nor tail following may pull it back to the bottom.
+        initialScrollDeadlineRef.current = 0
+        clearInitialScrollTimers()
+        userCancelledInitialTailRef.current = true
+        autoScrollEnabledRef.current = false
+    }, [clearInitialScrollTimers])
+
+    const findMessageRow = useCallback((elementId: string): HTMLElement | null => {
+        const row = document.getElementById(elementId)
+        return row && messagesRef.current?.contains(row) ? row : null
+    }, [])
+
+    const scrollRowIntoView = useCallback((row: HTMLElement) => {
+        takeViewportForNavigation()
+        row.scrollIntoView({ block: 'start', behavior: 'smooth' })
+    }, [takeViewportForNavigation])
+
+    const loadOlderForNavigation = useCallback(async (): Promise<'loaded' | 'done'> => {
+        const result = await loadOlderFromConsumer()
+        if (result === 'transient-stop') {
+            // Another page is still loading or settling; try again shortly.
+            await new Promise((resolve) => window.setTimeout(resolve, NAVIGATION_RETRY_DELAY_MS))
+        }
+        return result === 'terminal-stop' ? 'done' : 'loaded'
+    }, [loadOlderFromConsumer])
+
+    const navigateToTurnInput = useCallback(async (messageElementId: string): Promise<void> => {
+        const clicked = findMessageRow(messageElementId)
+        if (!clicked) return
+        // Prepending older rows can merge this response with its earlier
+        // part, which re-keys the card. Its raw source message ids survive
+        // the merge, so use them to find the card again.
+        const sourceIds = (clicked.getAttribute('data-hapi-source-message-ids') ?? '')
+            .split(' ')
+            .filter(Boolean)
+        const locate = (): HTMLElement | null => {
+            const byId = findMessageRow(messageElementId)
+            if (byId) return byId
+            const container = messagesRef.current
+            if (!container) return null
+            for (const id of sourceIds) {
+                const row = container.querySelector<HTMLElement>(
+                    `:scope > [data-hapi-source-message-ids~="${CSS.escape(id)}"]`
+                )
+                if (row) return row
+            }
+            return null
+        }
+        for (let attempt = 0; attempt < MAX_NAVIGATION_LOAD_ATTEMPTS; attempt += 1) {
+            const row = locate()
+            if (!row) return
+            let previous = row.previousElementSibling
+            while (previous && previous.getAttribute('data-hapi-message-role') !== 'user') {
+                previous = previous.previousElementSibling
+            }
+            if (previous instanceof HTMLElement) {
+                scrollRowIntoView(previous)
+                return
+            }
+            if (!hasMoreMessagesRef.current) {
+                // No user message before this response (e.g. a system turn):
+                // the conversation start is the closest sensible target.
+                const first = messagesRef.current?.firstElementChild
+                if (first instanceof HTMLElement) scrollRowIntoView(first)
+                return
+            }
+            // Keep the clicked response in place while older rows are prepended.
+            takeViewportForNavigation()
+            await loadOlderForNavigation()
+        }
+    }, [findMessageRow, loadOlderForNavigation, scrollRowIntoView, takeViewportForNavigation])
+
+    const navigateToNextResponse = useCallback((messageElementId: string): void => {
+        const row = findMessageRow(messageElementId)
+        if (!row) return
+        let next = row.nextElementSibling
+        while (next && next.getAttribute('data-hapi-message-role') !== 'assistant') {
+            next = next.nextElementSibling
+        }
+        if (next instanceof HTMLElement) {
+            scrollRowIntoView(next)
+            return
+        }
+        // No later response yet: the end of the conversation is where it will appear.
+        scrollToBottom()
+    }, [findMessageRow, scrollRowIntoView, scrollToBottom])
+
+    const navigateToConversationStart = useCallback(async (): Promise<void> => {
+        takeViewportForNavigation()
+        for (let attempt = 0; attempt < MAX_NAVIGATION_LOAD_ATTEMPTS && hasMoreMessagesRef.current; attempt += 1) {
+            takeViewportForNavigation()
+            if (await loadOlderForNavigation() === 'done') break
+        }
+        const viewport = viewportRef.current
+        if (!viewport) return
+        takeViewportForNavigation()
+        // Instant on purpose: a long smooth scroll can pass "at bottom"
+        // states and flip the window back to tail mode, dropping the
+        // history that was just loaded.
+        viewport.scrollTo({ top: 0, behavior: 'auto' })
+    }, [loadOlderForNavigation, takeViewportForNavigation])
+
     useEffect(() => {
         if (searchTargetHistoryLockRef.current) {
             clearCoverageCheckTimer()
@@ -2979,7 +3089,10 @@ export function HappyThread(props: {
         onRewindConversation: props.onRewindConversation,
         onShareTurn: handleShareTurn,
         onNestedScrollFollowChange: handleNestedScrollFollowChange,
-        loadOlderMessagesPreservingScroll: loadOlderFromConsumer
+        loadOlderMessagesPreservingScroll: loadOlderFromConsumer,
+        onNavigateToTurnInput: navigateToTurnInput,
+        onNavigateToNextResponse: navigateToNextResponse,
+        onNavigateToConversationStart: navigateToConversationStart
     })
     const hasContinuePlan = Boolean(props.onContinuePlan)
     const hasRetryMessage = Boolean(props.onRetryMessage)
@@ -3010,7 +3123,10 @@ export function HappyThread(props: {
         isSyncingTail: props.isSyncingTail,
         isLoadingMoreMessages: props.isLoadingMoreMessages,
         onNestedScrollFollowChange: stableCallbacks.onNestedScrollFollowChange,
-        loadOlderMessagesPreservingScroll: stableCallbacks.loadOlderMessagesPreservingScroll
+        loadOlderMessagesPreservingScroll: stableCallbacks.loadOlderMessagesPreservingScroll,
+        onNavigateToTurnInput: stableCallbacks.onNavigateToTurnInput,
+        onNavigateToNextResponse: stableCallbacks.onNavigateToNextResponse,
+        onNavigateToConversationStart: stableCallbacks.onNavigateToConversationStart
     }), [
         props.api, props.sessionId, props.metadata, terminalToolDisplayMode, showSessionSummaryInChat,
         inputTranslation.enabled, props.disabled, stableCallbacks, codexPlanProposalId,

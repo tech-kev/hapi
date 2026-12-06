@@ -62,6 +62,9 @@ export function HappyAssistantMessage() {
     const turnCount = useAuiState(({ message }) => (message.metadata.custom as Partial<HappyChatMessageMetadata> | undefined)?.turnCount)
     const roundSummary = useAuiState(({ message }) => (message.metadata.custom as Partial<HappyChatMessageMetadata> | undefined)?.roundSummary)
 
+    // Primitive selector: flips only on the rows at the end of the thread.
+    const isLastMessage = useAuiState(({ message }) => message.isLast)
+
     const metadata = { durationMs, usage, model: messageModel ?? null, turnCount, roundSummary }
 
     const historyLocked = isConversationHistoryBlocked(ctx.metadata)
@@ -112,6 +115,12 @@ export function HappyAssistantMessage() {
                     : showHistoricalFork
                         ? () => ctx.onForkConversation!(historicalForkLocalId!)
                         : undefined}
+                onJumpToConversationStart={ctx.onNavigateToConversationStart
+                    ? () => ctx.onNavigateToConversationStart!() : undefined}
+                onJumpToTurnInput={ctx.onNavigateToTurnInput
+                    ? () => ctx.onNavigateToTurnInput!(elementId) : undefined}
+                onJumpToNextResponse={ctx.onNavigateToNextResponse && !isLastMessage
+                    ? () => ctx.onNavigateToNextResponse!(elementId) : undefined}
             />
         </MessagePrimitive.Root>
     )

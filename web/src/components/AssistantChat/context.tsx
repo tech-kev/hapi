@@ -40,6 +40,10 @@ export type HappyChatContextValue = {
     isLoadingMoreMessages: boolean
     onNestedScrollFollowChange?: (followLatest: boolean) => void
     loadOlderMessagesPreservingScroll: () => Promise<OlderHistoryLoadResult>
+    /** Response navigation (SOF-67); takes the anchor id of the assistant row. */
+    onNavigateToTurnInput?: (messageElementId: string) => Promise<void>
+    onNavigateToNextResponse?: (messageElementId: string) => void
+    onNavigateToConversationStart?: () => Promise<void>
 }
 
 const HappyChatContext = createContext<HappyChatContextValue | null>(null)
