@@ -921,7 +921,6 @@
     <string name="chat_quota_stale_since">Данные на %1$s, последний запрос не удался</string>
     <string name="chat_quota_close">Закрыть</string>
     <string name="chat_background_tasks_title">Фоновые задачи</string>
-    <string name="chat_background_tasks_none">Фоновых задач нет.</string>
     <string name="chat_background_task_stop">Остановить</string>
     <string name="chat_background_task_stopping">Остановка…</string>
     <string name="chat_background_task_stop_failed">Не удалось остановить: %1$s</string>
@@ -944,6 +943,34 @@
     <string name="chat_copy_reference">Копировать ссылку</string>
     <string name="chat_reference_copied">Ссылка скопирована</string>
     <plurals name="chat_background_tasks_running">
+        <item quantity="one">%1$d фоновая задача</item>
+        <item quantity="few">%1$d фоновые задачи</item>
+        <item quantity="many">%1$d фоновых задач</item>
+        <item quantity="other">%1$d фоновой задачи</item>
+    </plurals>
+    <!-- Live session status panel (SOF-72, web SessionStatusPanel) -->
+    <string name="session_status_title">Статус сессии</string>
+    <string name="session_status_goal">Цель</string>
+    <string name="session_status_tasks">Задачи</string>
+    <string name="session_status_subagents">Подагенты</string>
+    <string name="session_status_goal_active">Активна</string>
+    <string name="session_status_goal_paused">Приостановлена</string>
+    <string name="session_status_goal_budget_limited">Ограничена</string>
+    <string name="session_status_goal_usage_limited">Ограничена по расходу</string>
+    <string name="session_status_goal_blocked">Заблокирована</string>
+    <string name="session_status_goal_complete">Завершена</string>
+    <string name="session_status_subagent_running">Выполняется</string>
+    <string name="session_status_subagent_waiting">Ожидание</string>
+    <string name="session_status_subagent_error">Ошибка</string>
+    <string name="session_status_task_empty">(пусто)</string>
+    <string name="session_status_summary_tasks">Задачи %1$d/%2$d</string>
+    <plurals name="session_status_summary_subagents">
+        <item quantity="one">%1$d подагент</item>
+        <item quantity="few">%1$d подагента</item>
+        <item quantity="many">%1$d подагентов</item>
+        <item quantity="other">%1$d подагента</item>
+    </plurals>
+    <plurals name="session_status_summary_terminals">
         <item quantity="one">%1$d фоновая задача</item>
         <item quantity="few">%1$d фоновые задачи</item>
         <item quantity="many">%1$d фоновых задач</item>

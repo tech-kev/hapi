@@ -47,6 +47,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -58,6 +59,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -137,7 +139,9 @@ internal fun ChatScreen(
     val backgroundTaskStops by viewModel.backgroundTaskStopStates.collectAsState()
     val hubSettings by viewModel.hubSettings.collectAsState()
     var quotaDialogOpen by remember { mutableStateOf(false) }
-    var backgroundTasksOpen by remember { mutableStateOf(false) }
+    // Live status panel (SOF-72): collapsed by default, survives rotation.
+    var statusPanelExpanded by rememberSaveable { mutableStateOf(false) }
+    var focusTerminalsRequest by remember { mutableIntStateOf(0) }
     val toolbarHeight = maxOf(64.dp, with(LocalDensity.current) { 24.sp.toDp() + 16.sp.toDp() } + 16.dp)
     var configSheetOpen by remember { mutableStateOf(false) }
     var renameDialogOpen by remember { mutableStateOf(false) }
@@ -365,7 +369,11 @@ internal fun ChatScreen(
                         quota = quota,
                         backgroundTasks = backgroundTasks,
                         onOpenQuota = { quotaDialogOpen = true },
-                        onOpenBackgroundTasks = { backgroundTasksOpen = true },
+                        onOpenBackgroundTasks = {
+                            // The task list with "Beenden" lives in the status panel.
+                            statusPanelExpanded = true
+                            focusTerminalsRequest += 1
+                        },
                     )
                     QueuedMessagesBar(
                         rows = queuedRows,
@@ -404,11 +412,33 @@ internal fun ChatScreen(
             LocalMarkdownLinkHandler provides rememberChatLinkHandler(onOpenFile = onOpenFile),
             LocalChatInteractions provides interactions,
         ) {
+            // The expanded status panel never takes more than half of the
+            // space left between the bars (keyboard included), capped at 24rem.
+            var contentHeightPx by remember { mutableIntStateOf(0) }
+            val density = LocalDensity.current
+            val statusBodyMax = if (contentHeightPx > 0) {
+                minOf(with(density) { (contentHeightPx * 0.5f).toDp() }, SessionStatusBodyMaxHeight)
+            } else {
+                SessionStatusBodyMaxHeight
+            }
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(padding),
+                    .padding(padding)
+                    .onSizeChanged { contentHeightPx = it.height },
             ) {
+                state.sessionStatus?.let { status ->
+                    SessionStatusPanel(
+                        status = status,
+                        expanded = statusPanelExpanded,
+                        onExpandedChange = { statusPanelExpanded = it },
+                        stopStates = backgroundTaskStops,
+                        onStopTask = viewModel::stopBackgroundTask,
+                        bodyMaxHeight = statusBodyMax,
+                        focusTerminalsRequest = focusTerminalsRequest,
+                        onFocusTerminalsHandled = { focusTerminalsRequest = 0 },
+                    )
+                }
                 Box(modifier = Modifier.weight(1f)) {
                     when {
                         state.isInitialLoading -> InitialLoading()
@@ -451,14 +481,6 @@ internal fun ChatScreen(
     }
     if (quotaDialogOpen && quota.buckets.isNotEmpty()) {
         QuotaDetailsDialog(quota = quota, onDismiss = { quotaDialogOpen = false })
-    }
-    if (backgroundTasksOpen) {
-        BackgroundTasksSheet(
-            tasks = backgroundTasks,
-            stopStates = backgroundTaskStops,
-            onStop = viewModel::stopBackgroundTask,
-            onDismiss = { backgroundTasksOpen = false },
-        )
     }
     if (configSheetOpen) {
         SessionConfigSheet(

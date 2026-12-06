@@ -2306,6 +2306,10 @@ class ChatViewModelInteractionTest {
         val harness = InteractionHarness(this, running)
         harness.viewModel.start()
         harness.viewModel.backgroundTasks.first { it == tasks }
+        // The live status panel (SOF-72) lists the same tasks for "Beenden".
+        val status = harness.viewModel.uiState.first { it.sessionStatus != null }.sessionStatus!!
+        assertEquals(listOf("bg-1"), status.terminals.map { it.id })
+        assertEquals("npm test", status.terminals.single().command)
 
         harness.api.stopTaskFailure = ApiError.from(502, "<html>Bad gateway</html>")
         harness.viewModel.stopBackgroundTask("bg-1")
@@ -2321,6 +2325,22 @@ class ChatViewModelInteractionTest {
         // At rest the list is empty even if a stale snapshot lingers.
         harness.sessionStore.setDetail(running.copy(active = false))
         harness.viewModel.backgroundTasks.first { it.isEmpty() }
+        harness.viewModel.uiState.first { it.sessionStatus == null }
+    }
+
+    @Test
+    fun `todos on the session feed the live status panel`() = runTest {
+        val todos = listOf(
+            app.hapi.protocol.wire.TodoItem(content = "Write tests", status = "completed"),
+            app.hapi.protocol.wire.TodoItem(content = "Ship", status = "in_progress"),
+        )
+        val harness = InteractionHarness(this, detail().copy(todos = todos))
+        harness.viewModel.start()
+
+        val status = harness.viewModel.uiState.first { it.sessionStatus != null }.sessionStatus!!
+        assertEquals(todos, status.tasks)
+        assertEquals(1, status.completedTaskCount)
+        assertTrue(status.terminals.isEmpty())
     }
 
     @Test

@@ -10,14 +10,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -42,14 +37,17 @@ import app.hapi.companion.feature.chat.quota.ChatQuota
 import app.hapi.companion.feature.chat.quota.QuotaTone
 import app.hapi.companion.ui.theme.HapiTypography
 import app.hapi.companion.ui.theme.hapi
-import app.hapi.protocol.wire.AgentQuotaBucket
+import app.hapi.protocol.chat.SessionStatusTerminal
+import app.hapi.protocol.chat.elapsedSince
 import app.hapi.protocol.wire.BackgroundTask
+import app.hapi.protocol.wire.AgentQuotaBucket
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 /**
  * One caption line above the composer (web `StatusBar` twin, SOF-99): the
- * running background tasks on the left (tap → list with "Beenden"), the plan
+ * running background tasks on the left (tap → live status panel with
+ * "Beenden", SOF-72), the plan
  * quota on the right (`5h 42% (2h13m) · 7d 10%`, tap → details). Renders
  * nothing when neither is known, so a quiet chat loses no transcript line.
  */
@@ -178,84 +176,42 @@ private fun QuotaBucketRow(bucket: AgentQuotaBucket, now: Long) {
 }
 
 /**
- * The running background tasks with "Beenden" per row (SOF-49, web
- * `BackgroundTasksPopover`). Kept free of chat state so the later live
- * status panel (SOF-72) can host the same list.
+ * One running background task with "Beenden" (SOF-49, web
+ * `BackgroundTasksPopover` row): command, then type · cwd · elapsed, and a
+ * short error line when the last stop failed. Hosted by the live status
+ * panel's background section (SOF-72).
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun BackgroundTasksSheet(
-    tasks: List<BackgroundTask>,
-    stopStates: Map<String, BackgroundTaskStopState>,
-    onStop: (String) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        BackgroundTaskList(
-            tasks = tasks,
-            stopStates = stopStates,
-            onStop = onStop,
-            modifier = Modifier.padding(bottom = 24.dp),
-        )
-    }
-}
-
-/** Reusable body of [BackgroundTasksSheet]: title + one row per task. */
-@Composable
-internal fun BackgroundTaskList(
-    tasks: List<BackgroundTask>,
-    stopStates: Map<String, BackgroundTaskStopState>,
-    onStop: (String) -> Unit,
+internal fun BackgroundTaskRow(
+    task: SessionStatusTerminal,
+    nowMs: Long,
+    stopState: BackgroundTaskStopState?,
+    onStop: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier = modifier.fillMaxWidth()) {
-        Text(
-            text = stringResource(R.string.chat_background_tasks_title),
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.hapi.hint,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
-        )
-        if (tasks.isEmpty()) {
-            Text(
-                text = stringResource(R.string.chat_background_tasks_none),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.hapi.hint,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
-            )
-        }
-        Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-            tasks.forEachIndexed { index, task ->
-                if (index > 0) HorizontalDivider(color = MaterialTheme.hapi.divider)
-                BackgroundTaskRow(
-                    task = task,
-                    stopState = stopStates[task.id],
-                    onStop = { onStop(task.id) },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun BackgroundTaskRow(task: BackgroundTask, stopState: BackgroundTaskStopState?, onStop: () -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 10.dp)
             .testTag("background-task-row"),
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = task.description.ifBlank { task.type },
+                text = task.command,
                 style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = stringResource(backgroundTaskTypeLabel(task.type)),
+                text = listOfNotNull(
+                    stringResource(backgroundTaskTypeLabel(task.type)),
+                    task.cwd,
+                    elapsedSince(task.startedAt, nowMs),
+                ).joinToString(" · "),
                 style = HapiTypography.caption,
                 color = MaterialTheme.hapi.hint,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
             stopState?.error?.let { error ->
                 Text(

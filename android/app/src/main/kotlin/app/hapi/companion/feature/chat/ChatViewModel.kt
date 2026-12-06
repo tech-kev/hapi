@@ -44,12 +44,14 @@ import app.hapi.protocol.catalog.PermissionModes
 import app.hapi.protocol.chat.ChatBlock
 import app.hapi.protocol.chat.ConversationOutlineItem
 import app.hapi.protocol.chat.NormalizedMessage
+import app.hapi.protocol.chat.SessionStatusData
 import app.hapi.protocol.chat.ToolGroupBlock
 import app.hapi.protocol.chat.ToolCallBlock
 import app.hapi.protocol.chat.ToolGroupingOptions
 import app.hapi.protocol.chat.VisibleChatBlock
 import app.hapi.protocol.chat.aggregateResponseGroups
 import app.hapi.protocol.chat.buildConversationOutline
+import app.hapi.protocol.chat.buildSessionStatusData
 import app.hapi.protocol.chat.buildVisibleChatBlocks
 import app.hapi.protocol.chat.getInputStringAny
 import app.hapi.protocol.chat.normalizeDecryptedMessage
@@ -194,6 +196,12 @@ data class ChatUiState(
      * transcript rows are keyed by, so it stays scroll-addressable.
      */
     val conversationOutline: List<ConversationOutlineItem> = emptyList(),
+    /**
+     * Live status panel (SOF-72): goal, todos, subagents and running
+     * background tasks, or null when the session has none. Derived from the
+     * reduced block tree before projection strips tool results and children.
+     */
+    val sessionStatus: SessionStatusData? = null,
 )
 
 /** Composer bar state (M3a). */
@@ -773,12 +781,8 @@ class ChatViewModel(
     val backgroundTasks: StateFlow<List<BackgroundTask>> = combine(
         sessionStore.sessionDetail(sessionId),
         summaryFlow(),
-    ) { detail, summary ->
-        val active = detail?.active ?: summary?.active ?: false
-        val tasks = detail?.backgroundTasks.orEmpty()
-        val count = detail?.backgroundTaskCount ?: summary?.backgroundTaskCount ?: tasks.size
-        if (active && count > 0) tasks else emptyList()
-    }.stateIn(scope, SharingStarted.Eagerly, emptyList())
+    ) { detail, summary -> liveBackgroundTasks(detail, summary) }
+        .stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     /** Per-task stop progress / short error for the background-task list. */
     val backgroundTaskStopStates: StateFlow<Map<String, BackgroundTaskStopState>> = backgroundTaskStops.asStateFlow()
@@ -2705,6 +2709,14 @@ class ChatViewModel(
         // renders; user blocks survive projection untouched, so every
         // entry's target block keeps its row and position in the list.
         val outlineItems = buildConversationOutline(reduced.blocks)
+        // Before projection: the visible blocks below drop tool results and
+        // children, but the status derivation needs both (web parity).
+        val sessionStatus = buildSessionStatusData(
+            goal = reduced.latestGoal,
+            tasks = inputs.detail?.todos,
+            blocks = reduced.blocks,
+            backgroundTasks = liveBackgroundTasks(inputs.detail, inputs.summary),
+        )
         val visibleBlocks = buildVisibleChatBlocks(
             filterEmptyReasoning(reduced.blocks),
             ToolGroupingOptions(hasMoreMessages = window.hasMore, previousGroups = previousGroups),
@@ -2763,6 +2775,7 @@ class ChatViewModel(
             renderedReadState = SessionReadState.merge(inputs.detail?.readState, inputs.summary?.readState),
             contextUsage = contextUsage,
             conversationOutline = outlineItems,
+            sessionStatus = sessionStatus,
         )
     }
 

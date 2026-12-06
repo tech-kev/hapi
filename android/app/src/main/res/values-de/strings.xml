@@ -907,7 +907,6 @@
     <string name="chat_quota_stale_since">Stand: %1$s, letzte Abfrage fehlgeschlagen</string>
     <string name="chat_quota_close">Schließen</string>
     <string name="chat_background_tasks_title">Hintergrund-Tasks</string>
-    <string name="chat_background_tasks_none">Keine Hintergrund-Tasks aktiv.</string>
     <string name="chat_background_task_stop">Beenden</string>
     <string name="chat_background_task_stopping">Wird beendet…</string>
     <string name="chat_background_task_stop_failed">Beenden fehlgeschlagen: %1$s</string>
@@ -932,5 +931,29 @@
     <plurals name="chat_background_tasks_running">
         <item quantity="one">%1$d Hintergrund-Task läuft</item>
         <item quantity="other">%1$d Hintergrund-Tasks laufen</item>
+    </plurals>
+    <!-- Live session status panel (SOF-72, web SessionStatusPanel) -->
+    <string name="session_status_title">Session-Status</string>
+    <string name="session_status_goal">Ziel</string>
+    <string name="session_status_tasks">Aufgaben</string>
+    <string name="session_status_subagents">Subagents</string>
+    <string name="session_status_goal_active">Aktiv</string>
+    <string name="session_status_goal_paused">Pausiert</string>
+    <string name="session_status_goal_budget_limited">Begrenzt</string>
+    <string name="session_status_goal_usage_limited">Nutzung begrenzt</string>
+    <string name="session_status_goal_blocked">Blockiert</string>
+    <string name="session_status_goal_complete">Erledigt</string>
+    <string name="session_status_subagent_running">Läuft</string>
+    <string name="session_status_subagent_waiting">Wartet</string>
+    <string name="session_status_subagent_error">Fehler</string>
+    <string name="session_status_task_empty">(leer)</string>
+    <string name="session_status_summary_tasks">Aufgaben %1$d/%2$d</string>
+    <plurals name="session_status_summary_subagents">
+        <item quantity="one">%1$d Subagent</item>
+        <item quantity="other">%1$d Subagents</item>
+    </plurals>
+    <plurals name="session_status_summary_terminals">
+        <item quantity="one">%1$d Hintergrund-Task</item>
+        <item quantity="other">%1$d Hintergrund-Tasks</item>
     </plurals>
 </resources>

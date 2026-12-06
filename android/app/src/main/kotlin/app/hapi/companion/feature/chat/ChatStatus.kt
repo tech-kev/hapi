@@ -1,6 +1,9 @@
 package app.hapi.companion.feature.chat
 
 import app.hapi.protocol.wire.AgentQuotaBucket
+import app.hapi.protocol.wire.BackgroundTask
+import app.hapi.protocol.wire.Session
+import app.hapi.protocol.wire.SessionSummary
 
 /**
  * Plan quota for the chat status line and the schedule picker (SOF-99, web
@@ -31,3 +34,15 @@ data class BackgroundTaskStopState(
     /** Short error line from the hub; never a raw body. */
     val error: String? = null,
 )
+
+/**
+ * Claude's running background tasks (SOF-49) while the session is live;
+ * empty at rest, even when a stale snapshot lingers on the record. Feeds both
+ * the status line and the live status panel (SOF-72).
+ */
+internal fun liveBackgroundTasks(detail: Session?, summary: SessionSummary?): List<BackgroundTask> {
+    val active = detail?.active ?: summary?.active ?: false
+    val tasks = detail?.backgroundTasks.orEmpty()
+    val count = detail?.backgroundTaskCount ?: summary?.backgroundTaskCount ?: tasks.size
+    return if (active && count > 0) tasks else emptyList()
+}

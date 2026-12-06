@@ -907,7 +907,6 @@
     <string name="chat_quota_stale_since">As of %1$s, the last query failed</string>
     <string name="chat_quota_close">Close</string>
     <string name="chat_background_tasks_title">Background tasks</string>
-    <string name="chat_background_tasks_none">No background tasks running.</string>
     <string name="chat_background_task_stop">Stop</string>
     <string name="chat_background_task_stopping">Stopping…</string>
     <string name="chat_background_task_stop_failed">Could not stop: %1$s</string>
@@ -932,5 +931,29 @@
     <plurals name="chat_background_tasks_running">
         <item quantity="one">%1$d background task running</item>
         <item quantity="other">%1$d background tasks running</item>
+    </plurals>
+    <!-- Live session status panel (SOF-72, web SessionStatusPanel) -->
+    <string name="session_status_title">Session status</string>
+    <string name="session_status_goal">Goal</string>
+    <string name="session_status_tasks">Tasks</string>
+    <string name="session_status_subagents">Subagents</string>
+    <string name="session_status_goal_active">Active</string>
+    <string name="session_status_goal_paused">Paused</string>
+    <string name="session_status_goal_budget_limited">Limited</string>
+    <string name="session_status_goal_usage_limited">Usage limited</string>
+    <string name="session_status_goal_blocked">Blocked</string>
+    <string name="session_status_goal_complete">Complete</string>
+    <string name="session_status_subagent_running">Running</string>
+    <string name="session_status_subagent_waiting">Waiting</string>
+    <string name="session_status_subagent_error">Error</string>
+    <string name="session_status_task_empty">(empty)</string>
+    <string name="session_status_summary_tasks">Tasks %1$d/%2$d</string>
+    <plurals name="session_status_summary_subagents">
+        <item quantity="one">%1$d subagent</item>
+        <item quantity="other">%1$d subagents</item>
+    </plurals>
+    <plurals name="session_status_summary_terminals">
+        <item quantity="one">%1$d background task</item>
+        <item quantity="other">%1$d background tasks</item>
     </plurals>
 </resources>
