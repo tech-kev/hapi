@@ -20,6 +20,7 @@ import type {
     PermissionMode,
     Session,
     PiModelSummary,
+    SessionContentMatch,
     SlashCommand
 } from '@/types/api'
 import type { ChatBlock, NormalizedMessage } from '@/chat/types'
@@ -106,6 +107,7 @@ import { useConciseChatMode } from '@/hooks/useConciseChatMode'
 import { useSessionActions } from '@/hooks/mutations/useSessionActions'
 import { useClaudeModels } from '@/hooks/queries/useClaudeModels'
 import { queryKeys } from '@/lib/query-keys'
+import { SessionSearchPanel } from '@/components/SessionSearchPanel'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { ForkPreviewDialog } from '@/components/AssistantChat/ForkPreviewDialog'
 import { useForkFlow } from '@/hooks/useForkFlow'
@@ -1475,6 +1477,58 @@ function SessionChatInner(props: SessionChatProps) {
         setOutlineOpen((open) => !open)
     }, [])
 
+    // In-session full-text search (SOF-68). A picked match reuses the
+    // route-level message target (same path as a sidebar content-search hit):
+    // HappyThread pages in older history until the message renders, scrolls
+    // to it, highlights the phrase and offers prev/next for the same query.
+    const [searchOpen, setSearchOpen] = useState(false)
+    const [searchFocusRequest, setSearchFocusRequest] = useState(0)
+    const handleToggleSearch = useCallback(() => {
+        setSearchOpen((open) => !open)
+        setSearchFocusRequest((request) => request + 1)
+    }, [])
+    const closeSearch = useCallback(() => setSearchOpen(false), [])
+    const searchTextRef = useRef('')
+    const handleSearchTextChange = useCallback((text: string) => {
+        searchTextRef.current = text
+    }, [])
+    const handleSearchSelect = useCallback((match: SessionContentMatch, query: string) => {
+        setSearchOpen(false)
+        if (filesPanelOpen && closeFilesPanel) closeFilesPanel()
+        // The prev/next bar caches matches per query; this pick may follow
+        // live changes (new output, rewinds), so let it load fresh.
+        void queryClient.invalidateQueries({
+            queryKey: queryKeys.sessionContentSearch(props.session.id, query),
+            exact: true,
+        })
+        void navigate({
+            to: '/sessions/$sessionId',
+            params: { sessionId: props.session.id },
+            search: (previous: { sidebar?: 'hidden' }) => ({
+                ...(previous.sidebar === 'hidden' ? { sidebar: 'hidden' as const } : {}),
+                messageId: match.messageId,
+                messageQuery: query,
+            }),
+            replace: true,
+            ...PRESERVE_SESSION_SIDEBAR_SCROLL,
+        })
+    }, [closeFilesPanel, filesPanelOpen, navigate, props.session.id, queryClient])
+    const { search: searchShortcut } = useChatShortcuts()
+    useEffect(() => {
+        const onKeyDown = (e: globalThis.KeyboardEvent) => {
+            if (!isChatShortcutEvent(e) || !matchesChatShortcut(e, searchShortcut)) return
+            if (!isGlobalChatShortcutInScope(e)) return
+            const inSearchPanel = e.target instanceof Element
+                && e.target.closest('[data-testid="session-search-panel"]') !== null
+            if (!inSearchPanel && isScratchlistHotkeyBlockedTarget(e.target)) return
+            e.preventDefault()
+            setSearchOpen(true)
+            setSearchFocusRequest((request) => request + 1)
+        }
+        window.addEventListener('keydown', onKeyDown)
+        return () => window.removeEventListener('keydown', onKeyDown)
+    }, [searchShortcut])
+
     const handleViewTerminal = useCallback(() => {
         navigate({
             to: '/sessions/$sessionId/terminal',
@@ -1674,6 +1728,8 @@ function SessionChatInner(props: SessionChatProps) {
                 filesActive={filesPanelOpen}
                 onToggleOutline={handleToggleOutline}
                 outlineActive={outlineOpen}
+                onToggleSearch={handleToggleSearch}
+                searchActive={searchOpen}
                 onToggleConciseView={() => setConciseChatMode(!conciseChatMode)}
                 conciseViewActive={conciseChatMode}
                 onToggleTerminal={canViewAgentTerminal ? () => setTerminalVisible(v => !v) : undefined}
@@ -1697,6 +1753,21 @@ function SessionChatInner(props: SessionChatProps) {
                     )
                 }}
             />
+
+            {searchOpen ? (
+                <div className="relative z-40 h-0">
+                    <SessionSearchPanel
+                        api={props.api}
+                        sessionId={props.session.id}
+                        contentVersion={props.messagesVersion}
+                        focusRequest={searchFocusRequest}
+                        initialText={searchTextRef.current}
+                        onTextChange={handleSearchTextChange}
+                        onSelect={handleSearchSelect}
+                        onClose={closeSearch}
+                    />
+                </div>
+            ) : null}
 
             {sessionStatus ? <SessionStatusPanel data={sessionStatus} /> : null}
 

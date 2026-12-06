@@ -47,7 +47,7 @@ Source: `hub/src/web/routes/sessions.ts`; shapes `SessionSchema` (`shared/src/sc
 | `GET /api/sessions` | Query: `limit?` (1–500), `order?=updatedAt` | `{sessions: (SessionSummary & {futureScheduledMessageCount, nextScheduledAt})[], serverTime: number}` — Hub epoch milliseconds at response time; use this clock to age job heartbeats. |
 | `GET /api/sessions/content-search` | Query: `query`, `limit?` (1–100, default 50), repeated `sessionId?` to scope | `SessionContentSearchResponse` `{results: [{session: SessionSummary, match}], hasPotentiallyIncompleteResults}` — message-text search across sessions |
 | `POST /api/sessions/content-search` | `{query, limit?, sessionIds?: string[]}` | Same as `GET`; use for long `sessionIds` scopes (`413` above the body limit) |
-| `GET /api/sessions/:id/content-search` | Query: `query`, `limit?` (1–1000) | `SessionContentMatchesResponse` `{matches, total, hasPotentiallyIncompleteResults}` — matches inside one session; empty `query` returns no matches |
+| `GET /api/sessions/:id/content-search` | Query: `query`, `limit?` (1–1000, default 500), `order?` (`recent` default, `relevance`; anything else → `400`) | `SessionContentMatchesResponse` `{matches, total, hasPotentiallyIncompleteResults}` — matches inside one session; empty `query` returns no matches. See [in-session search](#in-session-search) |
 | `PUT /api/sessions/:id/read-state` | `{type: "read", readRevision, expectedVersion}` or `{type: "unread", expectedVersion}` | `{status, contentRevision, readState}`; see [Read state](./read-state.md) |
 | `POST /api/sessions/:id/viewed` | — | `{ok: true}` — the transcript tail is on screen (once per opening/return to foreground) or the user marked the session read; lets the hub withdraw phone notifications. No state change; see [Read state](./read-state.md#notification-withdrawal) |
 | `GET /api/sessions/:id` | — | `{session: Session}` (full record incl. `metadata`, `agentState`, `todos`, versions) |
@@ -70,6 +70,32 @@ the `content-search` routes above. List badges come from
 `SessionSummary.pendingRequestsCount` (authoritative total) and
 `pendingRequests` (capped at 5, oldest-first) — do not derive counts from
 `pendingRequests.length`.
+
+#### In-session search
+
+`GET /api/sessions/:id/content-search` searches the derived message index
+(`message_content_search*`, maintained by the hub on every insert, update,
+delete, rewind, merge and session delete). Indexed text is what the chat
+shows as prose: user messages and assistant text. Tool calls, tool output,
+reasoning, sidechains and still-queued prompts (until delivered) are not
+indexed. Each indexed message is bounded (head + tail, 32 768 characters);
+`truncated` on a match and `hasPotentiallyIncompleteResults` report that.
+
+- The query is one phrase (case-insensitive, whitespace collapsed), at least
+  2 characters, at most 200 (`400` above). Queries of 3+ characters use the
+  FTS5 trigram index; 2-character queries use a bigram side index.
+- `order=recent` (default) returns matches newest first (`seq` descending);
+  the Web uses it for prev/next between matches.
+- `order=relevance` ranks with FTS5 `bm25` (2-character queries: number of
+  occurrences), ties newest first. The Web search panel (header magnifier,
+  Ctrl/Cmd+Shift+F) uses it with `limit=50`.
+- `total` counts all matches, also beyond `limit`. Each match has
+  `messageId` (the stored message to jump to), `role` (`user`|`assistant`),
+  `seq`, `createdAt` (epoch ms) and a plain-text `snippet` around the hit.
+- Jumping: `GET /api/sessions/:id/messages/:messageId/context` returns a window around `messageId`
+  (`null` when it is gone); then highlight `query` in it. A match can
+  disappear between search and jump (rewind, deletion); treat a missing
+  message as "no longer available" and search again.
 
 ### Sessions — lifecycle
 

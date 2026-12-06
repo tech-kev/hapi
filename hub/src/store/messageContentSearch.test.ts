@@ -574,6 +574,47 @@ describe('message content search', () => {
         expect(result.matches.map((match) => match.sessionId)).toEqual([session.id, session.id])
     })
 
+    it('ranks in-session matches by relevance on request', () => {
+        const store = new Store(':memory:')
+        const session = makeSession(store, 'relevance-search')
+        const strong = store.messages.addMessage(session.id, {
+            role: 'user',
+            content: { type: 'text', text: 'deploy deploy deploy' }
+        })
+        const weak = store.messages.addMessage(session.id, {
+            role: 'agent',
+            content: {
+                type: 'codex',
+                data: {
+                    type: 'message',
+                    message: `A long answer that mentions deploy only once among ${'filler words '.repeat(40)}`
+                }
+            }
+        })
+        const newest = store.messages.addMessage(session.id, {
+            role: 'user',
+            content: { type: 'text', text: `deploy once, then ${'more filler '.repeat(20)}` }
+        })
+
+        const recent = store.messages.searchContentInSession('deploy', 'default', session.id)
+        expect(recent.matches.map((match) => match.messageId)).toEqual([newest.id, weak.id, strong.id])
+
+        const ranked = store.messages.searchContentInSession('deploy', 'default', session.id, 50, 'relevance')
+        expect(ranked.total).toBe(3)
+        expect(ranked.matches[0]?.messageId).toBe(strong.id)
+        expect(ranked.matches[0]?.snippet).toBe('deploy deploy deploy')
+        // Relevance snippets carry readable context around the hit.
+        const weakSnippet = ranked.matches.find((match) => match.messageId === weak.id)?.snippet ?? ''
+        expect(weakSnippet).toContain('mentions deploy only once among filler')
+        expect(ranked.matches.map((match) => match.messageId).sort()).toEqual([strong.id, weak.id, newest.id].sort())
+
+        // Two-character queries use the short index and rank by occurrences.
+        const short = store.messages.searchContentInSession('de', 'default', session.id, 50, 'relevance')
+        expect(short.matches[0]?.messageId).toBe(strong.id)
+        expect(short.matches.map((match) => match.snippet).every((snippet) => snippet.toLowerCase().includes('de')))
+            .toBe(true)
+    })
+
     it('collapses streamed assistant snapshots to the latest rendered message', () => {
         const store = new Store(':memory:')
         const session = makeSession(store, 'streamed-content-search')

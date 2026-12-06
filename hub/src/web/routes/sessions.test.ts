@@ -2114,6 +2114,38 @@ describe('sessions routes', () => {
         })
     })
 
+    it('passes the in-session search order through and rejects unknown orders', async () => {
+        const session = createSession({ id: 'content-session-order' })
+        const orders: unknown[] = []
+        const engine = {
+            resolveSessionAccess: (sessionId: string) => ({ ok: true as const, sessionId, session }),
+            searchSessionContentMatches: (
+                _query: string,
+                _namespace: string,
+                _sessionId: string,
+                _limit: number,
+                order: unknown
+            ) => {
+                orders.push(order)
+                return { total: 0, matches: [], hasPotentiallyIncompleteResults: false }
+            }
+        } as unknown as Partial<SyncEngine>
+        const app = new Hono<WebAppEnv>()
+        app.use('*', async (c, next) => {
+            c.set('namespace', 'default')
+            await next()
+        })
+        app.route('/api', createSessionsRoutes(() => engine as SyncEngine))
+
+        const base = `/api/sessions/${session.id}/content-search?query=needle`
+        expect((await app.request(`${base}&order=relevance`)).status).toBe(200)
+        expect((await app.request(base)).status).toBe(200)
+        const invalid = await app.request(`${base}&order=bogus`)
+        expect(invalid.status).toBe(400)
+        expect(await invalid.json()).toEqual({ error: 'Invalid order' })
+        expect(orders).toEqual(['relevance', 'recent'])
+    })
+
     it('order=updatedAt truncates newest-first including inactive peers', async () => {
         const sessions = [
             createSession({ id: 'old-active', active: true, updatedAt: 10 }),

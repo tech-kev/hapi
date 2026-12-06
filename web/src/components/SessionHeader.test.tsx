@@ -188,6 +188,29 @@ describe('SessionHeader', () => {
         expect(onToggleTerminal).toHaveBeenCalledOnce()
     })
 
+    it('renders and toggles the in-session search control', () => {
+        const onToggleSearch = vi.fn()
+        render(
+            <QueryClientProvider client={new QueryClient()}>
+                <ToastProvider>
+                    <I18nProvider>
+                        <SessionHeader
+                            session={baseSession()}
+                            onBack={vi.fn()}
+                            onToggleSearch={onToggleSearch}
+                            api={null}
+                        />
+                    </I18nProvider>
+                </ToastProvider>
+            </QueryClientProvider>
+        )
+
+        const search = screen.getByRole('button', { name: 'Search this session' })
+        expect(search).toHaveAttribute('aria-pressed', 'false')
+        search.click()
+        expect(onToggleSearch).toHaveBeenCalledOnce()
+    })
+
     it('shows an inherited catalog-default Fast tier', () => {
         renderHeader(baseSession(), { serviceTier: 'priority' })
         expect(screen.getByText('fast')).toBeInTheDocument()

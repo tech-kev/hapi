@@ -6,6 +6,7 @@ import type { Session } from '@/types/api'
 import type { ApiClient } from '@/api/client'
 import { sessionArchiveMutationKey, sessionModelMutationKey, useSessionActions } from '@/hooks/mutations/useSessionActions'
 import { SessionActionMenu } from '@/components/SessionActionMenu'
+import { SearchIcon } from '@/components/SessionSearchPanel'
 import { SessionExportDialog } from '@/components/SessionExportDialog'
 import { RenameSessionDialog } from '@/components/RenameSessionDialog'
 import { LinkPrDialog } from '@/components/LinkPrDialog'
@@ -183,6 +184,8 @@ export function SessionHeader(props: {
     filesActive?: boolean
     onToggleOutline?: () => void
     outlineActive?: boolean
+    onToggleSearch?: () => void
+    searchActive?: boolean
     onToggleConciseView?: () => void
     conciseViewActive?: boolean
     onToggleTerminal?: () => void
@@ -480,6 +483,20 @@ export function SessionHeader(props: {
                             aria-pressed={props.conciseViewActive ?? false}
                         >
                             <ConciseViewIcon />
+                        </button>
+                    ) : null}
+
+                    {props.onToggleSearch ? (
+                        <button
+                            type="button"
+                            onClick={props.onToggleSearch}
+                            data-session-search-toggle=""
+                            className={headerToggleClass(props.searchActive ?? false)}
+                            title={props.searchActive ? t('session.search.close') : t('session.search.open')}
+                            aria-label={props.searchActive ? t('session.search.close') : t('session.search.open')}
+                            aria-pressed={props.searchActive ?? false}
+                        >
+                            <SearchIcon />
                         </button>
                     ) : null}
 

@@ -29,6 +29,7 @@ import type { Store, CancelQueuedMessageResult } from '../store'
 import type { StoredMessage } from '../store/types'
 import type {
     MessageContentSearchMatch,
+    SessionContentSearchOrder,
     SessionMessageContentSearchResult
 } from '../store/messageContentSearch'
 import type { HapiSessionExportResult } from '@hapi/protocol/sessionExport'
@@ -564,9 +565,10 @@ export class SyncEngine {
         query: string,
         namespace: string,
         sessionId: string,
-        limit: number = 500
+        limit: number = 500,
+        order: SessionContentSearchOrder = 'recent'
     ): SessionMessageContentSearchResult {
-        return this.store.messages.searchContentInSession(query, namespace, sessionId, limit)
+        return this.store.messages.searchContentInSession(query, namespace, sessionId, limit, order)
     }
 
     hasPotentiallyIncompleteSessionContent(

@@ -456,11 +456,16 @@ export function createSessionsRoutes(
         const limit = Number.isFinite(limitRaw)
             ? Math.min(1000, Math.max(1, Math.floor(limitRaw)))
             : 500
+        const orderRaw = c.req.query('order')
+        if (orderRaw !== undefined && orderRaw !== 'recent' && orderRaw !== 'relevance') {
+            return c.json({ error: 'Invalid order' }, 400)
+        }
         const result = engine.searchSessionContentMatches(
             query,
             c.get('namespace'),
             sessionResult.session.id,
-            limit
+            limit,
+            orderRaw ?? 'recent'
         )
 
         return c.json({

@@ -606,9 +606,11 @@ export class ApiClient {
         sessionId: string,
         query: string,
         limit: number = 500,
-        signal?: AbortSignal
+        signal?: AbortSignal,
+        order?: 'recent' | 'relevance'
     ): Promise<SessionContentMatchesResponse> {
         const params = new URLSearchParams({ query: query.trim(), limit: String(limit) })
+        if (order) params.set('order', order)
         return await this.request<SessionContentMatchesResponse>(
             `/api/sessions/${encodeURIComponent(sessionId)}/content-search?${params.toString()}`,
             { signal }

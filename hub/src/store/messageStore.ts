@@ -64,6 +64,7 @@ import {
     searchMessageContent,
     searchMessageContentInSession,
     type MessageContentSearchMatch,
+    type SessionContentSearchOrder,
     type SessionMessageContentSearchResult
 } from './messageContentSearch'
 
@@ -262,9 +263,10 @@ export class MessageStore {
         query: string,
         namespace: string,
         sessionId: string,
-        limit: number = 500
+        limit: number = 500,
+        order: SessionContentSearchOrder = 'recent'
     ): SessionMessageContentSearchResult {
-        return searchMessageContentInSession(this.db, query, namespace, sessionId, limit)
+        return searchMessageContentInSession(this.db, query, namespace, sessionId, limit, order)
     }
 
     hasPotentiallyIncompleteContent(

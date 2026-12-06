@@ -765,7 +765,10 @@ function escapeFtsPhrase(query: string): string {
     return `"${query.replaceAll('"', '""')}"`
 }
 
-function makeLikeSnippet(text: string, query: string): string {
+function makeLikeSnippet(rawText: string, query: string): string {
+    // Collapse whitespace first so multi-word queries still find their spot
+    // across line breaks (queries are normalized the same way).
+    const text = rawText.replace(/\s+/g, ' ')
     const lowerText = text.toLocaleLowerCase()
     const lowerQuery = query.toLocaleLowerCase()
     const matchAt = lowerText.indexOf(lowerQuery)
@@ -895,6 +898,13 @@ export function searchMessageContent(
 }
 
 /**
+ * `recent` walks matches newest first (in-chat prev/next navigation).
+ * `relevance` ranks the in-session search panel: FTS5 bm25 for indexed
+ * queries, occurrence count for two-character queries; ties newest first.
+ */
+export type SessionContentSearchOrder = 'recent' | 'relevance'
+
+/**
  * Return every matching message in one session for in-chat navigation.
  *
  * The sidebar deliberately deduplicates to one result per session. Once a
@@ -906,7 +916,8 @@ export function searchMessageContentInSession(
     query: string,
     namespace: string,
     sessionId: string,
-    limit: number = 500
+    limit: number = 500,
+    order: SessionContentSearchOrder = 'recent'
 ): SessionMessageContentSearchResult {
     ensureMessageContentSearchTable(db)
     const normalizedQuery = normalizeSearchQuery(query)
@@ -937,6 +948,19 @@ export function searchMessageContentInSession(
               AND ${MESSAGE_CONTENT_SEARCH_TABLE} MATCH ?
         `).get(namespace, sessionId, escapeFtsPhrase(normalizedQuery)) as { count: number | string }
 
+    const byRelevance = order === 'relevance'
+    const shortGram = normalizedQuery.toLocaleLowerCase()
+    // SQLite lower() folds ASCII only; non-ASCII two-character queries then
+    // count as at least one occurrence (the gram join guarantees a match).
+    const shortOrder = byRelevance
+        ? `ORDER BY MAX(1, (length(lower(f.searchable_text))
+                    - length(replace(lower(f.searchable_text), ?, ''))) / 2) DESC,
+                   CAST(f.seq AS INTEGER) DESC`
+        : 'ORDER BY CAST(f.seq AS INTEGER) DESC'
+    const shortOrderParams: string[] = byRelevance ? [shortGram] : []
+    const ftsOrder = byRelevance
+        ? `ORDER BY bm25(${MESSAGE_CONTENT_SEARCH_TABLE}) ASC, CAST(f.seq AS INTEGER) DESC`
+        : 'ORDER BY CAST(f.seq AS INTEGER) DESC'
     const rows = useShortIndex
         ? db.prepare(`
             SELECT f.message_id, f.session_id, f.role, f.seq, f.created_at, f.searchable_text,
@@ -949,12 +973,13 @@ export function searchMessageContentInSession(
             INNER JOIN sessions AS s
                 ON s.id = f.session_id AND s.namespace = ?
             WHERE f.session_id = ?
-            ORDER BY CAST(f.seq AS INTEGER) DESC
+            ${shortOrder}
             LIMIT ?
-        `).all(normalizedQuery.toLocaleLowerCase(), namespace, sessionId, safeLimit) as DbSearchRow[]
+        `).all(shortGram, namespace, sessionId, ...shortOrderParams, safeLimit) as DbSearchRow[]
         : db.prepare(`
             SELECT f.message_id, f.session_id, f.role, f.seq, f.created_at,
                    snippet(${MESSAGE_CONTENT_SEARCH_TABLE}, 0, '', '', '…', 24) AS snippet,
+                   ${byRelevance ? 'f.searchable_text,' : ''}
                    lookup.is_truncated, lookup.short_index_truncated
             FROM ${MESSAGE_CONTENT_SEARCH_TABLE} AS f
             INNER JOIN ${MESSAGE_CONTENT_SEARCH_LOOKUP_TABLE} AS lookup
@@ -963,7 +988,7 @@ export function searchMessageContentInSession(
                 ON s.id = f.session_id AND s.namespace = ?
             WHERE f.session_id = ?
               AND ${MESSAGE_CONTENT_SEARCH_TABLE} MATCH ?
-            ORDER BY CAST(f.seq AS INTEGER) DESC
+            ${ftsOrder}
             LIMIT ?
         `).all(namespace, sessionId, escapeFtsPhrase(normalizedQuery), safeLimit) as DbSearchRow[]
 
@@ -976,7 +1001,9 @@ export function searchMessageContentInSession(
             createdAt: Number(row.created_at),
             truncated: isSqlTrue(row.is_truncated)
                 || (useShortIndex && isSqlTrue(row.short_index_truncated)),
-            snippet: useShortIndex
+            // The relevance panel lists few rows and wants readable context;
+            // a trigram FTS snippet of 24 tokens is only ~24 characters.
+            snippet: useShortIndex || (byRelevance && row.searchable_text !== undefined)
                 ? makeLikeSnippet(row.searchable_text ?? '', normalizedQuery)
                 : String(row.snippet ?? '').replace(/\s+/g, ' ').trim()
         })),

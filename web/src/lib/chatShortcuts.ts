@@ -9,6 +9,7 @@ export const DEFAULT_CHAT_SHORTCUTS = {
     effortDecrease: null,
     effortIncrease: null,
     scratchlist: 'mod+shift+s',
+    search: 'mod+shift+f',
 } satisfies Record<string, string | null>
 
 export type ChatShortcutAction = keyof typeof DEFAULT_CHAT_SHORTCUTS
