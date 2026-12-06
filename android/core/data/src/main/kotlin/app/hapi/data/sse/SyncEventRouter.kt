@@ -92,7 +92,11 @@ class SyncEventRouter(private val targets: SyncTargets) {
 
             // SOF-58: ephemeral, never a store concern. The owner of the
             // session pipe (the chat screen) reads it off the engine stream.
+            // Same for the session tasks / scheduled stop (SOF-65 / SOF-103):
+            // the chat collects them from its own session pipe.
             is SyncEvent.AssistantStream,
+            is SyncEvent.SessionTasksChanged,
+            is SyncEvent.ScheduledStopChanged,
             is SyncEvent.Heartbeat,
             is SyncEvent.ConnectionChanged,
             is SyncEvent.Unknown,

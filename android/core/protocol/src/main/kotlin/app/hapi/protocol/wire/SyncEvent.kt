@@ -140,6 +140,25 @@ sealed interface SyncEvent {
         val stream: AssistantStreamSnapshot?,
     ) : SyncEvent
 
+    /** The session's repeat/queue tasks or their run history changed (SOF-65): refetch them. */
+    @Serializable
+    data class SessionTasksChanged(
+        override val namespace: String? = null,
+        val sessionId: String,
+    ) : SyncEvent
+
+    /**
+     * The session's scheduled stop was armed, changed (a new quota reading),
+     * cancelled or fired (`null`) — SOF-103. Replaces the cached
+     * `GET /scheduled-stop` answer.
+     */
+    @Serializable
+    data class ScheduledStopChanged(
+        override val namespace: String? = null,
+        val sessionId: String,
+        val scheduledStop: ScheduledStop? = null,
+    ) : SyncEvent
+
     /** Staleness-watchdog food; carries no SSE `id`. */
     @Serializable
     data class Heartbeat(
@@ -214,6 +233,8 @@ object SyncEvents {
             "messages-indeterminate" -> SyncEvent.MessagesIndeterminate.serializer()
             "messages-requeued" -> SyncEvent.MessagesRequeued.serializer()
             "message-cancelled" -> SyncEvent.MessageCancelled.serializer()
+            "session-tasks-changed" -> SyncEvent.SessionTasksChanged.serializer()
+            "scheduled-stop-changed" -> SyncEvent.ScheduledStopChanged.serializer()
             "heartbeat" -> SyncEvent.Heartbeat.serializer()
             "connection-changed" -> SyncEvent.ConnectionChanged.serializer()
             else -> return SyncEvent.Unknown(type = type, raw = obj)

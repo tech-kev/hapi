@@ -68,7 +68,7 @@ The Android app sends the abort only: it has no notice and no forced stop.
 
 The stop works like pressing Stop: the turn is aborted, and stopped for good when it goes on; an idle session is aborted too, so Claude's process and its background tasks end. Unlike the Stop button it always holds the queue, whatever "Continue queue after stop" says: queued messages wait for your next message. The session's repeat and queue tasks are paused (resume them in the task bar). A message in the chat says when and why it stopped, e.g. *Automatisch gestoppt (5h-Limit: nur noch 38 % übrig, Grenze 40 %)*.
 
-While a stop is armed, a chip under the session header says what it waits for; tap it to change the stop, × cancels it. A stop fires once and is then gone. It survives a hub restart (a time that passed meanwhile fires shortly after the start) and is deleted with its session. A message scheduled with **Schedule send** still goes out at its time.
+While a stop is armed, a chip under the session header says what it waits for; tap it to change the stop, × cancels it. The Android app has the same entry in the chat ⋮ menu, the same dialog (the Limit tab shows the usage the chat already polls) and the chip. A stop fires once and is then gone. It survives a hub restart (a time that passed meanwhile fires shortly after the start) and is deleted with its session. A message scheduled with **Schedule send** still goes out at its time.
 
 ## Scheduled send
 
@@ -102,7 +102,7 @@ Rules the hub follows:
 - Tasks are stored in the hub's database: they survive a hub restart, follow a session that is resumed under a new id, and are deleted with their session.
 - Turns started by a task notify like any other turn; muted sessions and folders stay quiet.
 
-The **task bar** above the queued-message bar lists the session's tasks with schedule, progress, next prompt and status. Per task: **Pause/Resume** (pausing withdraws a prompt that is still waiting, a resumed queue sends it again), **Run now**, **Edit** and **Delete** (asks first). **History** in the clock panel shows what the tasks did: prompts sent and when the agent took them, skipped slots and runs that could not go out. A session holds at most 20 active tasks. The Android app shows a task's prompts like any other message but has no task UI yet.
+The **task bar** above the queued-message bar lists the session's tasks with schedule, progress, next prompt and status. Per task: **Pause/Resume** (pausing withdraws a prompt that is still waiting, a resumed queue sends it again), **Run now**, **Edit** and **Delete** (asks first). **History** in the clock panel shows what the tasks did: prompts sent and when the agent took them, skipped slots and runs that could not go out. A session holds at most 20 active tasks. The Android app has the same modes in its clock panel (with History), the same task bar above the composer (Edit opens a dialog there) and the same limits.
 
 ## Model and effort
 

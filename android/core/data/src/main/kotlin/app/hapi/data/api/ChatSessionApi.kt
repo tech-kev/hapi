@@ -26,6 +26,15 @@ import app.hapi.protocol.wire.SlashCommandsResponse
 import app.hapi.protocol.wire.SteerQueuedMessageResponse
 import app.hapi.protocol.wire.UploadFileResponse
 import app.hapi.protocol.wire.WebSettingsResponse
+import app.hapi.protocol.wire.CancelScheduledStopResponse
+import app.hapi.protocol.wire.CreateSessionTaskRequest
+import app.hapi.protocol.wire.ScheduledStopResponse
+import app.hapi.protocol.wire.ScheduledStopTrigger
+import app.hapi.protocol.wire.SessionTaskDeleteResponse
+import app.hapi.protocol.wire.SessionTaskListResponse
+import app.hapi.protocol.wire.SessionTaskResponse
+import app.hapi.protocol.wire.SessionTaskRunListResponse
+import app.hapi.protocol.wire.UpdateSessionTaskRequest
 
 /**
  * Message-attachment upload seam (B-M3f). Split from [ChatSessionApi] so the
@@ -224,4 +233,42 @@ interface ChatSessionApi : MessagesApi, AttachmentUploadApi {
         limit: Int,
         order: String = "relevance",
     ): SessionContentMatchesResponse = throw UnsupportedOperationException("content search not supported")
+
+    // SOF-107: session tasks (SOF-65) and the scheduled stop (SOF-103).
+
+    /** `GET /api/sessions/:id/tasks`; 404 = hub without task routes. */
+    suspend fun getSessionTasks(sessionId: String): SessionTaskListResponse =
+        throw UnsupportedOperationException("session tasks not supported")
+
+    /** `POST /api/sessions/:id/tasks` — 400 `invalid_start_at`, 409 `too_many_tasks`, 413 too large. */
+    suspend fun createSessionTask(sessionId: String, request: CreateSessionTaskRequest): SessionTaskResponse =
+        throw UnsupportedOperationException("session tasks not supported")
+
+    /** `PATCH /api/sessions/:id/tasks/:taskId` — pause/resume and edits. */
+    suspend fun updateSessionTask(sessionId: String, taskId: String, request: UpdateSessionTaskRequest): SessionTaskResponse =
+        throw UnsupportedOperationException("session tasks not supported")
+
+    /** `POST /api/sessions/:id/tasks/:taskId/run` — due now; 409 `prompt_pending`. */
+    suspend fun runSessionTaskNow(sessionId: String, taskId: String): SessionTaskResponse =
+        throw UnsupportedOperationException("session tasks not supported")
+
+    /** `DELETE /api/sessions/:id/tasks/:taskId` — what became of a waiting prompt. */
+    suspend fun deleteSessionTask(sessionId: String, taskId: String): SessionTaskDeleteResponse =
+        throw UnsupportedOperationException("session tasks not supported")
+
+    /** `GET /api/sessions/:id/tasks/history?limit=` — newest first. */
+    suspend fun getSessionTaskHistory(sessionId: String, limit: Int = 50): SessionTaskRunListResponse =
+        throw UnsupportedOperationException("session tasks not supported")
+
+    /** `GET /api/sessions/:id/scheduled-stop`. */
+    suspend fun getScheduledStop(sessionId: String): ScheduledStopResponse =
+        throw UnsupportedOperationException("scheduled stop not supported")
+
+    /** `PUT /api/sessions/:id/scheduled-stop` — replaces an armed one; 400 invalid trigger, 409 inactive. */
+    suspend fun setScheduledStop(sessionId: String, trigger: ScheduledStopTrigger): ScheduledStopResponse =
+        throw UnsupportedOperationException("scheduled stop not supported")
+
+    /** `DELETE /api/sessions/:id/scheduled-stop`. */
+    suspend fun cancelScheduledStop(sessionId: String): CancelScheduledStopResponse =
+        throw UnsupportedOperationException("scheduled stop not supported")
 }

@@ -104,4 +104,13 @@ class SyncEventRouterTest {
         router.route(SseSubscriptionKey.Global, sync("""{broken json"""))
         assertTrue(targets.calls.isEmpty())
     }
+
+    @Test
+    fun `task and scheduled-stop events reach no store`() {
+        val targets = RecordingTargets()
+        val router = SyncEventRouter(targets)
+        router.route(SseSubscriptionKey.Global, sync("""{"type":"session-tasks-changed","sessionId":"s-1"}"""))
+        router.route(SseSubscriptionKey.Global, sync("""{"type":"scheduled-stop-changed","sessionId":"s-1","scheduledStop":null}"""))
+        assertTrue(targets.calls.isEmpty())
+    }
 }

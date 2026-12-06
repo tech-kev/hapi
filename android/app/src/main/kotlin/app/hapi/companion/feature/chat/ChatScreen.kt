@@ -70,6 +70,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import app.hapi.companion.R
+import app.hapi.companion.feature.chat.stop.ScheduleStopDialog
+import app.hapi.companion.feature.chat.tasks.ScheduledStopChipHost
+import app.hapi.companion.feature.chat.tasks.SessionTasksBarHost
+import app.hapi.companion.feature.chat.tasks.rememberScheduleTaskOptions
 import app.hapi.companion.feature.chat.attachments.AttachmentPickerSheet
 import app.hapi.companion.feature.chat.attachments.AttachmentPreparer
 import app.hapi.companion.feature.chat.attachments.CameraCapture
@@ -167,6 +171,9 @@ internal fun ChatScreen(
     val navigator = rememberTranscriptNavigator(viewModel, transcriptList, readingState)
     val quotes by viewModel.quotes.quotes.collectAsState()
     val quoteSink = remember(viewModel) { QuoteSink { text, source -> viewModel.quotes.add(text, source) } }
+    // SOF-107: "Stopp planen…" dialog and the armed stop it edits.
+    var scheduleStopOpen by remember { mutableStateOf(false) }
+    val scheduledStop by viewModel.scheduledStop.stop.collectAsState()
 
     DisposableEffect(viewModel) {
         viewModel.setTranscriptVisible(true)
@@ -360,6 +367,13 @@ internal fun ChatScreen(
                             )
                         },
                         onArchive = viewModel::archiveSession,
+                        // Web gating: an active session, or one with a stop to change.
+                        onScheduleStop = if (state.header.active || scheduledStop != null) {
+                            { scheduleStopOpen = true }
+                        } else {
+                            null
+                        },
+                        scheduledStopArmed = scheduledStop != null,
                         onForkSession = if (state.canForkSession) {
                             { viewModel.onHistoryAction(HistoryAction.Fork(null)) }
                         } else {
@@ -409,6 +423,7 @@ internal fun ChatScreen(
                             focusTerminalsRequest += 1
                         },
                     )
+                    SessionTasksBarHost(controller = viewModel.sessionTasks, sessionBusy = composerState.canSteer)
                     QueuedMessagesBar(
                         rows = queuedRows,
                         onSteer = viewModel::steerQueuedMessage,
@@ -428,6 +443,11 @@ internal fun ChatScreen(
                         onSendSteer = { viewModel.sendMessage(steer = true) },
                         onSendQueue = { viewModel.sendMessage(queue = true) },
                         limitResetAt = quota.limitResetAt,
+                        scheduleTasks = rememberScheduleTaskOptions(
+                            controller = viewModel.sessionTasks,
+                            draftText = composerState.text,
+                            onDraftConsumed = { viewModel.onComposerChange("", 0, 0) },
+                        ),
                         onAbort = viewModel::abortSession,
                         attachments = attachmentItems,
                         onAddAttachment = { attachmentSheetOpen = true },
@@ -475,6 +495,11 @@ internal fun ChatScreen(
                     .padding(padding)
                     .onSizeChanged { contentHeightPx = it.height },
             ) {
+                ScheduledStopChipHost(
+                    controller = viewModel.scheduledStop,
+                    onOpen = { scheduleStopOpen = true },
+                    snackbarHostState = snackbarHostState,
+                )
                 state.sessionStatus?.let { status ->
                     SessionStatusPanel(
                         status = status,
@@ -536,6 +561,15 @@ internal fun ChatScreen(
             },
             onTakePhoto = onTakePhoto,
             onPickFiles = { documentPickerLauncher.launch(arrayOf("*/*")) },
+        )
+    }
+    if (scheduleStopOpen) {
+        ScheduleStopDialog(
+            scheduledStop = scheduledStop,
+            quotaBuckets = quota.buckets,
+            onSchedule = viewModel.scheduledStop::schedule,
+            onCancelStop = viewModel.scheduledStop::cancel,
+            onDismiss = { scheduleStopOpen = false },
         )
     }
     if (quotaDialogOpen && quota.buckets.isNotEmpty()) {
@@ -689,6 +723,10 @@ private fun SessionOverflowMenu(
     onForkSession: (() -> Unit)? = null,
     /** "Abzweigen mit Optionen…" (branch); null ⇒ hidden. */
     onBranchSession: (() -> Unit)? = null,
+    /** "Stopp planen…" (SOF-107); null ⇒ hidden. */
+    onScheduleStop: (() -> Unit)? = null,
+    /** A stop is armed: the entry reads "Geplanten Stopp ändern…". */
+    scheduledStopArmed: Boolean = false,
 ) {
     var open by remember { mutableStateOf(false) }
     var muteExpanded by remember { mutableStateOf(false) }
@@ -848,6 +886,21 @@ private fun SessionOverflowMenu(
                     }
                 }
             }
+        }
+        if (onScheduleStop != null) {
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        stringResource(
+                            if (scheduledStopArmed) R.string.scheduled_stop_menu_change else R.string.scheduled_stop_menu,
+                        ),
+                    )
+                },
+                onClick = {
+                    open = false
+                    onScheduleStop()
+                },
+            )
         }
         if (active && onArchive != null) {
             DropdownMenuItem(

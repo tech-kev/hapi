@@ -58,6 +58,18 @@ next attempt exchanges the refresh token first (`HubSession.socketToken`).
 Ported from upstream PR #2187. The chat-embedded agent PTY panel (#2188) is
 not ported: Claude sessions in this fork never run in PTY mode.
 
+## Tasks and scheduled stop
+
+The clock panel offers "Später senden / Wiederholen / Warteschlange" like the
+web (SOF-107): repeat and queue create session tasks
+(`/api/sessions/:id/tasks`), "Verlauf" shows their runs. The task bar above
+the queued messages pauses, resumes, runs, edits (in a dialog) and deletes
+them. Chat ⋮ → "Stopp planen…" arms a scheduled stop by time or plan limit
+(`/api/sessions/:id/scheduled-stop`); a chip under the header shows it.
+Both follow their SSE events (`session-tasks-changed`,
+`scheduled-stop-changed`) on the chat's session pipe. Code:
+`feature/chat/tasks/`, `feature/chat/stop/`.
+
 ## Build and test
 
 ```bash

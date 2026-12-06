@@ -7,6 +7,16 @@ import app.hapi.protocol.wire.AgentAvailabilityResponse
 import app.hapi.protocol.wire.AgentQuotasResponse
 import app.hapi.protocol.wire.ApprovePermissionRequest
 import app.hapi.protocol.wire.AuthResponse
+import app.hapi.protocol.wire.CancelScheduledStopResponse
+import app.hapi.protocol.wire.CreateSessionTaskRequest
+import app.hapi.protocol.wire.ScheduledStopResponse
+import app.hapi.protocol.wire.ScheduledStopTrigger
+import app.hapi.protocol.wire.SessionTaskDeleteResponse
+import app.hapi.protocol.wire.SessionTaskListResponse
+import app.hapi.protocol.wire.SessionTaskResponse
+import app.hapi.protocol.wire.SessionTaskRunListResponse
+import app.hapi.protocol.wire.SetScheduledStopRequest
+import app.hapi.protocol.wire.UpdateSessionTaskRequest
 import app.hapi.protocol.wire.CancelMessageResponse
 import app.hapi.protocol.wire.MessageContextResponse
 import app.hapi.protocol.wire.RetryIndeterminateMessageResponse
@@ -600,6 +610,50 @@ class HapiApi internal constructor(
             EMPTY_JSON,
         )
     }
+
+    // ------------------------------------------- session tasks (SOF-65) --
+
+    override suspend fun getSessionTasks(sessionId: String): SessionTaskListResponse =
+        request("GET", url("api", "sessions", sessionId, "tasks").build())
+
+    override suspend fun createSessionTask(sessionId: String, request: CreateSessionTaskRequest): SessionTaskResponse =
+        request("POST", url("api", "sessions", sessionId, "tasks").build(), jsonBody(request.toJson()))
+
+    override suspend fun updateSessionTask(
+        sessionId: String,
+        taskId: String,
+        request: UpdateSessionTaskRequest,
+    ): SessionTaskResponse =
+        request("PATCH", url("api", "sessions", sessionId, "tasks", taskId).build(), jsonBody(request.toJson()))
+
+    override suspend fun runSessionTaskNow(sessionId: String, taskId: String): SessionTaskResponse =
+        request("POST", url("api", "sessions", sessionId, "tasks", taskId, "run").build(), EMPTY_JSON)
+
+    override suspend fun deleteSessionTask(sessionId: String, taskId: String): SessionTaskDeleteResponse =
+        request("DELETE", url("api", "sessions", sessionId, "tasks", taskId).build())
+
+    override suspend fun getSessionTaskHistory(sessionId: String, limit: Int): SessionTaskRunListResponse =
+        request(
+            "GET",
+            url("api", "sessions", sessionId, "tasks", "history")
+                .addQueryParameter("limit", limit.coerceIn(1, 200).toString())
+                .build(),
+        )
+
+    // ------------------------------------------ scheduled stop (SOF-103) --
+
+    override suspend fun getScheduledStop(sessionId: String): ScheduledStopResponse =
+        request("GET", url("api", "sessions", sessionId, "scheduled-stop").build())
+
+    override suspend fun setScheduledStop(sessionId: String, trigger: ScheduledStopTrigger): ScheduledStopResponse =
+        request(
+            "PUT",
+            url("api", "sessions", sessionId, "scheduled-stop").build(),
+            SetScheduledStopRequest(trigger).toJsonBody(),
+        )
+
+    override suspend fun cancelScheduledStop(sessionId: String): CancelScheduledStopResponse =
+        request("DELETE", url("api", "sessions", sessionId, "scheduled-stop").build())
 
     /** `GET /api/web-settings` — settings shared with the web UI. */
     override suspend fun getWebSettings(): WebSettingsResponse =

@@ -5,6 +5,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -14,7 +17,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,6 +36,12 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import app.hapi.companion.R
+import app.hapi.companion.feature.chat.tasks.SessionTaskForm
+import app.hapi.companion.feature.chat.tasks.SessionTaskHistory
+import app.hapi.companion.feature.chat.tasks.SessionTasks
+import app.hapi.companion.feature.chat.tasks.TaskHistoryUi
+import app.hapi.companion.feature.chat.tasks.TaskKind
+import app.hapi.protocol.wire.CreateSessionTaskRequest
 import app.hapi.companion.ui.components.clockParts
 import app.hapi.companion.ui.theme.HapiTheme
 import app.hapi.companion.ui.theme.hapi
@@ -81,7 +93,16 @@ internal fun ScheduleTimePicker(
      * passed (web `computeLimitResetOptions`).
      */
     limitResetAt: Long? = null,
+    /**
+     * Repeat / queue tasks (SOF-107, web `ScheduleTaskOptions`): adds the
+     * mode switch "Später senden / Wiederholen / Warteschlange" and the
+     * history. Null offers "send later" alone.
+     */
+    tasks: ScheduleTaskOptions? = null,
+    /** Close the panel (a task was created). */
+    onClose: () -> Unit = {},
 ) {
+    var mode by remember { mutableStateOf(SchedulePanelMode.Later) }
     var tab by remember { mutableStateOf(SchedulePickerTab.Relative) }
     var customAmount by remember { mutableStateOf("") }
     var customHours by remember { mutableStateOf(false) }
@@ -98,12 +119,91 @@ internal fun ScheduleTimePicker(
             .fillMaxWidth()
             .semantics { contentDescription = dialogDescription },
     ) {
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                text = stringResource(R.string.chat_schedule_send),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.hapi.hint,
-            )
+        Column(
+            modifier = Modifier
+                .heightIn(max = 360.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text(
+                    text = stringResource(
+                        when {
+                            mode == SchedulePanelMode.History -> R.string.tasks_history_title
+                            tasks != null -> R.string.tasks_mode_label
+                            else -> R.string.chat_schedule_send
+                        },
+                    ),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.hapi.hint,
+                    modifier = Modifier.weight(1f),
+                )
+                if (tasks != null) {
+                    TextButton(
+                        onClick = {
+                            if (mode == SchedulePanelMode.History) {
+                                mode = SchedulePanelMode.Later
+                                tasks.onCloseHistory()
+                            } else {
+                                mode = SchedulePanelMode.History
+                                tasks.onOpenHistory()
+                            }
+                        },
+                        modifier = Modifier.testTag("schedule-task-history"),
+                    ) {
+                        Text(
+                            stringResource(
+                                if (mode == SchedulePanelMode.History) R.string.tasks_history_back else R.string.tasks_history,
+                            ),
+                        )
+                    }
+                }
+            }
+            if (tasks != null) {
+                // The history must not keep refetching once the panel is gone.
+                DisposableEffect(Unit) { onDispose { tasks.onCloseHistory() } }
+            }
+            if (tasks != null && mode != SchedulePanelMode.History) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf(
+                        SchedulePanelMode.Later to R.string.tasks_mode_later,
+                        SchedulePanelMode.Repeat to R.string.tasks_mode_repeat,
+                        SchedulePanelMode.Queue to R.string.tasks_mode_queue,
+                    ).forEach { (value, label) ->
+                        PickerTab(
+                            label = stringResource(label),
+                            selected = mode == value,
+                            onClick = { mode = value },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("schedule-mode-${value.name.lowercase()}"),
+                        )
+                    }
+                }
+            }
+            if (tasks != null && mode == SchedulePanelMode.History) {
+                SessionTaskHistory(history = tasks.history ?: TaskHistoryUi())
+                return@Column
+            }
+            if (tasks != null && (mode == SchedulePanelMode.Repeat || mode == SchedulePanelMode.Queue)) {
+                val kind = if (mode == SchedulePanelMode.Repeat) TaskKind.Repeat else TaskKind.Queue
+                key(kind) {
+                    SessionTaskForm(
+                        kind = kind,
+                        creating = true,
+                        initialText = if (kind == TaskKind.Repeat) tasks.draftText else "",
+                        initialItems = if (kind == TaskKind.Queue && tasks.draftText.isNotBlank()) listOf(tasks.draftText) else emptyList(),
+                        now = now,
+                        onSubmit = { values ->
+                            tasks.onCreate(SessionTasks.buildCreateRequest(values))
+                            if (SessionTasks.usedDraft(tasks.draftText, values)) tasks.onDraftConsumed()
+                            onClose()
+                        },
+                    )
+                }
+                return@Column
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 PickerTab(
                     label = stringResource(R.string.chat_schedule_relative_tab),
@@ -201,6 +301,26 @@ internal fun ScheduleTimePicker(
 }
 
 private enum class SchedulePickerTab { Relative, Specific }
+
+/** What the panel does (web `PanelMode`). */
+private enum class SchedulePanelMode { Later, Repeat, Queue, History }
+
+/**
+ * Repeat and queue tasks in the clock panel (SOF-107, web
+ * `ScheduleTaskOptions`). Without it the panel offers "send later" alone.
+ */
+class ScheduleTaskOptions(
+    /** The composer's text: a new task starts from it. */
+    val draftText: String,
+    /** Create the task; throws to keep the panel open with the error. */
+    val onCreate: suspend (CreateSessionTaskRequest) -> Unit,
+    /** The composer's text became a task: clear the composer. */
+    val onDraftConsumed: () -> Unit,
+    /** The history while it is open (null = closed / not loaded yet). */
+    val history: TaskHistoryUi?,
+    val onOpenHistory: () -> Unit,
+    val onCloseHistory: () -> Unit,
+)
 
 /** One half-width tab pill; the selected one gets the filled background. */
 @Composable

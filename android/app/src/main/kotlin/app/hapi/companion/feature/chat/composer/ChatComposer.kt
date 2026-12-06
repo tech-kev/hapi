@@ -130,6 +130,8 @@ fun ChatComposer(
     onClearSchedule: () -> Unit = {},
     /** The plan's 5h reset (epoch ms) for the picker's "after the limit resets" cell (SOF-35). */
     limitResetAt: Long? = null,
+    /** Repeat / queue modes of the clock panel (SOF-107); null = "send later" only. */
+    scheduleTasks: ScheduleTaskOptions? = null,
     /**
      * Long-press "Bis Turn-Ende einreihen" (SOF-63): queue this one message
      * even when the hub's follow-up default is steer. Plain Send follows the
@@ -213,6 +215,8 @@ fun ChatComposer(
                     },
                     modifier = Modifier.padding(bottom = 6.dp),
                     limitResetAt = limitResetAt,
+                    tasks = scheduleTasks,
+                    onClose = { schedulePickerOpen = false },
                 )
             }
             // Scratchlist mode banner (SOF-75, web drawer hint): while Send

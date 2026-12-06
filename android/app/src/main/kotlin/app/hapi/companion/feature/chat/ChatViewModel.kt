@@ -20,6 +20,8 @@ import app.hapi.companion.feature.chat.quota.ChatQuota
 import app.hapi.companion.feature.chat.quota.ChatQuotaPoller
 import app.hapi.companion.feature.chat.quotes.SessionQuotes
 import app.hapi.companion.feature.chat.search.SessionSearchController
+import app.hapi.companion.feature.chat.stop.ScheduledStopController
+import app.hapi.companion.feature.chat.tasks.SessionTasksController
 import app.hapi.companion.ui.markdown.MarkdownRenderCache
 import app.hapi.protocol.chat.AgentTextBlock
 import app.hapi.protocol.chat.AgentReasoningBlock
@@ -28,6 +30,7 @@ import app.hapi.companion.feature.sessions.SessionListViewModel
 import app.hapi.companion.feature.sessions.formatReopenError
 import app.hapi.data.api.ApiError
 import app.hapi.data.api.ChatSessionApi
+import app.hapi.data.sse.EngineEvent
 import app.hapi.data.sse.SseEngine
 import app.hapi.data.sse.SseSubscriptionKey
 import app.hapi.data.sse.SyncEventRouter
@@ -770,6 +773,28 @@ class ChatViewModel(
         onRewound = { reloadAfterRewind() },
     )
 
+    // ------------------------------------- SOF-107: tasks and scheduled stop --
+
+    /** Repeat / queue tasks of this session (task bar, clock panel modes). */
+    val sessionTasks = SessionTasksController(sessionId, api, scope)
+
+    /** The armed scheduled stop (chip, menu entry, dialog). */
+    val scheduledStop = ScheduledStopController(sessionId, api, scope)
+
+    /** Session-pipe events only the task bar and the stop chip care about. */
+    private fun routeSessionAutomationEvent(event: EngineEvent) {
+        when (event) {
+            is EngineEvent.Sync -> {
+                sessionTasks.onSyncEvent(event.event)
+                scheduledStop.onSyncEvent(event.event)
+            }
+            is EngineEvent.Handshake -> if (event.resume == EngineEvent.Resume.Gap) {
+                sessionTasks.onResync()
+                scheduledStop.refresh()
+            }
+        }
+    }
+
     private val mutableBranchDialog = MutableStateFlow<BranchDialogUi?>(null)
 
     /** Open branch dialog, or null. */
@@ -1175,6 +1200,7 @@ class ChatViewModel(
                     .collect {
                         assistantStreams.onEngineEvent(it)
                         router.route(subscriptionKey, it)
+                        routeSessionAutomationEvent(it)
                     }
             }
 
@@ -1196,6 +1222,8 @@ class ChatViewModel(
         // Badge count + SSE-triggered refetches while this chat is on screen.
         scratchlist?.open(sessionId)
         startExtras()
+        sessionTasks.refresh()
+        scheduledStop.refresh()
 
     }
 
