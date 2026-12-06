@@ -899,6 +899,8 @@
     <string name="chat_schedule_custom_hours">小时</string>
     <string name="chat_schedule_custom_apply">定时</string>
     <string name="chat_schedule_after_limit_reset">会话额度重置后 (%1$s)</string>
+    <string name="chat_schedule_one_window_later">再过一个会话窗口 (%1$s)</string>
+    <string name="chat_schedule_two_windows_later">再过两个会话窗口 (%1$s)</string>
     <string name="chat_send_queue">排队到回合结束</string>
     <string name="chat_config_model_locked">只有当会话不在终端中控制时才能更改模型和推理强度。</string>
     <string name="chat_quota_title">套餐额度</string>

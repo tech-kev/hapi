@@ -28,13 +28,12 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import android.text.format.DateFormat
 import androidx.compose.ui.platform.LocalContext
 import app.hapi.companion.R
+import app.hapi.companion.ui.components.clockParts
 import app.hapi.companion.ui.theme.HapiTheme
 import app.hapi.companion.ui.theme.hapi
 import java.time.ZoneId
-import java.util.Date
 
 /**
  * The schedule panel (B-M16b, web `ScheduleTimePicker.tsx` twin): Relative /
@@ -77,8 +76,9 @@ internal fun ScheduleTimePicker(
     now: () -> Long = System::currentTimeMillis,
     /**
      * When the plan's 5h session limit resets (epoch ms), if known (SOF-35).
-     * Offers "Nach Reset des Session-Limits" (reset + 2 min) while it lies
-     * ahead; hidden once it passed (web `computeAfterLimitReset`).
+     * Offers "Nach Reset des Session-Limits" (reset + 2 min) and the two
+     * windows after it (SOF-102) while the reset lies ahead; hidden once it
+     * passed (web `computeLimitResetOptions`).
      */
     limitResetAt: Long? = null,
 ) {
@@ -157,11 +157,12 @@ internal fun ScheduleTimePicker(
                         onUnitChange = { customHours = it },
                         onApply = { delayMs -> onSchedule(PendingSchedule.Relative(delayMs)) },
                     )
-                    val afterLimitReset = ScheduleSend.computeAfterLimitReset(limitResetAt, now())
-                    if (afterLimitReset != null) {
+                    val renderNow = now()
+                    ScheduleSend.computeLimitResetOptions(limitResetAt, renderNow).forEach { option ->
                         AfterLimitResetCell(
-                            fireAt = afterLimitReset,
-                            onClick = { onSchedule(PendingSchedule.Absolute(afterLimitReset)) },
+                            option = option,
+                            now = renderNow,
+                            onClick = { onSchedule(PendingSchedule.Absolute(option.fireAt)) },
                         )
                     }
                 }
@@ -312,11 +313,21 @@ private fun CustomDelayRow(
     }
 }
 
-/** "Nach Reset des Session-Limits (14:32)" — a full-width cell under the presets. */
+/**
+ * "Nach Reset des Session-Limits (14:32)" and the later windows (SOF-102,
+ * "Ein/Zwei Session-Fenster später") — full-width cells under the presets,
+ * with the date when not today.
+ */
 @Composable
-private fun AfterLimitResetCell(fireAt: Long, onClick: () -> Unit) {
+private fun AfterLimitResetCell(option: ScheduleSend.LimitResetOption, now: Long, onClick: () -> Unit) {
     val context = LocalContext.current
-    val clock = DateFormat.getTimeFormat(context).format(Date(fireAt))
+    val parts = clockParts(context, option.fireAt, now)
+    val clock = if (parts.date == null) parts.time else "${parts.date}, ${parts.time}"
+    val label = when (option.windowsLater) {
+        0 -> R.string.chat_schedule_after_limit_reset
+        1 -> R.string.chat_schedule_one_window_later
+        else -> R.string.chat_schedule_two_windows_later
+    }
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = MaterialTheme.colorScheme.onSurface,
@@ -325,10 +336,10 @@ private fun AfterLimitResetCell(fireAt: Long, onClick: () -> Unit) {
         onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
-            .testTag("schedule-after-limit-reset"),
+            .testTag(if (option.windowsLater == 0) "schedule-after-limit-reset" else "schedule-after-limit-reset-${option.windowsLater}"),
     ) {
         Text(
-            text = stringResource(R.string.chat_schedule_after_limit_reset, clock),
+            text = stringResource(label, clock),
             style = MaterialTheme.typography.bodyMedium,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,

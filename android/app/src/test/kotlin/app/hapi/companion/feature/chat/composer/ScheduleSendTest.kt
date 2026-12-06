@@ -342,6 +342,23 @@ class ScheduleSendTest {
     }
 
     @Test
+    fun `later session windows follow the reset with growing margins`() {
+        val now = 1_000_000L
+        val reset = now + 60_000L
+        val hour = 60 * 60_000L
+        assertEquals(
+            listOf(
+                ScheduleSend.LimitResetOption(0, reset + 2 * 60_000L),
+                ScheduleSend.LimitResetOption(1, reset + 5 * hour + 5 * 60_000L),
+                ScheduleSend.LimitResetOption(2, reset + 10 * hour + 10 * 60_000L),
+            ),
+            ScheduleSend.computeLimitResetOptions(reset, now),
+        )
+        assertEquals(emptyList<ScheduleSend.LimitResetOption>(), ScheduleSend.computeLimitResetOptions(now - 1, now))
+        assertEquals(emptyList<ScheduleSend.LimitResetOption>(), ScheduleSend.computeLimitResetOptions(null, now))
+    }
+
+    @Test
     fun `relative delays label like presets`() {
         assertEquals("+90m", ScheduleSend.formatRelativeDelay(90 * 60_000L))
         assertEquals("+2h", ScheduleSend.formatRelativeDelay(120 * 60_000L))

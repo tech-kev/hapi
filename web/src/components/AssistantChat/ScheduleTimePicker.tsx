@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import type { CreateSessionTaskRequest } from '@hapi/protocol'
+import { formatClockWithDay } from '@/lib/clockTime'
 import { useTranslation } from '@/lib/use-translation'
 import { SessionTaskForm, type SessionTaskFormValues } from './SessionTaskForm'
 
@@ -104,6 +105,36 @@ export function computeAfterLimitReset(limitResetAt: number | null | undefined, 
     if (!limitResetAt || limitResetAt <= now) return null
     return limitResetAt + AFTER_LIMIT_RESET_OFFSET_MS
 }
+
+/** Length of Claude's session window. */
+export const SESSION_WINDOW_MS = 5 * 60 * 60 * 1000
+
+/** One "after the reset" suggestion: `windowsLater` 0 = next reset, 1 and 2 = the windows after it. */
+export type LimitResetOption = { windowsLater: 0 | 1 | 2; ms: number }
+
+/**
+ * The schedule suggestions around the known 5h reset (SOF-102, Kevin's
+ * decision): reset + 2 min, reset + 5 h + 5 min and reset + 10 h + 10 min.
+ * The later windows assume the next one starts right at the reset, hence
+ * the growing margin. Empty when the reset is unknown or already passed
+ * (see {@link computeAfterLimitReset}); options in the past are dropped.
+ */
+export function computeLimitResetOptions(limitResetAt: number | null | undefined, now: number): LimitResetOption[] {
+    const first = computeAfterLimitReset(limitResetAt, now)
+    if (first === null || !limitResetAt) return []
+    const options: LimitResetOption[] = [
+        { windowsLater: 0, ms: first },
+        { windowsLater: 1, ms: limitResetAt + SESSION_WINDOW_MS + 5 * 60 * 1000 },
+        { windowsLater: 2, ms: limitResetAt + 2 * SESSION_WINDOW_MS + 10 * 60 * 1000 },
+    ]
+    return options.filter((option) => option.ms > now)
+}
+
+const LIMIT_RESET_OPTION_KEYS = {
+    0: 'composer.scheduleAfterLimitReset',
+    1: 'composer.scheduleOneWindowLater',
+    2: 'composer.scheduleTwoWindowsLater',
+} as const
 
 /** Validate a specific datetime (epoch ms) against now.
  * Returns null if valid, or a translation key string if invalid.
@@ -228,8 +259,8 @@ export function ScheduleTimePicker({ onSchedule, onClose, anchorRef, pendingSche
         onSchedule({ type: 'relative', delayMs: customDelayMs })
         onClose()
     }
-    const afterLimitReset = computeAfterLimitReset(limitResetAt, Date.now())
-    const formatClock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    const renderNow = Date.now()
+    const limitResetOptions = computeLimitResetOptions(limitResetAt, renderNow)
     const [specificValue, setSpecificValue] = useState('')
     const [specificError, setSpecificError] = useState<string | null>(null)
     const panelRef = useRef<HTMLDivElement>(null)
@@ -523,18 +554,19 @@ export function ScheduleTimePicker({ onSchedule, onClose, anchorRef, pendingSche
                                 {t('composer.scheduleCustomApply')}
                             </button>
                         </div>
-                        {afterLimitReset ? (
+                        {limitResetOptions.map((option) => (
                             <button
+                                key={option.windowsLater}
                                 type="button"
                                 onClick={() => {
-                                    onSchedule({ type: 'absolute', ms: afterLimitReset })
+                                    onSchedule({ type: 'absolute', ms: option.ms })
                                     onClose()
                                 }}
-                                className="col-span-2 mt-1 rounded-lg border border-[var(--app-border)] px-3 py-2 text-sm font-medium text-[var(--app-fg)] hover:border-[var(--app-link)] hover:bg-[var(--app-secondary-bg)]"
+                                className={`col-span-2 ${option.windowsLater === 0 ? 'mt-1' : ''} rounded-lg border border-[var(--app-border)] px-3 py-2 text-sm font-medium text-[var(--app-fg)] hover:border-[var(--app-link)] hover:bg-[var(--app-secondary-bg)]`}
                             >
-                                {t('composer.scheduleAfterLimitReset', { time: formatClock(afterLimitReset) })}
+                                {t(LIMIT_RESET_OPTION_KEYS[option.windowsLater], { time: formatClockWithDay(option.ms, renderNow) })}
                             </button>
-                        ) : null}
+                        ))}
                     </div>
                 ) : (
                     <div className="flex flex-col gap-2">

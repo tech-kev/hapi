@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { I18nProvider } from '@/lib/i18n-context'
-import { computeAfterLimitReset, parseCustomDelay, resolvePendingSchedule, ScheduleTimePicker } from './ScheduleTimePicker'
+import { computeAfterLimitReset, computeLimitResetOptions, parseCustomDelay, resolvePendingSchedule, ScheduleTimePicker } from './ScheduleTimePicker'
 
 describe('ScheduleTimePicker interactions', () => {
     it('submits the specific datetime when Enter is pressed in the datetime input', () => {
@@ -77,6 +77,38 @@ describe('after the session-limit reset (SOF-95)', () => {
             </I18nProvider>
         )
         expect(screen.queryByRole('button', { name: /session limit resets/i })).toBeNull()
+        expect(screen.queryByRole('button', { name: /window(s)? later/i })).toBeNull()
+    })
+})
+
+describe('later session windows (SOF-102)', () => {
+    const hour = 60 * 60_000
+
+    it('offers the next reset and the two windows after it with growing margins', () => {
+        expect(computeLimitResetOptions(10 * 60_000, 0)).toEqual([
+            { windowsLater: 0, ms: 12 * 60_000 },
+            { windowsLater: 1, ms: 10 * 60_000 + 5 * hour + 5 * 60_000 },
+            { windowsLater: 2, ms: 10 * 60_000 + 10 * hour + 10 * 60_000 },
+        ])
+    })
+
+    it('offers nothing without a known future reset', () => {
+        expect(computeLimitResetOptions(null, 0)).toEqual([])
+        expect(computeLimitResetOptions(5_000, 6_000)).toEqual([])
+    })
+
+    it('schedules the later windows from the picker', () => {
+        const onSchedule = vi.fn()
+        const resetAt = Date.now() + 2 * hour
+        render(
+            <I18nProvider>
+                <ScheduleTimePicker anchorRef={{ current: document.createElement('button') }} onSchedule={onSchedule} onClose={vi.fn()} pendingSchedule={null} limitResetAt={resetAt} />
+            </I18nProvider>
+        )
+        fireEvent.click(screen.getByRole('button', { name: /one session window later/i }))
+        expect(onSchedule).toHaveBeenLastCalledWith({ type: 'absolute', ms: resetAt + 5 * hour + 5 * 60_000 })
+        fireEvent.click(screen.getByRole('button', { name: /two session windows later/i }))
+        expect(onSchedule).toHaveBeenLastCalledWith({ type: 'absolute', ms: resetAt + 10 * hour + 10 * 60_000 })
     })
 })
 

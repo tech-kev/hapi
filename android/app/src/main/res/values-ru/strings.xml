@@ -913,6 +913,8 @@
     <string name="chat_schedule_custom_hours">ч</string>
     <string name="chat_schedule_custom_apply">Задать</string>
     <string name="chat_schedule_after_limit_reset">После сброса лимита сессии (%1$s)</string>
+    <string name="chat_schedule_one_window_later">Через одно окно сессии (%1$s)</string>
+    <string name="chat_schedule_two_windows_later">Через два окна сессии (%1$s)</string>
     <string name="chat_send_queue">В очередь до конца хода</string>
     <string name="chat_config_model_locked">Модель и усилие можно менять, только пока сессией не управляют из терминала.</string>
     <string name="chat_quota_title">Лимиты тарифа</string>

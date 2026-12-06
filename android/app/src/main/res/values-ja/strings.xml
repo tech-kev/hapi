@@ -899,6 +899,8 @@
     <string name="chat_schedule_custom_hours">時間</string>
     <string name="chat_schedule_custom_apply">予約</string>
     <string name="chat_schedule_after_limit_reset">セッション上限のリセット後 (%1$s)</string>
+    <string name="chat_schedule_one_window_later">1 つ後のセッション枠 (%1$s)</string>
+    <string name="chat_schedule_two_windows_later">2 つ後のセッション枠 (%1$s)</string>
     <string name="chat_send_queue">ターン終了まで待機</string>
     <string name="chat_config_model_locked">モデルと推論レベルは、セッションをターミナルで操作していない間だけ変更できます。</string>
     <string name="chat_quota_title">プランの利用枠</string>

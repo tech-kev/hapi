@@ -1083,6 +1083,8 @@ export default {
   'composer.scheduleCustomHours': "h",
   'composer.scheduleCustomApply': "Schedule",
   'composer.scheduleAfterLimitReset': "After the session limit resets ({time})",
+  'composer.scheduleOneWindowLater': 'One session window later ({time})',
+  'composer.scheduleTwoWindowsLater': 'Two session windows later ({time})',
   'composer.taskMode.label': 'What should happen?',
   'composer.taskMode.later': 'Send later',
   'composer.taskMode.repeat': 'Repeat',

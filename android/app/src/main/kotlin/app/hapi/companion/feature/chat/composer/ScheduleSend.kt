@@ -104,6 +104,28 @@ object ScheduleSend {
         return limitResetAt + AFTER_LIMIT_RESET_OFFSET_MS
     }
 
+    /** Length of Claude's session window. */
+    const val SESSION_WINDOW_MS: Long = 5 * 60 * 60_000L
+
+    /** One "after the reset" suggestion: [windowsLater] 0 = next reset, 1 and 2 = the windows after it. */
+    data class LimitResetOption(val windowsLater: Int, val fireAt: Long)
+
+    /**
+     * Web `computeLimitResetOptions` (SOF-102): reset + 2 min, reset + 5 h +
+     * 5 min and reset + 10 h + 10 min. The later windows assume the next one
+     * starts right at the reset, hence the growing margin. Empty when the
+     * reset is unknown or already passed; options in the past are dropped.
+     */
+    fun computeLimitResetOptions(limitResetAt: Long?, now: Long): List<LimitResetOption> {
+        val first = computeAfterLimitReset(limitResetAt, now) ?: return emptyList()
+        val reset = limitResetAt ?: return emptyList()
+        return listOf(
+            LimitResetOption(0, first),
+            LimitResetOption(1, reset + SESSION_WINDOW_MS + 5 * 60_000L),
+            LimitResetOption(2, reset + 2 * SESSION_WINDOW_MS + 10 * 60_000L),
+        ).filter { it.fireAt > now }
+    }
+
     /** Capsule label of a custom delay: `+90m`, or `+2h` for whole hours. */
     fun formatRelativeDelay(delayMs: Long): String {
         val minutes = delayMs / 60_000L

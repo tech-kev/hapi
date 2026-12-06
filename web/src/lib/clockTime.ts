@@ -13,3 +13,9 @@ export function formatClockParts(ms: number, now: number): { date: string | null
     if (sameDay) return { date: null, time }
     return { date: target.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }), time }
 }
+
+/** `15:50` today, otherwise `8. Dez., 20:00` (SOF-102). */
+export function formatClockWithDay(ms: number, now: number): string {
+    const { date, time } = formatClockParts(ms, now)
+    return date ? `${date}, ${time}` : time
+}

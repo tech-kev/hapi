@@ -899,6 +899,8 @@
     <string name="chat_schedule_custom_hours">Std.</string>
     <string name="chat_schedule_custom_apply">Planen</string>
     <string name="chat_schedule_after_limit_reset">Nach Reset des Session-Limits (%1$s)</string>
+    <string name="chat_schedule_one_window_later">Ein Session-Fenster später (%1$s)</string>
+    <string name="chat_schedule_two_windows_later">Zwei Session-Fenster später (%1$s)</string>
     <string name="chat_send_queue">Bis Turn-Ende einreihen</string>
     <string name="chat_config_model_locked">Modell und Aufwand lassen sich nur ändern, solange die Session nicht im Terminal gesteuert wird.</string>
     <string name="chat_quota_title">Plan-Kontingent</string>
