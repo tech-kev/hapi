@@ -12,8 +12,11 @@ object ReconnectPolicy {
     /** An attempt that has not completed the handshake in 10 s is hung — abandon it. */
     const val CONNECT_TIMEOUT_MS: Long = 10_000
 
-    /** No frames of any kind (heartbeat included) for 90 s ⇒ tear down and reconnect. */
-    const val STALE_MS: Long = 90_000
+    /**
+     * No frames of any kind (heartbeat included) for 60 s — two missed 30 s
+     * heartbeats — ⇒ tear down and reconnect.
+     */
+    const val STALE_MS: Long = 60_000
 
     /**
      * On app-foreground, a connection whose last frame is older than 45 s is
@@ -31,8 +34,12 @@ object ReconnectPolicy {
     const val JITTER_MS: Int = 500
     /** After this many consecutive failures the ceiling widens to [SLOW_MAX_DELAY_MS]. */
     const val SLOW_AFTER_ATTEMPTS: Int = 8
-    /** A hub unreachable for 8 straight attempts is usually down for hours. */
-    const val SLOW_MAX_DELAY_MS: Long = 300_000
+    /**
+     * A hub unreachable for 8 straight attempts is usually down for a while,
+     * but no single wait exceeds a minute, so a hub that comes back is picked
+     * up within one.
+     */
+    const val SLOW_MAX_DELAY_MS: Long = 60_000
 
     /**
      * Delay before retry number `attempt` (0-based count of consecutive
@@ -40,11 +47,11 @@ object ReconnectPolicy {
      *
      * - attempt 0 → 0 ms exponential part (first retry is immediate, jitter only);
      * - attempt n ≥ 1 → `min(cap, 1000 · 2^(n-1))`, where the cap is 30 s and
-     *   widens to 300 s once `n ≥ 8`;
+     *   widens to 60 s once `n ≥ 8`;
      * - plus uniform jitter 0..500 ms on every delay.
      *
-     * Schedule (jitter aside): 0, 1s, 2s, 4s, 8s, 16s, 30s, 30s, 128s, 256s,
-     * 300s, 300s, …
+     * Schedule (jitter aside): 0, 1s, 2s, 4s, 8s, 16s, 30s, 30s, 60s, 60s,
+     * 60s, …
      */
     fun delayForAttempt(attempt: Int, random: Random): Long {
         require(attempt >= 0) { "attempt must be >= 0, got $attempt" }

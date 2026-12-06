@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.transformLatest
  * label on the reconnecting banner (`ReconnectingBanner.tsx`).
  */
 enum class DisconnectReason {
-    /** No frame of any kind for 90 s while foregrounded (staleness watchdog). */
+    /** No frame of any kind for 60 s while foregrounded (staleness watchdog). */
     HeartbeatTimeout,
 
     /** A background→foreground resume found a stale connection (45 s rule). */

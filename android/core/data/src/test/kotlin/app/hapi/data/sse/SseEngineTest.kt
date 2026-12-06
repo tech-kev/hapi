@@ -264,7 +264,7 @@ class SseEngineTest {
     }
 
     @Test
-    fun `heartbeats feed the watchdog and 90s of silence reconnects`() = runTest {
+    fun `heartbeats feed the watchdog and 60s of silence reconnects`() = runTest {
         val h = harness()
         h.engine.subscribe(SseSubscriptionKey.Global)
         val conn1 = h.awaitOpen()
@@ -279,13 +279,13 @@ class SseEngineTest {
         }
         h.assertNoOpen() // 150s elapsed, watchdog stayed fed
 
-        advanceTimeBy(89_999)
+        advanceTimeBy(59_999)
         runCurrent()
-        h.assertNoOpen() // silence, but still under the 90s threshold
+        h.assertNoOpen() // silence, but still under the 60s threshold
         advanceTimeBy(1)
         runCurrent()
         val conn2 = h.awaitOpen()
-        assertEquals(240_000L, testScheduler.currentTime) // last activity 150s + stale 90s
+        assertEquals(210_000L, testScheduler.currentTime) // last activity 150s + stale 60s
         assertTrue(conn1.closed)
         assertNull(conn2.lastEventId, "no id-bearing event was ever delivered")
     }
@@ -320,7 +320,7 @@ class SseEngineTest {
         assertEquals(
             listOf(
                 0L, 1_000L, 2_000L, 4_000L, 8_000L, 16_000L, 30_000L, 30_000L,
-                128_000L, 256_000L, 300_000L, 300_000L,
+                60_000L, 60_000L, 60_000L, 60_000L,
             ),
             deltas,
         )

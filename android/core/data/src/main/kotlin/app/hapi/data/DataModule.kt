@@ -12,7 +12,7 @@ package app.hapi.data
  *   re-exchanges the stored access token on 401 (JWT expires after 4h).
  * - `SseEngine` -- okhttp-sse subscription to `/api/events` (global + per-session),
  *   `connection-changed {resume: ok|gap}` handshake, `Last-Event-ID` resume,
- *   30s heartbeat / 90s dead-connection detection, 1s->30s backoff with jitter,
+ *   30s heartbeat / 60s dead-connection detection, 1s->30s backoff with jitter,
  *   gzip streaming decode (fallback `Accept-Encoding: identity`).
  * - Stores -- `StateFlow`-based session-list / session-detail / message-window
  *   stores applying versioned patches from `:core:protocol`, persisted as
