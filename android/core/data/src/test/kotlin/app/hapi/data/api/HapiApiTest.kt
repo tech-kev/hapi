@@ -600,4 +600,126 @@ class HapiApiTest {
         assertEquals(false, settings.continueQueueAfterStop)
         assertTrue(settings.mutedFolders!!.containsKey("/repo"))
     }
+
+    // ------------------------------------------- SOF-99 part 2 history --
+
+    @Test fun `fork preview posts the intent and decodes the boundary token and rows`() = runBlocking {
+        server.enqueue(
+            ok("""{"mode":"message","boundary":{"v":1,"mode":"message","messageLocalId":"lm-1","epoch":3,"tailSeq":9,"sourceActive":true},
+                "keptTail":[{"id":"m1","seq":1,"localId":null,"content":{"role":"user","content":{"type":"text","text":"hi"}},"createdAt":1}],
+                "excluded":[],"counts":{"kept":1,"excluded":0}}"""),
+        )
+        val preview = session.api.forkPreview("s1", "message", "lm-1")
+        val request = server.takeRequest()
+        assertEquals("/api/sessions/s1/fork-preview", request.path)
+        val body = Json.parseToJsonElement(request.body.readUtf8()).jsonObject
+        assertEquals("message", body.getValue("intent").jsonPrimitive.content)
+        assertEquals("lm-1", body.getValue("messageLocalId").jsonPrimitive.content)
+        assertEquals("message", preview.mode)
+        assertEquals("9", preview.boundary.getValue("tailSeq").jsonPrimitive.content)
+        assertEquals("m1", preview.keptTail.single().id)
+        assertEquals(1, preview.counts.kept)
+
+        server.enqueue(ok("""{"mode":"current","boundary":{"v":1,"mode":"current","epoch":3,"tailSeq":9}}"""))
+        session.api.forkPreview("s1", "current")
+        assertNull(lastRequestBody()["messageLocalId"], "current forbids messageLocalId")
+    }
+
+    @Test fun `fork echoes the boundary verbatim and omits unset fields`() = runBlocking {
+        val boundary = buildJsonObject { put("v", 1); put("mode", "latestCompleted"); put("epoch", 2); put("tailSeq", 5) }
+        server.enqueue(ok("""{"sessionId":"child"}"""))
+        val result = session.api.forkConversation("s1", latestCompleted = true, boundary = boundary)
+        assertEquals("child", result.sessionId)
+        val body = lastRequestBody()
+        assertEquals(boundary, body.getValue("boundary").jsonObject)
+        assertEquals("true", body.getValue("latestCompleted").jsonPrimitive.content)
+        assertNull(body["messageLocalId"])
+
+        server.enqueue(ok("""{"sessionId":"child2"}"""))
+        session.api.forkConversation("s1")
+        assertEquals(0, lastRequestBody().size, "legacy head fork sends {}")
+    }
+
+    @Test fun `rewind posts the boundary and surfaces boundary_moved`() = runBlocking {
+        server.enqueue(ok("""{"success":true}"""))
+        assertTrue(session.api.rewindConversation("s1", "lm-1", buildJsonObject { put("v", 1) }).success)
+        val request = server.takeRequest()
+        assertEquals("/api/sessions/s1/rewind", request.path)
+        val body = Json.parseToJsonElement(request.body.readUtf8()).jsonObject
+        assertEquals("lm-1", body.getValue("messageLocalId").jsonPrimitive.content)
+
+        server.enqueue(MockResponse().setResponseCode(409).setBody("""{"error":"moved","code":"boundary_moved"}"""))
+        val error = assertFailsWith<ApiError> { session.api.rewindConversation("s1", "lm-1") }
+        assertEquals("boundary_moved", error.code)
+    }
+
+    @Test fun `branch posts a strict Claude request`() = runBlocking {
+        server.enqueue(ok("""{"sessionId":"b1","warning":"no worktree"}"""))
+        val result = session.api.branchConversation(
+            "s1",
+            app.hapi.protocol.wire.BranchConversationRequest(
+                requestId = "req-1",
+                agent = "claude",
+                instruction = "go on",
+                messageLocalId = "lm-1",
+                boundary = "after",
+                workspace = "current",
+            ),
+        )
+        assertEquals("b1", result.sessionId)
+        assertEquals("no worktree", result.warning)
+        val request = server.takeRequest()
+        assertEquals("/api/sessions/s1/branch", request.path)
+        val body = Json.parseToJsonElement(request.body.readUtf8()).jsonObject
+        assertEquals(
+            setOf("requestId", "agent", "instruction", "messageLocalId", "boundary", "workspace"),
+            body.keys,
+            "no nulls for the strict schema",
+        )
+    }
+
+    // ------------------------------------------------ SOF-64 / SOF-57 --
+
+    @Test fun `workspace upload sends raw bytes with the query and abort and delete post json`() = runBlocking {
+        server.enqueue(ok("""{"success":false,"code":"exists"}"""))
+        val clash = session.api.uploadWorkspaceChunk(
+            "s1", dir = "src/app", name = "a b.txt", uploadId = "u123456789", offset = 0,
+            final = true, overwrite = false, chunk = byteArrayOf(1, 2, 3),
+        )
+        assertEquals("exists", clash.code)
+        val upload = server.takeRequest()
+        val url = upload.requestUrl!!
+        assertEquals("/api/sessions/s1/workspace/upload", url.encodedPath)
+        assertEquals("src/app", url.queryParameter("dir"))
+        assertEquals("a b.txt", url.queryParameter("name"))
+        assertEquals("0", url.queryParameter("offset"))
+        assertEquals("true", url.queryParameter("final"))
+        assertEquals("false", url.queryParameter("overwrite"))
+        assertEquals("application/octet-stream", upload.getHeader("Content-Type"))
+        assertContentEquals(byteArrayOf(1, 2, 3), upload.body.readByteArray())
+
+        server.enqueue(ok("""{"success":true}"""))
+        session.api.abortWorkspaceUpload("s1", "", "a.txt", "u123456789")
+        val abort = server.takeRequest()
+        assertEquals("/api/sessions/s1/workspace/upload/abort", abort.path)
+        assertEquals("u123456789", Json.parseToJsonElement(abort.body.readUtf8()).jsonObject.getValue("uploadId").jsonPrimitive.content)
+
+        server.enqueue(ok("""{"success":false,"code":"not_regular","error":"folder"}"""))
+        val deleted = session.api.deleteWorkspaceFile("s1", "src")
+        assertEquals("not_regular", deleted.code)
+        val delete = server.takeRequest()
+        assertEquals("/api/sessions/s1/workspace/delete", delete.path)
+        assertEquals("src", Json.parseToJsonElement(delete.body.readUtf8()).jsonObject.getValue("path").jsonPrimitive.content)
+    }
+
+    @Test fun `continue queue after stop puts only that key`() = runBlocking {
+        server.enqueue(ok("""{"continueQueueAfterStop":false}"""))
+        val settings = session.api.updateContinueQueueAfterStop(false)
+        val request = server.takeRequest()
+        assertEquals("PUT", request.method)
+        assertEquals("/api/hub-settings", request.path)
+        val body = Json.parseToJsonElement(request.body.readUtf8()).jsonObject
+        assertEquals(setOf("continueQueueAfterStop"), body.keys)
+        assertEquals(false, settings.continueQueueAfterStop)
+    }
 }

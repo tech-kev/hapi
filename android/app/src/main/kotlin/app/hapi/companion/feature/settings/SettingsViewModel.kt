@@ -2,6 +2,7 @@ package app.hapi.companion.feature.settings
 
 import app.hapi.data.auth.JwtPeek
 import app.hapi.protocol.wire.HubHealthResponse
+import app.hapi.protocol.wire.HubSettingsResponse
 import app.hapi.companion.ui.theme.ColorThemePreset
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -23,6 +24,12 @@ const val OWNER_NAMESPACE: String = "default"
  */
 fun isOwnerNamespace(jwt: String?): Boolean =
     jwt != null && JwtPeek.peek(jwt)?.ns == OWNER_NAMESPACE
+
+/** `GET`/`PUT /api/hub-settings` seam for the settings page (production wraps `HapiApi`). */
+class HubSettingsAccess(
+    val load: suspend () -> HubSettingsResponse,
+    val setContinueQueueAfterStop: suspend (Boolean) -> HubSettingsResponse,
+)
 
 /** About-section hub probe (`GET /health`). */
 sealed interface HubInfoState {
@@ -51,7 +58,52 @@ class SettingsViewModel(
     probeHealth: Boolean = true,
     /** Mirrors appearance/language changes to the hub for the web UI (SOF-16). */
     private val webSettingsSync: WebSettingsSync? = null,
+    /** Hub-wide settings (SOF-57 queue after stop); null hides the Hub section. */
+    private val hubSettings: HubSettingsAccess? = null,
 ) {
+    private val mutableContinueQueue = MutableStateFlow<Boolean?>(null)
+
+    /**
+     * Hub `continueQueueAfterStop` (default on, like the hub); null while
+     * unknown — the switch stays hidden until the hub answered.
+     */
+    val continueQueueAfterStop: StateFlow<Boolean?> = mutableContinueQueue.asStateFlow()
+
+    private val mutableHubSettingFailed = MutableStateFlow(false)
+
+    /** The last save was refused; the switch shows the hub's value again. */
+    val hubSettingFailed: StateFlow<Boolean> = mutableHubSettingFailed.asStateFlow()
+
+    /** `PUT /api/hub-settings {continueQueueAfterStop}` with an optimistic switch. */
+    fun setContinueQueueAfterStop(enabled: Boolean) {
+        val access = hubSettings ?: return
+        val previous = mutableContinueQueue.value
+        mutableContinueQueue.value = enabled
+        mutableHubSettingFailed.value = false
+        scope.launch {
+            try {
+                val answer = access.setContinueQueueAfterStop(enabled)
+                mutableContinueQueue.value = answer.continueQueueAfterStop ?: enabled
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                mutableContinueQueue.value = previous
+                mutableHubSettingFailed.value = true
+            }
+        }
+    }
+
+    private suspend fun loadHubSettings() {
+        val access = hubSettings ?: return
+        try {
+            // Older hubs omit the field; the hub's own default is on.
+            mutableContinueQueue.value = access.load().continueQueueAfterStop ?: true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Hidden until the next visit.
+        }
+    }
 
     val themeSettings: StateFlow<ThemeSettings> = themePrefs.settings
         .stateIn(scope, SharingStarted.Eagerly, ThemeSettings())
@@ -74,6 +126,7 @@ class SettingsViewModel(
         }
         if (probeHealth) {
             scope.launch { loadHubInfo() }
+            scope.launch { loadHubSettings() }
         }
     }
 

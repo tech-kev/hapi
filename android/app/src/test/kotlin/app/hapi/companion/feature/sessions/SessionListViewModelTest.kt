@@ -5,6 +5,7 @@ import app.hapi.data.store.LastSeenStore
 import app.hapi.data.store.MachineListStore
 import app.hapi.data.store.SessionListStore
 import app.hapi.protocol.wire.AttachedJob
+import app.hapi.protocol.wire.HubSettingsResponse
 import app.hapi.protocol.wire.Machine
 import app.hapi.protocol.wire.SessionListOrder
 import app.hapi.protocol.wire.SessionListSort
@@ -176,6 +177,7 @@ private fun TestScope.buildViewModel(
     zoneProvider: () -> ZoneId = { ZoneId.of("UTC") },
     connection: MutableStateFlow<ConnectionState> = MutableStateFlow(ConnectionState(ConnectionState.Phase.Connected)),
     orderStore: SessionListOrderStore = InMemorySessionListOrderStore(),
+    mutes: NotificationMuteAccess? = null,
 ): Triple<SessionListViewModel, FakeSessionStore, FakeMachineStore> {
     val viewModel = SessionListViewModel(
         sessionStore = sessions,
@@ -187,6 +189,7 @@ private fun TestScope.buildViewModel(
         connectionState = connection,
         nowMs = { currentTime },
         orderStore = orderStore,
+        mutes = mutes,
     )
     return Triple(viewModel, sessions, machines)
 }
@@ -918,6 +921,51 @@ class SessionListViewModelTest {
         )
         val state = viewModel.uiState.first { it.rows.size == 2 }
         assertEquals(setOf("claude-view", "codex-view"), state.rows.map { it.id }.toSet())
+    }
+
+    @Test
+    fun `folder mute loads the hub settings and writes folder mutes`() = runTest {
+        val calls = mutableListOf<String>()
+        var settings = HubSettingsResponse(mutedFolders = mapOf("/old" to null))
+        val (viewModel) = buildViewModel(
+            mutes = NotificationMuteAccess(
+                load = { settings },
+                update = { target, key, until, unmute ->
+                    calls += "$target:$key:$until:$unmute"
+                    settings = if (unmute) {
+                        settings.copy(mutedFolders = settings.mutedFolders.orEmpty() - key)
+                    } else {
+                        settings.copy(mutedFolders = settings.mutedFolders.orEmpty() + (key to until))
+                    }
+                    settings
+                },
+            ),
+        )
+        viewModel.start()
+        runCurrent()
+        assertTrue(viewModel.isFolderMuted(viewModel.hubSettings.value, "/old"))
+        assertFalse(viewModel.isFolderMuted(viewModel.hubSettings.value, "/w"))
+
+        viewModel.muteFolder("/w", 3_600_000)
+        runCurrent()
+        assertEquals("folder:/w:${currentTime + 3_600_000}:false", calls.single())
+        assertTrue(viewModel.isFolderMuted(viewModel.hubSettings.value, "/w"))
+
+        viewModel.unmuteFolder("/old")
+        runCurrent()
+        assertEquals("folder:/old:null:true", calls.last())
+        assertFalse(viewModel.isFolderMuted(viewModel.hubSettings.value, "/old"))
+
+        // An expired mute no longer counts.
+        assertFalse(viewModel.isFolderMuted(HubSettingsResponse(mutedFolders = mapOf("/x" to currentTime - 1)), "/x"))
+    }
+
+    @Test
+    fun `without mute access the folder menu stays hidden`() = runTest {
+        val (viewModel) = buildViewModel()
+        viewModel.start()
+        runCurrent()
+        assertNull(viewModel.hubSettings.value)
     }
 
     @Test

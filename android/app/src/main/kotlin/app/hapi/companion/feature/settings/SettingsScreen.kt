@@ -56,8 +56,13 @@ fun SettingsGeneralScreen(
     val theme by viewModel.themeSettings.collectAsState()
     val language by viewModel.language.collectAsState()
     val hubInfo by viewModel.hubInfo.collectAsState()
+    val continueQueue by viewModel.continueQueueAfterStop.collectAsState()
+    val hubSettingFailed by viewModel.hubSettingFailed.collectAsState()
 
     SettingsGeneralContent(
+        continueQueueAfterStop = continueQueue,
+        hubSettingFailed = hubSettingFailed,
+        onSetContinueQueueAfterStop = viewModel::setContinueQueueAfterStop,
         theme = theme,
         language = language,
         hubUrl = viewModel.hubUrl,
@@ -85,6 +90,10 @@ internal fun SettingsGeneralContent(
     onSetLanguage: (AppLanguage) -> Unit,
     onRetryHubInfo: () -> Unit,
     onBack: () -> Unit,
+    /** Hub `continueQueueAfterStop` (SOF-57); null hides the Hub section. */
+    continueQueueAfterStop: Boolean? = null,
+    hubSettingFailed: Boolean = false,
+    onSetContinueQueueAfterStop: (Boolean) -> Unit = {},
 ) {
     var showThemeDialog by rememberSaveable { mutableStateOf(false) }
     var showColorThemeDialog by rememberSaveable { mutableStateOf(false) }
@@ -155,6 +164,25 @@ internal fun SettingsGeneralContent(
                     value = languageLabel(language),
                     onClick = { showLanguageDialog = true },
                 )
+            }
+
+            if (continueQueueAfterStop != null) {
+                // Hub-wide settings shared with the web (Settings → Chat there).
+                SettingsSection(title = stringResource(R.string.settings_section_hub)) {
+                    SwitchRow(
+                        label = stringResource(R.string.settings_continue_queue_after_stop),
+                        description = stringResource(
+                            if (hubSettingFailed) {
+                                R.string.settings_hub_settings_failed
+                            } else {
+                                R.string.settings_continue_queue_after_stop_desc
+                            },
+                        ),
+                        checked = continueQueueAfterStop,
+                        enabled = true,
+                        onCheckedChange = onSetContinueQueueAfterStop,
+                    )
+                }
             }
 
             SettingsSection(title = stringResource(R.string.settings_section_about)) {

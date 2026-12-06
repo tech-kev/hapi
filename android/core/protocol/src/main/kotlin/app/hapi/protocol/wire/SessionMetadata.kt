@@ -1,6 +1,7 @@
 package app.hapi.protocol.wire
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
 
 /**
  * Typed subset of the session `metadata` blob (`MetadataSchema`,
@@ -51,6 +52,18 @@ data class SessionMetadata(
      * `PATCH /api/sessions/:id {translateInput}`. Absent ⇒ off.
      */
     val translateInput: Boolean? = null,
+    /**
+     * Per-`localId` fork/rewind boundaries (`z.record(z.string(), z.literal(true))`);
+     * only entries a client may act on are present.
+     */
+    val conversationHistoryPoints: Map<String, Boolean>? = null,
+    /** Native history and the hub disagree; fork/rewind are refused while set. */
+    val conversationHistoryDiverged: Boolean? = null,
+    /**
+     * A pending Claude rewind (`ClaudeRewindIntentSchema`); fork/rewind are
+     * refused while present. Clients branch on presence only, so it stays opaque.
+     */
+    val claudeRewind: JsonElement? = null,
 )
 
 /** `metadata.summary` on the detail session (`{text, updatedAt}`). */
@@ -84,4 +97,5 @@ data class ConversationHistoryCapabilities(
     val forkCurrent: Boolean? = null,
     val forkAtMessage: Boolean? = null,
     val rewindToMessage: Boolean? = null,
+    val forkLatestCompleted: Boolean? = null,
 )

@@ -60,6 +60,8 @@ internal fun ChatHost(
     onOpenTerminal: (() -> Unit)? = null,
     /** null ⇒ no export entry in the chat overflow menu (tests / previews). */
     sessionExport: SessionExportSupport? = null,
+    /** A fork or branch created a new session: open it on top (SOF-99 part 2). */
+    onOpenSession: (String) -> Unit = onNavigateToSession,
 ) {
     val navigation = rememberNavController()
     val entry by navigation.currentBackStackEntryAsState()
@@ -72,6 +74,7 @@ internal fun ChatHost(
     val latestKeyboard by rememberUpdatedState(keyboard)
     val latestBack by rememberUpdatedState(onBack)
     val latestNavigate by rememberUpdatedState(onNavigateToSession)
+    val latestOpen by rememberUpdatedState(onOpenSession)
     val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
 
@@ -87,6 +90,7 @@ internal fun ChatHost(
                     }
                 }
                 ChatEvent.SessionDeleted -> latestBack()
+                is ChatEvent.OpenSession -> latestOpen(event.sessionId)
                 is ChatEvent.Notice -> launch { snackbar.showSnackbar(chatNoticeText(context, event.notice)) }
             }
         }

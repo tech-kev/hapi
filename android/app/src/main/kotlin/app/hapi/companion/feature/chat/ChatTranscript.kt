@@ -78,6 +78,7 @@ internal fun ChatTranscript(
     readingState: TranscriptReadingState = rememberTranscriptReadingState(state.sessionId),
     messageAggregates: Map<String, AggregatedAssistantMeta> = emptyMap(),
     onShowMessageInfo: (VisibleChatBlock) -> Unit = {},
+    onHistoryAction: (HistoryAction) -> Unit = {},
 ) {
     val rowState = rememberSaveableStateHolder()
     val stateKeys = remember(state.sessionId) { mutableSetOf<String>() }
@@ -279,6 +280,7 @@ internal fun ChatTranscript(
                     app.hapi.companion.ui.theme.ReadingColumn(modifier = rowModifier) {
                         Column(modifier = Modifier.fillMaxWidth()) {
                             ChatBlockCard(block = row.block, basePath = state.basePath, processSteps = state.processSteps[row.id])
+                            val history = state.historyActions[row.id]
                             // One copy / share / details / time row closes each
                             // agent response, under its last block (web card join).
                             responseFooters[row.id]?.let { footer ->
@@ -287,6 +289,16 @@ internal fun ChatTranscript(
                                     onShowDetails = onShowMessageInfo,
                                     // Resolved on tap: the turn may still be streaming.
                                     onShare = { turnShareText(currentState.blocks, row.id)?.let(shareText) },
+                                    history = history,
+                                    onHistoryAction = onHistoryAction,
+                                )
+                            }
+                            // User prompts: fork / rewind / branch under the bubble (SOF-99 part 2).
+                            if (row.block is UserTextBlock && history != null && !history.isEmpty) {
+                                HistoryActionsButton(
+                                    history,
+                                    onHistoryAction,
+                                    modifier = Modifier.align(Alignment.End),
                                 )
                             }
                         }

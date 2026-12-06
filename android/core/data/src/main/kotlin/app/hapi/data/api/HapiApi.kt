@@ -70,6 +70,18 @@ import app.hapi.protocol.wire.UploadFileResponse
 import app.hapi.protocol.wire.UsageQuotasResponse
 import app.hapi.protocol.wire.UsageSummaryResponse
 import app.hapi.protocol.wire.VisibilityRequest
+import app.hapi.protocol.wire.BranchConversationRequest
+import app.hapi.protocol.wire.BranchConversationResponse
+import app.hapi.protocol.wire.ForkConversationRequest
+import app.hapi.protocol.wire.ForkConversationResponse
+import app.hapi.protocol.wire.ForkPreviewRequest
+import app.hapi.protocol.wire.ForkPreviewResponse
+import app.hapi.protocol.wire.RewindConversationRequest
+import app.hapi.protocol.wire.RewindConversationResponse
+import app.hapi.protocol.wire.WorkspaceDeleteRequest
+import app.hapi.protocol.wire.WorkspaceUploadAbortRequest
+import app.hapi.protocol.wire.WorkspaceWriteResponse
+import java.util.concurrent.TimeUnit
 import java.io.IOException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -151,6 +163,14 @@ class HapiApi internal constructor(
         .query(null)
         .fragment(null)
         .build()
+
+    /** [client] with room for the hub's long agent waits (fork, branch, uploads). */
+    private val longClient: OkHttpClient by lazy {
+        client.newBuilder()
+            .readTimeout(LONG_READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .writeTimeout(LONG_READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .build()
+    }
 
     /** Normalized hub origin this instance talks to. */
     val hubUrl: String = baseUrl.toString().removeSuffix("/")
@@ -405,6 +425,63 @@ class HapiApi internal constructor(
             ResumeSessionRequest(permissionMode).toJsonBody(),
         )
 
+    // -------------------------------------------- conversation history --
+    // The hub waits up to 120 s for the agent and up to 90 s for a new
+    // session to bind (web: `timeoutMs: null`), longer than [client]'s read
+    // timeout — these calls ride [longClient].
+
+    /** `POST /api/sessions/:id/fork-preview` — `{intent, messageLocalId?}`. */
+    override suspend fun forkPreview(sessionId: String, intent: String, messageLocalId: String?): ForkPreviewResponse =
+        request(
+            "POST",
+            url("api", "sessions", sessionId, "fork-preview").build(),
+            ForkPreviewRequest(intent, messageLocalId).toJsonBody(),
+            client = longClient,
+        )
+
+    /** `POST /api/sessions/:id/fork`; nulls and `latestCompleted=false` are omitted (web `{}` body for the head). */
+    override suspend fun forkConversation(
+        sessionId: String,
+        messageLocalId: String?,
+        latestCompleted: Boolean,
+        boundary: JsonObject?,
+    ): ForkConversationResponse =
+        request(
+            "POST",
+            url("api", "sessions", sessionId, "fork").build(),
+            ForkConversationRequest(
+                messageLocalId = messageLocalId,
+                latestCompleted = latestCompleted.takeIf { it },
+                boundary = boundary,
+            ).toJsonBody(),
+            client = longClient,
+        )
+
+    /** `POST /api/sessions/:id/rewind` — truncates the session at the boundary. */
+    override suspend fun rewindConversation(
+        sessionId: String,
+        messageLocalId: String,
+        boundary: JsonObject?,
+    ): RewindConversationResponse =
+        request(
+            "POST",
+            url("api", "sessions", sessionId, "rewind").build(),
+            RewindConversationRequest(messageLocalId, boundary).toJsonBody(),
+            client = longClient,
+        )
+
+    /** `POST /api/sessions/:id/branch` (SOF-36) — 400 invalid options, 409 rejected launch. */
+    override suspend fun branchConversation(
+        sessionId: String,
+        request: BranchConversationRequest,
+    ): BranchConversationResponse =
+        request(
+            "POST",
+            url("api", "sessions", sessionId, "branch").build(),
+            request.toJsonBody(),
+            client = longClient,
+        )
+
     /** `POST /api/sessions/:id/reopen` — same superseding-id caveat as resume; 422 when metadata is incomplete. */
     suspend fun reopenSession(sessionId: String): ReopenSessionResponse =
         request("POST", url("api", "sessions", sessionId, "reopen").build(), EMPTY_JSON)
@@ -477,6 +554,14 @@ class HapiApi internal constructor(
                     }
                 })
             }),
+        )
+
+    /** `PUT /api/hub-settings {continueQueueAfterStop}` (SOF-57). */
+    suspend fun updateContinueQueueAfterStop(enabled: Boolean): HubSettingsResponse =
+        request(
+            "PUT",
+            url("api", "hub-settings").build(),
+            jsonBody(buildJsonObject { put("continueQueueAfterStop", enabled) }),
         )
 
     /** `GET /api/sessions/:id/cost` — summed Claude Code cost estimate (SOF-27). */
@@ -797,6 +882,52 @@ class HapiApi internal constructor(
         return request("GET", target.build())
     }
 
+    // ------------------------------------------------ workspace writes --
+    // SOF-64: files panel upload/delete on the runner. Logical failures are
+    // HTTP 200 `{success:false, code?}` (`exists`, `not_regular`, `not_found`,
+    // `workspace_unavailable`, `runner_outdated`).
+
+    /**
+     * `POST /api/sessions/:id/workspace/upload?dir&name&uploadId&offset&final&overwrite`
+     * — one raw chunk (≤ 8 MiB; the web sends 1 MiB). [dir] `""` is the root.
+     */
+    suspend fun uploadWorkspaceChunk(
+        sessionId: String,
+        dir: String,
+        name: String,
+        uploadId: String,
+        offset: Long,
+        final: Boolean,
+        overwrite: Boolean,
+        chunk: ByteArray,
+    ): WorkspaceWriteResponse {
+        val target = url("api", "sessions", sessionId, "workspace", "upload")
+            .addQueryParameter("dir", dir)
+            .addQueryParameter("name", name)
+            .addQueryParameter("uploadId", uploadId)
+            .addQueryParameter("offset", offset.toString())
+            .addQueryParameter("final", final.toString())
+            .addQueryParameter("overwrite", overwrite.toString())
+            .build()
+        return request("POST", target, chunk.toRequestBody(OCTET_STREAM_MEDIA_TYPE), client = longClient)
+    }
+
+    /** `POST /api/sessions/:id/workspace/upload/abort` — drops the hidden staging file. */
+    suspend fun abortWorkspaceUpload(sessionId: String, dir: String, name: String, uploadId: String): WorkspaceWriteResponse =
+        request(
+            "POST",
+            url("api", "sessions", sessionId, "workspace", "upload", "abort").build(),
+            WorkspaceUploadAbortRequest(dir, name, uploadId).toJsonBody(),
+        )
+
+    /** `POST /api/sessions/:id/workspace/delete {path}` — regular files only. */
+    suspend fun deleteWorkspaceFile(sessionId: String, path: String): WorkspaceWriteResponse =
+        request(
+            "POST",
+            url("api", "sessions", sessionId, "workspace", "delete").build(),
+            WorkspaceDeleteRequest(path).toJsonBody(),
+        )
+
     // ---------------------------------------------------------- visibility --
 
     /**
@@ -996,6 +1127,10 @@ class HapiApi internal constructor(
             ?: throw IllegalArgumentException("Invalid HTTPS hub URL: $raw")
 
         val JSON_MEDIA_TYPE = "application/json".toMediaType()
+        val OCTET_STREAM_MEDIA_TYPE = "application/octet-stream".toMediaType()
+
+        /** Hub agent waits (120 s) plus session binding (90 s) plus slack. */
+        const val LONG_READ_TIMEOUT_SECONDS = 240L
 
         /** Reusable `{}` body for POSTs whose zod schema is an empty object. */
         val EMPTY_JSON: RequestBody = "{}".toRequestBody(JSON_MEDIA_TYPE)

@@ -50,11 +50,15 @@ internal fun ResponseActions(
     onShowDetails: (VisibleChatBlock) -> Unit,
     modifier: Modifier = Modifier,
     onShare: (() -> Unit)? = null,
+    /** Fork / branch for this answer (SOF-99 part 2); null or empty hides the ⋯ menu. */
+    history: MessageHistoryActions? = null,
+    onHistoryAction: (HistoryAction) -> Unit = {},
 ) {
     val copy = footer.copyText?.let { rememberFullTextCopy(it, revertAfterMs = 1_500) }
     val details = footer.detailsBlock
     val share = onShare.takeIf { footer.copyText != null }
-    val leadsWithGlyph = copy != null || details != null
+    val historyActions = history?.takeUnless { it.isEmpty }
+    val leadsWithGlyph = copy != null || details != null || historyActions != null
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
@@ -91,6 +95,9 @@ internal fun ResponseActions(
                     modifier = Modifier.size(16.dp),
                 )
             }
+        }
+        if (historyActions != null) {
+            HistoryActionsButton(historyActions, onHistoryAction)
         }
         Text(
             text = rememberMessageTimestamp(footer.timestamp),

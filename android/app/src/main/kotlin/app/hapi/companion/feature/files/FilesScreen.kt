@@ -1,5 +1,28 @@
 package app.hapi.companion.feature.files
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.ContentResolver
+import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -67,6 +90,10 @@ fun FilesScreen(
     onBack: () -> Unit,
     onOpenFile: (path: String, staged: Boolean?) -> Unit,
     modifier: Modifier = Modifier,
+    /** Insert a workspace path into the chat composer (SOF-64); null hides the action. */
+    onAddToComposer: ((String) -> Unit)? = null,
+    /** Session root, for "copy absolute path"; null hides that action. */
+    basePath: String? = null,
 ) {
     DisposableEffect(viewModel) {
         viewModel.start()
@@ -76,10 +103,87 @@ fun FilesScreen(
     val changes by viewModel.changes.collectAsState()
     val browse by viewModel.browse.collectAsState()
     val search by viewModel.search.collectAsState()
+    val uploadProgress by viewModel.writes.progress.collectAsState()
+    val confirm by viewModel.writes.confirm.collectAsState()
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    val snackbar = remember { SnackbarHostState() }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val rootLabel = stringResource(R.string.files_project_root)
+    fun dirLabel(dir: String) = dir.ifEmpty { rootLabel }
+
+    LaunchedEffect(viewModel) {
+        viewModel.writes.notices.collect { notice ->
+            val text = when (notice) {
+                is FilesNotice.UploadDone -> context.getString(R.string.files_upload_done, notice.name, dirLabel(notice.dir))
+                is FilesNotice.UploadFailed -> context.getString(R.string.files_upload_failed, notice.name, notice.detail)
+                is FilesNotice.Deleted -> context.getString(R.string.files_deleted, notice.path.substringAfterLast('/'))
+                is FilesNotice.DeleteFailed -> context.getString(R.string.files_delete_failed, notice.detail)
+            }
+            snackbar.showSnackbar(text)
+        }
+    }
+
+    // The picker result needs the target folder, which a process death
+    // during picking must not lose.
+    var uploadTarget by rememberSaveable { mutableStateOf<String?>(null) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        val dir = uploadTarget ?: return@rememberLauncherForActivityResult
+        uploadTarget = null
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        val resolver = context.contentResolver
+        val sources = uris.map { uri -> uploadSourceOf(resolver, uri) }
+        viewModel.uploadTo(dir, sources)
+    }
+    val actions = FileRowActions(
+        uploadEnabled = uploadProgress == null && confirm == null,
+        onUpload = { dir ->
+            uploadTarget = dir
+            picker.launch(arrayOf("*/*"))
+        },
+        onDelete = viewModel.writes::requestDelete,
+        onAddToComposer = onAddToComposer?.let { add -> { path -> add(formatFileReference(path)) } },
+        onCopyPath = { path ->
+            copyToClipboard(context, path)
+            scope.launch { snackbar.showSnackbar(context.getString(R.string.files_path_copied)) }
+        },
+        absolutePath = basePath?.let { base -> { path -> joinWorkspacePath(base, path) } },
+    )
+
+    confirm?.let { pending ->
+        when (pending) {
+            is FilesConfirm.Replace -> AlertDialog(
+                onDismissRequest = { viewModel.writes.answer(false) },
+                title = { Text(stringResource(R.string.files_overwrite_title)) },
+                text = { Text(stringResource(R.string.files_overwrite_description, pending.name, dirLabel(pending.dir))) },
+                confirmButton = {
+                    TextButton(onClick = { viewModel.writes.answer(true) }) {
+                        Text(stringResource(R.string.files_overwrite_confirm))
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { viewModel.writes.answer(false) }) { Text(stringResource(R.string.files_cancel)) }
+                },
+            )
+            is FilesConfirm.Delete -> AlertDialog(
+                onDismissRequest = { viewModel.writes.answer(false) },
+                title = { Text(stringResource(R.string.files_delete_title)) },
+                text = { Text(stringResource(R.string.files_delete_description, pending.path)) },
+                confirmButton = {
+                    TextButton(onClick = { viewModel.writes.answer(true) }) {
+                        Text(stringResource(R.string.files_delete_confirm), color = MaterialTheme.colorScheme.error)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { viewModel.writes.answer(false) }) { Text(stringResource(R.string.files_cancel)) }
+                },
+            )
+        }
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
                 navigationIcon = {
@@ -114,6 +218,7 @@ fun FilesScreen(
                 Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text(stringResource(R.string.files_tab_browse)) })
                 Tab(selected = tab == 2, onClick = { tab = 2 }, text = { Text(stringResource(R.string.files_tab_search)) })
             }
+            uploadProgress?.let { progress -> UploadProgressRow(progress, dirLabel(progress.dir)) }
             when (tab) {
                 0 -> ChangesTab(changes, onOpenFile)
                 1 -> BrowseTab(
@@ -121,6 +226,8 @@ fun FilesScreen(
                     onToggleDirectory = viewModel::toggleDirectory,
                     onToggleHidden = viewModel::setShowHidden,
                     onOpenFile = { path -> onOpenFile(path, null) },
+                    actions = actions,
+                    onSort = viewModel::setSort,
                 )
                 else -> SearchTab(
                     search,
@@ -298,6 +405,8 @@ private fun BrowseTab(
     onToggleDirectory: (String) -> Unit,
     onToggleHidden: (Boolean) -> Unit,
     onOpenFile: (path: String) -> Unit,
+    actions: FileRowActions,
+    onSort: (DirectorySort) -> Unit,
 ) {
     val colors = MaterialTheme.hapi
 
@@ -305,19 +414,31 @@ private fun BrowseTab(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable { onToggleHidden(!state.showHidden) }
                 .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Checkbox(checked = state.showHidden, onCheckedChange = onToggleHidden)
-            Text(stringResource(R.string.files_show_hidden), fontSize = 13.sp, color = colors.hint)
+            Row(
+                modifier = Modifier.weight(1f).clickable { onToggleHidden(!state.showHidden) },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(checked = state.showHidden, onCheckedChange = onToggleHidden)
+                Text(stringResource(R.string.files_show_hidden), fontSize = 13.sp, color = colors.hint)
+            }
+            SortMenu(state.sort, onSort)
+            TextButton(
+                onClick = { actions.onUpload("") },
+                enabled = actions.uploadEnabled,
+                modifier = Modifier.testTag("files-upload-root"),
+            ) {
+                Text(stringResource(R.string.files_upload_here), fontSize = 13.sp)
+            }
         }
 
         LazyColumn(modifier = Modifier.fillMaxSize()) {
             items(state.rows.size) { index ->
                 when (val row = state.rows[index]) {
-                    is BrowseRow.Dir -> DirectoryRow(row, onToggleDirectory)
-                    is BrowseRow.File -> FileRow(row, onOpenFile)
+                    is BrowseRow.Dir -> DirectoryRow(row, onToggleDirectory, actions)
+                    is BrowseRow.File -> FileRow(row, onOpenFile, actions)
                     is BrowseRow.Loading -> Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -342,12 +463,12 @@ private fun BrowseTab(
 private fun rowIndent(depth: Int) = (depth * 16).dp
 
 @Composable
-private fun DirectoryRow(row: BrowseRow.Dir, onToggle: (String) -> Unit) {
+private fun DirectoryRow(row: BrowseRow.Dir, onToggle: (String) -> Unit, actions: FileRowActions) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onToggle(row.path) }
-            .padding(start = rowIndent(row.depth) + 8.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+            .padding(start = rowIndent(row.depth) + 8.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -368,21 +489,45 @@ private fun DirectoryRow(row: BrowseRow.Dir, onToggle: (String) -> Unit) {
             style = MaterialTheme.typography.bodyMedium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
         )
+        RowActionsMenu(row.name) { close ->
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.files_upload_here)) },
+                enabled = actions.uploadEnabled,
+                onClick = { close(); actions.onUpload(row.path) },
+            )
+            actions.onAddToComposer?.let { add ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.files_add_to_composer)) },
+                    onClick = { close(); add("${row.path}/") },
+                )
+            }
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.files_copy_path)) },
+                onClick = { close(); actions.onCopyPath(row.path) },
+            )
+            actions.absolutePath?.let { absolute ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.files_copy_absolute_path)) },
+                    onClick = { close(); actions.onCopyPath(absolute(row.path)) },
+                )
+            }
+        }
     }
 }
 
 @Composable
-private fun FileRow(row: BrowseRow.File, onOpenFile: (String) -> Unit) {
+private fun FileRow(row: BrowseRow.File, onOpenFile: (String) -> Unit, actions: FileRowActions) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onOpenFile(row.path) }
             // Files align with sibling directory names (chevron width offset).
-            .padding(start = rowIndent(row.depth) + 30.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+            .padding(start = rowIndent(row.depth) + 30.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(modifier = Modifier.weight(1f)) {
+        Column(modifier = Modifier.weight(1f).padding(vertical = 6.dp)) {
             Text(
                 text = row.name,
                 style = MaterialTheme.typography.bodyMedium,
@@ -393,6 +538,152 @@ private fun FileRow(row: BrowseRow.File, onOpenFile: (String) -> Unit) {
                 Text(text = it, fontSize = 11.sp, color = MaterialTheme.hapi.hint)
             }
         }
+        RowActionsMenu(row.name) { close ->
+            actions.onAddToComposer?.let { add ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.files_add_to_composer)) },
+                    onClick = { close(); add(row.path) },
+                )
+            }
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.files_copy_path)) },
+                onClick = { close(); actions.onCopyPath(row.path) },
+            )
+            actions.absolutePath?.let { absolute ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.files_copy_absolute_path)) },
+                    onClick = { close(); actions.onCopyPath(absolute(row.path)) },
+                )
+            }
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.files_delete), color = MaterialTheme.colorScheme.error) },
+                enabled = actions.uploadEnabled,
+                onClick = { close(); actions.onDelete(row.path) },
+            )
+        }
+    }
+}
+
+/** Browse order menu (web `files.sort.*`): field + direction in one list. */
+@Composable
+private fun SortMenu(current: DirectorySort, onSort: (DirectorySort) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val options = listOf(
+        DirectorySort(DirectorySort.Field.Name, true) to R.string.files_sort_name_asc,
+        DirectorySort(DirectorySort.Field.Name, false) to R.string.files_sort_name_desc,
+        DirectorySort(DirectorySort.Field.Modified, false) to R.string.files_sort_newest,
+        DirectorySort(DirectorySort.Field.Modified, true) to R.string.files_sort_oldest,
+        DirectorySort(DirectorySort.Field.Size, false) to R.string.files_sort_largest,
+        DirectorySort(DirectorySort.Field.Size, true) to R.string.files_sort_smallest,
+    )
+    Box {
+        IconButton(onClick = { open = true }, modifier = Modifier.testTag("files-sort")) {
+            Icon(
+                painterResource(R.drawable.ic_filter_list),
+                contentDescription = stringResource(R.string.files_sort_title),
+                tint = MaterialTheme.hapi.hint,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            options.forEach { (sort, label) ->
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            stringResource(label),
+                            fontWeight = if (sort == current) FontWeight.SemiBold else FontWeight.Normal,
+                        )
+                    },
+                    onClick = {
+                        open = false
+                        onSort(sort)
+                    },
+                )
+            }
+        }
+    }
+}
+
+/** Per-row "⋯" with the file actions; [items] gets a close callback. */
+@Composable
+private fun RowActionsMenu(name: String, items: @Composable (close: () -> Unit) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }, modifier = Modifier.testTag("files-row-actions")) {
+            Icon(
+                painterResource(R.drawable.ic_sym_more_horiz),
+                contentDescription = stringResource(R.string.files_actions) + ": " + name,
+                tint = MaterialTheme.hapi.hint,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            items { open = false }
+        }
+    }
+}
+
+@Composable
+private fun UploadProgressRow(progress: UploadProgress, dirLabel: String) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).testTag("files-upload-progress")) {
+        Text(
+            stringResource(R.string.files_uploading, "${progress.name} → $dirLabel", progress.percent ?: 0),
+            fontSize = 12.sp,
+            color = MaterialTheme.hapi.hint,
+            maxLines = 1,
+            overflow = TextOverflow.MiddleEllipsis,
+        )
+        val percent = progress.percent
+        if (percent != null) {
+            LinearProgressIndicator(progress = { percent / 100f }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
+        } else {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
+        }
+    }
+}
+
+/** What the browse rows can do beyond opening (SOF-64). */
+private class FileRowActions(
+    val uploadEnabled: Boolean,
+    val onUpload: (dir: String) -> Unit,
+    val onDelete: (path: String) -> Unit,
+    val onAddToComposer: ((path: String) -> Unit)?,
+    val onCopyPath: (path: String) -> Unit,
+    val absolutePath: ((path: String) -> String)?,
+)
+
+/** Web `formatFileReference`: a backticked workspace path for the prompt. */
+internal fun formatFileReference(relativePath: String): String = "`$relativePath`"
+
+/** Session root + workspace-relative path. */
+internal fun joinWorkspacePath(base: String, relativePath: String): String =
+    if (relativePath.isEmpty()) base else base.trimEnd('/', '\\') + "/" + relativePath
+
+private fun copyToClipboard(context: Context, text: String) {
+    runCatching {
+        context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("path", text))
+    }
+}
+
+/** Name and size of a picked document (falls back to the last path segment). */
+private fun uploadSourceOf(resolver: ContentResolver, uri: Uri): UploadSource {
+    var name: String? = null
+    var size: Long? = null
+    runCatching {
+        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
+                if (nameIndex >= 0) name = cursor.getString(nameIndex)
+                if (sizeIndex >= 0 && !cursor.isNull(sizeIndex)) size = cursor.getLong(sizeIndex)
+            }
+        }
+    }
+    val fileName = name?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
+        ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
+        ?: "upload"
+    return UploadSource(fileName, size) {
+        resolver.openInputStream(uri) ?: throw java.io.FileNotFoundException(uri.toString())
     }
 }
 

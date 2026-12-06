@@ -345,6 +345,16 @@ internal fun ChatScreen(
                             )
                         },
                         onArchive = viewModel::archiveSession,
+                        onForkSession = if (state.canForkSession) {
+                            { viewModel.onHistoryAction(HistoryAction.Fork(null)) }
+                        } else {
+                            null
+                        },
+                        onBranchSession = if (state.canBranchSession) {
+                            { viewModel.onHistoryAction(HistoryAction.Branch(BranchPoint())) }
+                        } else {
+                            null
+                        },
                         onCopyReference = {
                             val reference = Mentions.buildSessionReferenceText(state.header.title, viewModel.sessionId)
                             // Text only; a clipboard failure is a silent no-op (web `safeCopyToClipboard`).
@@ -471,6 +481,7 @@ internal fun ChatScreen(
                             listState = transcriptList, readingState = readingState,
                             messageAggregates = state.messageAggregates,
                             onShowMessageInfo = { messageInfoBlock = it },
+                            onHistoryAction = viewModel::onHistoryAction,
                         )
                     }
                     if (!state.loadFailed) state.warning?.let { warning ->
@@ -567,6 +578,19 @@ internal fun ChatScreen(
             },
         )
     }
+    // SOF-99 part 2: fork / rewind preview and branch dialogs.
+    val forkFlow by viewModel.forkFlow.state.collectAsState()
+    ForkFlowDialogs(flow = forkFlow, prefixMayHaveMore = state.hasMore, controller = viewModel.forkFlow)
+    val branchDialog by viewModel.branchDialog.collectAsState()
+    val branchModels by viewModel.branchModels.collectAsState()
+    branchDialog?.let { dialog ->
+        BranchConversationDialog(
+            ui = dialog,
+            models = branchModels,
+            onDismiss = viewModel::closeBranch,
+            onSubmit = viewModel::submitBranch,
+        )
+    }
     messageInfoBlock?.let { infoBlock ->
         val labels = remember(infoBlock, state.messageAggregates) {
             messageMetadataForBlock(infoBlock, state.messageAggregates)
@@ -616,6 +640,10 @@ private fun SessionOverflowMenu(
     onArchive: (() -> Unit)? = null,
     /** Copy the session reference prose (web "Referenz kopieren"). */
     onCopyReference: (() -> Unit)? = null,
+    /** "Abzweigen": fork the current conversation; null ⇒ hidden. */
+    onForkSession: (() -> Unit)? = null,
+    /** "Abzweigen mit Optionen…" (branch); null ⇒ hidden. */
+    onBranchSession: (() -> Unit)? = null,
 ) {
     var open by remember { mutableStateOf(false) }
     var muteExpanded by remember { mutableStateOf(false) }
@@ -703,6 +731,24 @@ private fun SessionOverflowMenu(
                 onClick = {
                     open = false
                     onToggleTranslateInput()
+                },
+            )
+        }
+        if (onForkSession != null) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.chat_session_fork)) },
+                onClick = {
+                    open = false
+                    onForkSession()
+                },
+            )
+        }
+        if (onBranchSession != null) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.chat_history_branch)) },
+                onClick = {
+                    open = false
+                    onBranchSession()
                 },
             )
         }
@@ -794,7 +840,7 @@ internal class SessionMuteMenu(
     val onUnmute: () -> Unit,
 )
 
-private fun muteDurationLabel(duration: ChatMute.Duration): Int = when (duration) {
+internal fun muteDurationLabel(duration: ChatMute.Duration): Int = when (duration) {
     ChatMute.Duration.OneHour -> R.string.chat_mute_1h
     ChatMute.Duration.EightHours -> R.string.chat_mute_8h
     ChatMute.Duration.OneDay -> R.string.chat_mute_1d
@@ -952,4 +998,6 @@ internal fun chatNoticeText(context: Context, notice: ChatNotice): String = when
     is ChatNotice.TranslateInputFailed -> notice.detail ?: context.getString(R.string.chat_notice_config_failed)
     is ChatNotice.MuteFailed -> notice.detail ?: context.getString(R.string.chat_notice_mute_failed)
     is ChatNotice.ArchiveFailed -> notice.detail ?: context.getString(R.string.chat_notice_archive_failed)
+    ChatNotice.Rewound -> context.getString(R.string.chat_notice_rewound)
+    is ChatNotice.BranchWarning -> notice.detail
 }

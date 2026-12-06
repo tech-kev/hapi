@@ -58,6 +58,7 @@ sealed interface BrowseRow {
 data class BrowseUiState(
     val rows: List<BrowseRow> = emptyList(),
     val showHidden: Boolean = false,
+    val sort: DirectorySort = DirectorySort(),
 )
 
 /** Search tab (debounced `GET /files?query=`). */
@@ -220,6 +221,12 @@ class FilesViewModel(
         rebuildBrowse()
     }
 
+    /** Browse order (web sort menu): name / modified / size, folders always first. */
+    fun setSort(sort: DirectorySort) {
+        browseState.update { it.copy(sort = sort) }
+        rebuildBrowse()
+    }
+
     /** Re-lists the root and every expanded directory. */
     fun refreshBrowse() {
         loadDirectory(ROOT)
@@ -260,9 +267,10 @@ class FilesViewModel(
             node.error != null -> out += BrowseRow.Error(path, depth, node.error)
             else -> {
                 val showHidden = browseState.value.showHidden
-                val visible = node.entries.orEmpty()
-                    .filter { showHidden || !it.name.startsWith(".") }
-                    .sortedWith(DIRS_FIRST_BY_NAME)
+                val visible = sortDirectoryEntries(
+                    node.entries.orEmpty().filter { showHidden || !it.name.startsWith(".") },
+                    browseState.value.sort,
+                )
                 for (entry in visible) {
                     val childPath = if (path.isEmpty()) entry.name else "$path/${entry.name}"
                     when (entry.type) {
@@ -277,6 +285,22 @@ class FilesViewModel(
                 }
             }
         }
+    }
+
+    // ------------------------------------------------------ writes (SOF-64) --
+
+    /** Upload / delete against the workspace on the runner; re-lists the touched folder. */
+    val writes = WorkspaceWrites(sessionId, gateway, scope, onChanged = ::onWorkspaceChanged)
+
+    /** Upload picked files into [dir] (`""` = root); the folder opens to show them. */
+    fun uploadTo(dir: String, files: List<UploadSource>) {
+        if (dir.isNotEmpty() && dir !in expanded.value) toggleDirectory(dir)
+        writes.upload(dir, files)
+    }
+
+    private fun onWorkspaceChanged(dir: String) {
+        if (dir.isEmpty() || dir in expanded.value || nodes.value.containsKey(dir)) loadDirectory(dir)
+        refreshChanges()
     }
 
     // -------------------------------------------------------------- search --
@@ -328,10 +352,5 @@ class FilesViewModel(
 
         /** Web default limit (`useSessionFileSearch`). */
         const val SEARCH_LIMIT = 200
-
-        /** Dirs first, then case-insensitive name — web `sortDirectoryEntries` default. */
-        val DIRS_FIRST_BY_NAME: Comparator<DirectoryEntry> =
-            compareBy<DirectoryEntry> { it.type != "directory" }
-                .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
     }
 }

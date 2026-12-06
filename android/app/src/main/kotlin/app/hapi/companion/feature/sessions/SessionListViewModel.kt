@@ -7,6 +7,7 @@ import app.hapi.data.store.LastSeenStore
 import app.hapi.data.store.MachineListStore
 import app.hapi.data.store.SessionListStore
 import app.hapi.protocol.wire.AttachedJob
+import app.hapi.protocol.wire.HubSettingsResponse
 import app.hapi.protocol.wire.Machine
 import app.hapi.protocol.wire.SessionListOrder
 import app.hapi.protocol.wire.SessionListSort
@@ -25,6 +26,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
@@ -211,7 +213,14 @@ class SessionListViewModel(
      * Home's unpersisted default, and the share picker passes the base order.
      */
     private val orderStore: SessionListOrderStore = InMemorySessionListOrderStore(),
+    /** Hub mute settings for the folder headers (SOF-39); null hides folder mute (picker, tests). */
+    private val mutes: NotificationMuteAccess? = null,
 ) {
+    private val mutableHubSettings = MutableStateFlow<HubSettingsResponse?>(null)
+
+    /** Last hub settings answer (folder mutes); null until loaded or without [mutes]. */
+    val hubSettings: StateFlow<HubSettingsResponse?> = mutableHubSettings.asStateFlow()
+
     private val machineFilter = MutableStateFlow<String?>(null)
     private val statusFilter = MutableStateFlow(SessionListStatus.All)
     private val unreadOnly = MutableStateFlow(false)
@@ -319,6 +328,55 @@ class SessionListViewModel(
      */
     fun start() {
         refresh(showIndicator = false)
+        loadHubSettings()
+    }
+
+    private fun loadHubSettings() {
+        val access = mutes ?: return
+        scope.launch {
+            try {
+                mutableHubSettings.value = access.load()
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Exception) {
+                // Folder mute stays hidden until the next screen entry.
+            }
+        }
+    }
+
+    /**
+     * Mute a project folder and everything below it (SOF-39, web
+     * `ProjectGroupRow`): `PUT /api/hub-settings {mute:{target:'folder', key,
+     * until}}`, null [durationMs] = until turned off.
+     */
+    fun muteFolder(path: String, durationMs: Long?) {
+        updateFolderMute(path, until = durationMs?.let { nowMs() + it }, unmute = false)
+    }
+
+    /** Lift a folder mute (`until: 'off'`). */
+    fun unmuteFolder(path: String) {
+        updateFolderMute(path, until = null, unmute = true)
+    }
+
+    private fun updateFolderMute(path: String, until: Long?, unmute: Boolean) {
+        val access = mutes ?: return
+        scope.launch {
+            try {
+                mutableHubSettings.value = access.update("folder", path, until, unmute)
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Exception) {
+                _errors.tryEmit(SessionListError.MuteFailed(path, error.message))
+            }
+        }
+    }
+
+    /** The folder's own mute entry is on (web `isFolderMuted`). */
+    fun isFolderMuted(settings: HubSettingsResponse?, path: String): Boolean {
+        val entries = settings?.mutedFolders ?: return false
+        if (!entries.containsKey(path)) return false
+        val until = entries[path]
+        return until == null || until > nowMs()
     }
 
     /** Screen exit. The hub-lifetime global pipe stays up by design. */
@@ -772,9 +830,18 @@ enum class PinMode(val wire: String) {
     Global("global"),
 }
 
+/** Hub settings seam for folder mutes; production wraps `HapiApi`. */
+class NotificationMuteAccess(
+    val load: suspend () -> HubSettingsResponse,
+    val update: suspend (target: String, key: String, until: Long?, unmute: Boolean) -> HubSettingsResponse,
+)
+
 sealed interface SessionListError {
     val sessionId: String
     val message: String?
+
+    /** Folder mute could not be changed; [sessionId] carries the folder path. */
+    data class MuteFailed(override val sessionId: String, override val message: String?) : SessionListError
 
     data class PinFailed(override val sessionId: String, override val message: String?) : SessionListError
     data class ArchiveFailed(override val sessionId: String, override val message: String?) : SessionListError

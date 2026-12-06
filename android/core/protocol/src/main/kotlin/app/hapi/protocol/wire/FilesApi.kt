@@ -79,3 +79,33 @@ data class DirectoryEntry(
     @Serializable(with = LenientEpochMs::class)
     val modified: Long? = null,
 )
+
+/**
+ * SOF-64 files panel writes (`WorkspaceWriteFileResponse` /
+ * `WorkspaceDeletePathResponse`): `{success, size?, path?, error?, code?}`.
+ * [code] `exists` (name clash → ask, restart at offset 0 with overwrite),
+ * `not_regular`, `not_found`, `workspace_unavailable`, `runner_outdated`,
+ * `upload_too_large` (413).
+ */
+@Serializable
+data class WorkspaceWriteResponse(
+    val success: Boolean = false,
+    val size: Long? = null,
+    val path: String? = null,
+    val error: String? = null,
+    val code: String? = null,
+)
+
+/** `POST /api/sessions/:id/workspace/upload/abort`. */
+@Serializable
+data class WorkspaceUploadAbortRequest(
+    val dir: String,
+    val name: String,
+    val uploadId: String,
+)
+
+/** `POST /api/sessions/:id/workspace/delete` — workspace-relative file path. */
+@Serializable
+data class WorkspaceDeleteRequest(
+    val path: String,
+)

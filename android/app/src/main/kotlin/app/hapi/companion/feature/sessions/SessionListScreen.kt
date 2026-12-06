@@ -15,6 +15,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import app.hapi.companion.feature.chat.ChatMute
+import app.hapi.companion.feature.chat.muteDurationLabel
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -149,6 +153,7 @@ fun SessionListScreen(
     sessionExport: SessionExportSupport? = null,
 ) {
     val state by viewModel.uiState.collectAsState()
+    val hubSettings by viewModel.hubSettings.collectAsState()
     // Compose restores saved state by position, not by rememberSaveable inputs.
     var closed by key(viewModel.hubKey) { rememberSaveable { mutableStateOf(arrayListOf<String>()) } }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -194,6 +199,7 @@ fun SessionListScreen(
                     is SessionListError.ReopenFailed -> R.string.sessions_error_reopen
                     is SessionListError.MachinesRefreshFailed -> R.string.sessions_error_machines
                     is SessionListError.MarkReadFailed -> R.string.sessions_error_mark_read
+                    is SessionListError.MuteFailed -> R.string.sessions_error_mute
                 },
             )
             // The 409-on-delete conflict gets explicit wording; other messages
@@ -255,6 +261,13 @@ fun SessionListScreen(
                         },
                         onSwipeEnd = { row ->
                             if (row.summary.active) viewModel.archiveSession(row.id) else deleteRow = row
+                        },
+                        folderMute = hubSettings?.let { settings ->
+                            FolderMuteUi(
+                                isMuted = { path -> viewModel.isFolderMuted(settings, path) },
+                                onMute = viewModel::muteFolder,
+                                onUnmute = viewModel::unmuteFolder,
+                            )
                         },
                     )
                 }
@@ -374,6 +387,8 @@ private fun SessionRows(
     onLongPress: (SessionRowUi) -> Unit,
     onSwipePin: (SessionRowUi) -> Unit = {},
     onSwipeEnd: (SessionRowUi) -> Unit = {},
+    /** Folder header mute menu; null hides it (hub settings not loaded). */
+    folderMute: FolderMuteUi? = null,
 ) {
     // Leave search results in their original relevance order. Switching back
     // restores the folded folders rather than hiding matches during a search.
@@ -415,12 +430,48 @@ private fun SessionRows(
                 val first = members.first()
                 val title = folderLabels[machine]?.get(path) ?: stringResource(R.string.sessions_other_project)
                 val status = stringResource(if (expanded) R.string.sessions_folder_expanded else R.string.sessions_folder_collapsed)
+                // SOF-39 folder mute: long-press the header (web ProjectGroupRow menu).
+                val mute = folderMute?.takeIf { path != null }
+                val muted = path != null && mute?.isMuted?.invoke(path) == true
+                var muteMenu by remember { mutableStateOf(false) }
+                var muteExpanded by remember { mutableStateOf(false) }
                 Row(
-                    Modifier.fillMaxWidth().clickable(role = androidx.compose.ui.semantics.Role.Button) {
-                        onToggleFolder(key)
-                    }.semantics { stateDescription = status }.padding(horizontal = 16.dp, vertical = 12.dp),
+                    Modifier.fillMaxWidth().combinedClickable(
+                        role = androidx.compose.ui.semantics.Role.Button,
+                        onLongClickLabel = mute?.let { stringResource(if (muted) R.string.chat_mute_unmute else R.string.chat_mute_menu) },
+                        onLongClick = mute?.let { { muteExpanded = false; muteMenu = true } },
+                        onClick = { onToggleFolder(key) },
+                    ).semantics { stateDescription = status }.padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    if (mute != null && path != null) {
+                        DropdownMenu(expanded = muteMenu, onDismissRequest = { muteMenu = false }) {
+                            if (muted) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.chat_mute_unmute)) },
+                                    onClick = { muteMenu = false; mute.onUnmute(path) },
+                                )
+                            } else {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.chat_mute_menu)) },
+                                    onClick = { muteExpanded = !muteExpanded },
+                                )
+                                if (muteExpanded) {
+                                    ChatMute.Duration.entries.forEach { duration ->
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    stringResource(muteDurationLabel(duration)),
+                                                    modifier = Modifier.padding(start = 16.dp),
+                                                )
+                                            },
+                                            onClick = { muteMenu = false; mute.onMute(path, duration.ms) },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                     Icon(painterResource(if (expanded) R.drawable.ic_sym_expand_more else R.drawable.ic_sym_chevron_right),
                         contentDescription = null, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
@@ -433,6 +484,14 @@ private fun SessionRows(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
+                    if (muted) {
+                        Text(
+                            stringResource(R.string.sessions_folder_muted),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(end = 8.dp),
+                        )
+                    }
                     Text(members.size.toString(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
@@ -440,6 +499,13 @@ private fun SessionRows(
         }
     }
 }
+
+/** Folder header mute actions (SOF-39); keys are the project folder paths. */
+internal class FolderMuteUi(
+    val isMuted: (path: String) -> Boolean,
+    val onMute: (path: String, durationMs: Long?) -> Unit,
+    val onUnmute: (path: String) -> Unit,
+)
 
 /** Compact header (iOS/Mail-style): small semibold secondary text. */
 @Composable

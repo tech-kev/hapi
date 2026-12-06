@@ -1,6 +1,12 @@
 package app.hapi.data.api
 
 import app.hapi.protocol.wire.AgentQuotasResponse
+import app.hapi.protocol.wire.BranchConversationRequest
+import app.hapi.protocol.wire.BranchConversationResponse
+import app.hapi.protocol.wire.ForkConversationResponse
+import app.hapi.protocol.wire.ForkPreviewResponse
+import app.hapi.protocol.wire.RewindConversationResponse
+import kotlinx.serialization.json.JsonObject
 import app.hapi.protocol.wire.ApprovePermissionRequest
 import app.hapi.protocol.wire.CancelMessageResponse
 import app.hapi.protocol.wire.RetryIndeterminateMessageResponse
@@ -156,4 +162,41 @@ interface ChatSessionApi : MessagesApi, AttachmentUploadApi {
     /** `POST /api/sessions/:id/background-tasks/:taskId/stop` (SOF-49). */
     suspend fun stopBackgroundTask(sessionId: String, taskId: String): Unit =
         throw UnsupportedOperationException("background task stop not supported")
+
+    // SOF-99 part 2: conversation history (fork / rewind / branch).
+
+    /**
+     * `POST /api/sessions/:id/fork-preview` — the hub resolves where a fork or
+     * rewind would cut and hands back the confirm token. 404 = older hub
+     * without the route (legacy confirm), 409 `{error, code?}` = refused
+     * (busy, diverged, `flavor_removed`, …).
+     */
+    suspend fun forkPreview(sessionId: String, intent: String, messageLocalId: String? = null): ForkPreviewResponse =
+        throw UnsupportedOperationException("fork preview not supported")
+
+    /**
+     * `POST /api/sessions/:id/fork` — null [messageLocalId] forks the head;
+     * [boundary] echoes the preview token. 409 `boundary_moved` asks for a
+     * fresh preview.
+     */
+    suspend fun forkConversation(
+        sessionId: String,
+        messageLocalId: String? = null,
+        latestCompleted: Boolean = false,
+        boundary: JsonObject? = null,
+    ): ForkConversationResponse = throw UnsupportedOperationException("fork not supported")
+
+    /**
+     * `POST /api/sessions/:id/rewind` — 409 may carry `boundary_moved` or
+     * `ambiguous_native_boundary_fork_safe`; 500 `hydrateFailed` = diverged.
+     */
+    suspend fun rewindConversation(
+        sessionId: String,
+        messageLocalId: String,
+        boundary: JsonObject? = null,
+    ): RewindConversationResponse = throw UnsupportedOperationException("rewind not supported")
+
+    /** `POST /api/sessions/:id/branch` — new Claude session with the visible text as reference (SOF-36). */
+    suspend fun branchConversation(sessionId: String, request: BranchConversationRequest): BranchConversationResponse =
+        throw UnsupportedOperationException("branch not supported")
 }

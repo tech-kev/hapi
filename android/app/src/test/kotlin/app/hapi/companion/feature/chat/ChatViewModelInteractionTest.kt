@@ -76,6 +76,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import java.io.IOException
 import kotlin.test.assertTrue
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -256,6 +257,39 @@ private class RecordingChatApi : ChatSessionApi {
 
     var hubSettingsResult: app.hapi.protocol.wire.HubSettingsResponse = app.hapi.protocol.wire.HubSettingsResponse()
     override suspend fun getHubSettings(): app.hapi.protocol.wire.HubSettingsResponse = hubSettingsResult
+
+    // SOF-99 part 2: branch / fork.
+    val branchCalls = MutableStateFlow<List<app.hapi.protocol.wire.BranchConversationRequest>>(emptyList())
+    val branchFailures = ArrayDeque<Exception>()
+    override suspend fun branchConversation(
+        sessionId: String,
+        request: app.hapi.protocol.wire.BranchConversationRequest,
+    ): app.hapi.protocol.wire.BranchConversationResponse {
+        branchCalls.value = branchCalls.value + request
+        branchFailures.removeFirstOrNull()?.let { throw it }
+        return app.hapi.protocol.wire.BranchConversationResponse(sessionId = "branch-child")
+    }
+
+    val previewCalls = MutableStateFlow<List<String>>(emptyList())
+    override suspend fun forkPreview(
+        sessionId: String,
+        intent: String,
+        messageLocalId: String?,
+    ): app.hapi.protocol.wire.ForkPreviewResponse {
+        previewCalls.value = previewCalls.value + "$intent:$messageLocalId"
+        return app.hapi.protocol.wire.ForkPreviewResponse(
+            mode = "message",
+            boundary = buildJsonObject { put("v", 1) },
+        )
+    }
+
+    override suspend fun forkConversation(
+        sessionId: String,
+        messageLocalId: String?,
+        latestCompleted: Boolean,
+        boundary: kotlinx.serialization.json.JsonObject?,
+    ): app.hapi.protocol.wire.ForkConversationResponse =
+        app.hapi.protocol.wire.ForkConversationResponse(sessionId = "fork-child")
 
     val muteCalls = MutableStateFlow<List<Triple<String, Long?, Boolean>>>(emptyList())
     override suspend fun updateNotificationMute(
@@ -2399,6 +2433,60 @@ class ChatViewModelInteractionTest {
         harness.viewModel.unmuteSession()
         harness.api.muteCalls.first { it.size == 2 }
         assertEquals(Triple("session:$IX_SESSION", null, true), harness.api.muteCalls.value[1])
+    }
+
+    // ------------------------------------------ fork / branch (SOF-99 part 2) --
+
+    @Test
+    fun `a fork from a row previews, confirms and opens the child`() = runTest {
+        val harness = InteractionHarness(this)
+        harness.viewModel.start()
+        harness.viewModel.onHistoryAction(HistoryAction.Fork("local-u1"))
+        harness.viewModel.forkFlow.state.first { it.preview != null }
+        assertEquals(listOf("message:local-u1"), harness.api.previewCalls.value)
+
+        val opened = async { harness.viewModel.events.first { it is ChatEvent.OpenSession } }
+        harness.viewModel.forkFlow.confirm()
+        assertEquals(ChatEvent.OpenSession("fork-child"), opened.await())
+    }
+
+    @Test
+    fun `branch sends a Claude request, reuses the request id on an unchanged retry and opens the child`() = runTest {
+        val harness = InteractionHarness(this)
+        harness.viewModel.start()
+        harness.viewModel.onHistoryAction(HistoryAction.Branch(BranchPoint(messageLocalId = "local-u1")))
+        assertEquals(BranchPoint(messageLocalId = "local-u1"), harness.viewModel.branchDialog.value?.point)
+
+        harness.api.branchFailures += IOException("lost answer")
+        harness.viewModel.submitBranch(model = null, boundary = "after", workspace = "current", instruction = "  keep going ")
+        harness.viewModel.branchDialog.first { it?.error != null }
+        val first = harness.api.branchCalls.value.single()
+        assertEquals("claude", first.agent)
+        assertEquals("keep going", first.instruction)
+        assertEquals("after", first.boundary)
+        assertEquals("local-u1", first.messageLocalId)
+        assertNull(first.model)
+
+        val opened = async { harness.viewModel.events.first { it is ChatEvent.OpenSession } }
+        harness.viewModel.submitBranch(model = null, boundary = "after", workspace = "current", instruction = "keep going")
+        assertEquals(ChatEvent.OpenSession("branch-child"), opened.await())
+        val retry = harness.api.branchCalls.value[1]
+        assertEquals(first.requestId, retry.requestId, "unchanged options keep the request id")
+        assertNull(harness.viewModel.branchDialog.value)
+    }
+
+    @Test
+    fun `a branch at the latest turn carries no boundary`() = runTest {
+        val harness = InteractionHarness(this)
+        harness.viewModel.start()
+        harness.viewModel.onHistoryAction(HistoryAction.Branch(BranchPoint()))
+        harness.viewModel.submitBranch(model = "opus", boundary = "before", workspace = "worktree", instruction = "x")
+        harness.api.branchCalls.first { it.isNotEmpty() }
+        val request = harness.api.branchCalls.value.single()
+        assertNull(request.boundary)
+        assertNull(request.messageLocalId)
+        assertEquals("opus", request.model)
+        assertEquals("worktree", request.workspace)
     }
 
     @Test

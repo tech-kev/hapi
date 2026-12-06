@@ -69,6 +69,7 @@ import app.hapi.protocol.wire.AgentState
 import app.hapi.protocol.wire.ApprovePermissionRequest
 import app.hapi.protocol.wire.AttachmentMetadata
 import app.hapi.protocol.wire.BackgroundTask
+import app.hapi.protocol.wire.BranchConversationRequest
 import app.hapi.protocol.wire.ScratchlistAttachment
 import app.hapi.protocol.wire.ScratchlistEntry
 import app.hapi.protocol.wire.ClaudeModelSummary
@@ -214,6 +215,22 @@ data class ChatUiState(
      * reduced block tree before projection strips tool results and children.
      */
     val sessionStatus: SessionStatusData? = null,
+    /**
+     * Fork / rewind / branch actions per row id (SOF-99 part 2): user rows by
+     * their own id, assistant answers by the id of their last block.
+     */
+    val historyActions: Map<String, MessageHistoryActions> = emptyMap(),
+    /** Chat menu "Abzweigen": fork the current conversation. */
+    val canForkSession: Boolean = false,
+    /** Chat menu "Abzweigen mit Optionen…" (branch at the latest completed turn). */
+    val canBranchSession: Boolean = false,
+)
+
+/** Branch dialog state (SOF-36, web `BranchConversationDialog`). */
+data class BranchDialogUi(
+    val point: BranchPoint,
+    val pending: Boolean = false,
+    val error: String? = null,
 )
 
 /** Composer bar state (M3a). */
@@ -315,6 +332,9 @@ sealed interface ChatEvent {
     /** The session was deleted — leave the chat screen. */
     data object SessionDeleted : ChatEvent
 
+    /** A fork or branch created [sessionId] — open it (the source stays). */
+    data class OpenSession(val sessionId: String) : ChatEvent
+
     /** Transient failure/notice for a snackbar (resolved to a string at the UI layer). */
     data class Notice(val notice: ChatNotice) : ChatEvent
 }
@@ -362,6 +382,12 @@ sealed interface ChatNotice {
     data class TranslateInputFailed(val detail: String?) : ChatNotice
     data class MuteFailed(val detail: String?) : ChatNotice
     data class ArchiveFailed(val detail: String?) : ChatNotice
+
+    /** A rewind went through; the transcript reloads from the hub. */
+    data object Rewound : ChatNotice
+
+    /** The branch was created but the hub reported a warning. */
+    data class BranchWarning(val detail: String) : ChatNotice
 }
 
 /** A permission decision the UI can request (bodies mirror `PermissionFooter.tsx`). */
@@ -712,6 +738,38 @@ class ChatViewModel(
 
     /** One-shot effects: renavigation on supersede, snackbar notices. */
     val events: SharedFlow<ChatEvent> = _events.asSharedFlow()
+
+    // ------------------------------------------ SOF-99 part 2: history --
+
+    /**
+     * Fork / rewind with hub preview (web `useForkFlow`). A fork opens the
+     * child session; a rewind reloads this transcript from the hub (the hub
+     * also invalidates the window over SSE).
+     */
+    val forkFlow = ForkFlowController(
+        sessionId = sessionId,
+        api = api,
+        scope = scope,
+        isThinking = { currentSessionState().thinking },
+        supportsLatestCompleted = {
+            currentDetail()?.metadata?.capabilities?.conversationHistory?.forkLatestCompleted == true
+        },
+        onForked = { child -> _events.tryEmit(ChatEvent.OpenSession(child)) },
+        onRewound = { reloadAfterRewind() },
+    )
+
+    private val mutableBranchDialog = MutableStateFlow<BranchDialogUi?>(null)
+
+    /** Open branch dialog, or null. */
+    val branchDialog: StateFlow<BranchDialogUi?> = mutableBranchDialog.asStateFlow()
+
+    /** Model choices for the branch dialog: the machine's Claude catalog minus its "default" row. */
+    val branchModels: StateFlow<List<ClaudeModelSummary>> = claudeCatalog
+        .map { list -> list.filter { it.value != "default" } }
+        .stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    /** Same options + same request id on a retry, so the hub recovers the same child (web `attempt`). */
+    private var branchAttempt: Pair<BranchConversationRequest, String>? = null
 
     /**
      * Last session id a resume/clear superseded this session with, retained
@@ -1141,6 +1199,10 @@ class ChatViewModel(
                 }
                     .distinctUntilChanged()
                     .collect { quotaPoller.watch(it) }
+            },
+            // A start/stop of the turn re-asks an open fork preview (web useForkFlow).
+            scope.launch {
+                sessionStateFlow().map { it.thinking }.distinctUntilChanged().collect(forkFlow::onThinkingChanged)
             },
             scope.launch {
                 combine(
@@ -2280,6 +2342,84 @@ class ChatViewModel(
         }
     }
 
+    // ------------------------------------------------- fork / rewind / branch --
+
+    /** A row menu or the chat menu picked a history action. */
+    fun onHistoryAction(action: HistoryAction) {
+        when (action) {
+            is HistoryAction.Fork -> forkFlow.openFork(action.messageLocalId)
+            is HistoryAction.Rewind -> forkFlow.openRewind(action.messageLocalId)
+            is HistoryAction.Branch -> openBranch(action.point)
+        }
+    }
+
+    /** The rewind cut the transcript: drop the window and load the new tail. */
+    private suspend fun reloadAfterRewind() {
+        _events.tryEmit(ChatEvent.Notice(ChatNotice.Rewound))
+        val store = windowStore.value ?: return
+        withContext(workerContext) {
+            store.clear()
+            runCatching { store.syncTail() }
+        }
+        uiScope.launch {
+            readerFollowsTail = true
+            mutableJumpToken.value += 1
+        }
+    }
+
+    fun openBranch(point: BranchPoint) {
+        if (mutableBranchDialog.value?.pending == true) return
+        mutableBranchDialog.value = BranchDialogUi(point)
+        loadClaudeCatalog()
+    }
+
+    fun closeBranch() {
+        if (mutableBranchDialog.value?.pending == true) return
+        mutableBranchDialog.value = null
+    }
+
+    /**
+     * `POST /branch` (SOF-36). This fork only runs Claude Code, so the branch
+     * is always a Claude session; null [model] = "Standardmodell". [boundary]
+     * matters only for a message point. On success the new session opens.
+     */
+    fun submitBranch(model: String?, boundary: String, workspace: String, instruction: String) {
+        val dialog = mutableBranchDialog.value ?: return
+        if (dialog.pending) return
+        val text = instruction.trim()
+        if (text.isEmpty()) return
+        val hasPoint = dialog.point.messageLocalId != null || dialog.point.messageId != null
+        val options = BranchConversationRequest(
+            requestId = "",
+            agent = "claude",
+            instruction = text,
+            messageLocalId = dialog.point.messageLocalId,
+            messageId = dialog.point.messageId,
+            boundary = boundary.takeIf { hasPoint },
+            model = model?.takeIf { it.isNotBlank() },
+            workspace = workspace,
+        )
+        val requestId = branchAttempt?.takeIf { it.first == options }?.second ?: UUID.randomUUID().toString()
+        branchAttempt = options to requestId
+        mutableBranchDialog.value = dialog.copy(pending = true, error = null)
+        scope.launch {
+            try {
+                val result = api.branchConversation(sessionId, options.copy(requestId = requestId))
+                branchAttempt = null
+                mutableBranchDialog.value = null
+                result.warning?.takeIf { it.isNotBlank() }?.let {
+                    _events.tryEmit(ChatEvent.Notice(ChatNotice.BranchWarning(it)))
+                }
+                _events.tryEmit(ChatEvent.OpenSession(result.sessionId))
+            } catch (cancellation: CancellationException) {
+                mutableBranchDialog.update { it?.copy(pending = false) }
+                throw cancellation
+            } catch (error: Exception) {
+                mutableBranchDialog.update { it?.copy(pending = false, error = shortErrorMessage(error) ?: "") }
+            }
+        }
+    }
+
     /**
      * Stop one background task (SOF-49). The row shows "Wird beendet…" until
      * the hub's next task snapshot drops it; a failure keeps the row with a
@@ -3104,6 +3244,14 @@ class ChatViewModel(
             sessionModel = inputs.detail?.model,
             flavor = flavor,
         )
+        val historyGate = HistoryGateInput(
+            metadata = inputs.detail?.metadata,
+            active = inputs.detail?.active ?: inputs.summary?.active ?: false,
+            thinking = inputs.detail?.thinking ?: inputs.summary?.thinking ?: false,
+            activeTurnStartedAt = inputs.summary?.activeTurnStartedAt ?: inputs.detail?.activeTurnStartedAt,
+            controlledByUser = terminalControlled(inputs.detail),
+            browsingHistory = window.requiresLatestReset,
+        )
         return ChatUiState(
             sessionId = sessionId,
             header = buildHeader(inputs),
@@ -3130,6 +3278,10 @@ class ChatViewModel(
             contextUsage = contextUsage,
             conversationOutline = outlineItems,
             sessionStatus = sessionStatus,
+            historyActions = buildHistoryActions(visibleBlocks, historyGate),
+            canForkSession = canForkSession(historyGate),
+            canBranchSession = inputs.detail?.metadata?.machineId != null &&
+                !isConversationHistoryBlocked(inputs.detail?.metadata),
         )
     }
 

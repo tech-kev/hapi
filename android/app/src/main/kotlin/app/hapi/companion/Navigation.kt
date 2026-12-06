@@ -68,6 +68,7 @@ import app.hapi.companion.feature.scratchlist.ScratchlistScreen
 import app.hapi.companion.feature.scratchlist.ScratchlistViewModel
 import app.hapi.companion.feature.sessions.ApiSessionExportFetcher
 import app.hapi.companion.feature.sessions.InMemorySessionListOrderStore
+import app.hapi.companion.feature.sessions.NotificationMuteAccess
 import app.hapi.companion.feature.sessions.SessionExportSupport
 import app.hapi.companion.feature.sessions.SessionListOrderStore
 import app.hapi.companion.feature.sessions.SessionListViewModel
@@ -75,6 +76,7 @@ import app.hapi.companion.feature.share.ShareScreen
 import app.hapi.companion.feature.share.ShareSessionGateway
 import app.hapi.companion.feature.share.ShareTarget
 import app.hapi.companion.feature.share.ShareTargetController
+import app.hapi.companion.feature.settings.HubSettingsAccess
 import app.hapi.companion.feature.settings.SettingsGeneralScreen
 import app.hapi.companion.feature.settings.SettingsHubScreen
 import app.hapi.companion.feature.settings.SettingsViewModel
@@ -506,6 +508,8 @@ fun HapiNavigation() {
                         popUpTo(Routes.CHAT) { inclusive = true }
                     }
                 },
+                // Fork / branch child: opened on top, Back returns to the source.
+                onOpenSession = { childId -> navController.navigate(Routes.chat(childId)) },
                 onOpenFiles = { navController.navigate(Routes.files(sessionId)) },
                 onOpenFile = { path, line ->
                     // Chat citations open full mode; the cited line renders as
@@ -536,11 +540,33 @@ fun HapiNavigation() {
                     FilesViewModelHolder(hubGraph, sessionId, filesStrings(filesContext))
                 },
             )
+            // SOF-64 "add to composer": the chat entry below this route owns
+            // the live composer (same holder key as the scratchlist route).
+            val filesAppContext = filesContext.applicationContext
+            val chatEntry = remember(entry) {
+                runCatching { navController.getBackStackEntry(Routes.CHAT) }.getOrNull()
+            }
+            val chatHolder = chatEntry?.let { owner ->
+                viewModel<ChatViewModelHolder>(
+                    viewModelStoreOwner = owner,
+                    key = "chat:${hubGraph.hubUrl}:$sessionId",
+                    factory = viewModelFactory { ChatViewModelHolder(hubGraph, sessionId, filesAppContext) },
+                )
+            }
             FilesScreen(
                 viewModel = holder.viewModel,
                 onBack = { navController.popBackStack() },
                 onOpenFile = { path, staged ->
                     navController.navigate(Routes.fileViewer(sessionId, path, staged = staged))
+                },
+                onAddToComposer = chatHolder?.let { chat ->
+                    { reference ->
+                        chat.viewModel.insertComposerText(reference)
+                        navController.popBackStack()
+                    }
+                },
+                basePath = remember(hubGraph, sessionId) {
+                    hubGraph.sessionStore.sessions.value.firstOrNull { it.id == sessionId }?.metadata?.path
                 },
             )
         }
@@ -830,6 +856,13 @@ private class SessionListViewModelHolder : ViewModel() {
             hubKey = hubGraph.hubUrl,
             connectionState = hubGraph.sseEngine.connectionState(SseSubscriptionKey.Global),
             orderStore = orderStore,
+            // SOF-39 folder mutes on the project headers.
+            mutes = NotificationMuteAccess(
+                load = { hubGraph.session.api.getHubSettings() },
+                update = { target, key, until, unmute ->
+                    hubGraph.session.api.updateNotificationMute(target, key, until, unmute)
+                },
+            ),
         ).also { model = it }
     }
 
@@ -965,6 +998,10 @@ private class SettingsViewModelHolder(
         scope = scope,
         probeHealth = probeHealth,
         webSettingsSync = WebSettingsSync.create(graph, hubGraph.session.api),
+        hubSettings = HubSettingsAccess(
+            load = { hubGraph.session.api.getHubSettings() },
+            setContinueQueueAfterStop = { hubGraph.session.api.updateContinueQueueAfterStop(it) },
+        ),
     )
 
     override fun onCleared() {

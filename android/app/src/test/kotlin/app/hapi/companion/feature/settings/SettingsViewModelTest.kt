@@ -5,6 +5,7 @@ package app.hapi.companion.feature.settings
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import app.hapi.companion.ui.theme.ColorThemePreset
 import app.hapi.protocol.wire.HubHealthResponse
+import app.hapi.protocol.wire.HubSettingsResponse
 import java.io.File
 import java.util.Base64
 import kotlin.test.Test
@@ -63,6 +64,7 @@ class SettingsViewModelTest {
     private fun runWithViewModel(
         jwt: String?,
         health: suspend () -> HubHealthResponse,
+        hubSettings: HubSettingsAccess? = null,
         assertions: suspend TestScope.(SettingsViewModel) -> Unit,
     ) = runTest {
         val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
@@ -77,6 +79,7 @@ class SettingsViewModelTest {
                 currentJwt = { jwt },
                 fetchHealth = health,
                 scope = scope,
+                hubSettings = hubSettings,
             )
             advanceUntilIdle()
             assertions(viewModel)
@@ -121,6 +124,54 @@ class SettingsViewModelTest {
         assertEquals(ThemeMode.OLED, viewModel.themeSettings.value.mode)
         assertFalse(viewModel.themeSettings.value.dynamicColor)
         assertEquals(AppLanguage.SIMPLIFIED_CHINESE, viewModel.language.value)
+    }
+
+    @Test
+    fun `continue queue after stop loads and saves through the hub settings`() {
+        val saved = mutableListOf<Boolean>()
+        runWithViewModel(
+            jwt = null,
+            health = { HubHealthResponse(status = "ok", protocolVersion = 1) },
+            hubSettings = HubSettingsAccess(
+                load = { HubSettingsResponse(continueQueueAfterStop = true) },
+                setContinueQueueAfterStop = { enabled ->
+                    saved += enabled
+                    HubSettingsResponse(continueQueueAfterStop = enabled)
+                },
+            ),
+        ) { viewModel ->
+            assertEquals(true, viewModel.continueQueueAfterStop.value)
+            viewModel.setContinueQueueAfterStop(false)
+            advanceUntilIdle()
+            assertEquals(false, viewModel.continueQueueAfterStop.value)
+            assertEquals(listOf(false), saved)
+            assertFalse(viewModel.hubSettingFailed.value)
+        }
+    }
+
+    @Test
+    fun `a refused continue queue save reverts the switch`() = runWithViewModel(
+        jwt = null,
+        health = { HubHealthResponse(status = "ok", protocolVersion = 1) },
+        // Older hubs omit the field: the hub default (on) shows.
+        hubSettings = HubSettingsAccess(
+            load = { HubSettingsResponse() },
+            setContinueQueueAfterStop = { throw RuntimeException("HTTP 500") },
+        ),
+    ) { viewModel ->
+        assertEquals(true, viewModel.continueQueueAfterStop.value)
+        viewModel.setContinueQueueAfterStop(false)
+        advanceUntilIdle()
+        assertEquals(true, viewModel.continueQueueAfterStop.value)
+        assertTrue(viewModel.hubSettingFailed.value)
+    }
+
+    @Test
+    fun `without hub settings access the Hub section stays hidden`() = runWithViewModel(
+        jwt = null,
+        health = { HubHealthResponse(status = "ok", protocolVersion = 1) },
+    ) { viewModel ->
+        assertEquals(null, viewModel.continueQueueAfterStop.value)
     }
 
     @Test
