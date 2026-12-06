@@ -60,6 +60,9 @@ Upstream: `tiann/hapi`. Basis ist Commit `310bc538` (lokaler Tag `base-upstream`
 - [x] Runde 3: Nacharbeiten aus „Fehlerhaft“ (SOF-15, 20, 23, 25, 28) und SOF-35, 36, 38, 39; Vorab-Release `v0.37.1-kev.3-rc1` für die APK
 - [x] SOF-49 (Hintergrund-Tasks anzeigen und beenden), dazu SOF-47/48 aus dem Security-Review
 - [x] Release `v0.37.1-kev.3` (`2b28e7b7`, Run `release` grün), am 2026-12-05 von Kevin nach Prod promotet; SOF-15 bis 28, 32 bis 36, 38, 39, 47 bis 49 auf „Done“
+- [x] Runde 4 (2026-12-05/06): SOF-56 bis 68, 70 bis 82, 92, 95, 98, 99 (Teil 1), 101 bis 103 auf Dev, „Bereit zum Testen“ (siehe Abschnitt „Runde 4“)
+- [ ] SOF-99 Teil 2 (App: Fork/Rewind/Branch, Datei-Upload, Ordner stummschalten, Hub-Einstellung)
+- [ ] GitHub Actions starten seit `1d99bb86` nicht mehr (kein Lauf, keine Check-Suite); Android wurde ersatzweise lokal geprüft. Kevin klärt Billing/Kontingent, danach `android`/`ci` nachholen und Release bauen
 
 ## Baseline (Stufe 0.1, 2026-12-04)
 
@@ -309,6 +312,19 @@ Umsetzung der ersten zwölf Einträge unter SOF-14 (Workflow siehe `CLAUDE.md`):
 - **SOF-39:** `mutedSessions`/`mutedFolders` in den Hub-Einstellungen (`mute: {target, key, until}`, `until` = Zeitpunkt, `null` = dauerhaft, `'off'`), abgelaufene Einträge werden aufgeräumt. Der NotificationHub prüft `isMuted` für fertig, Rückfrage, Abschluss und Modellfehler. Menü in Web (Ordner, Session, Session-Kopf); die App hat noch kein eigenes Menü, die Stummschaltung wirkt aber auch für FCM.
 
 **SOF-55 Arbeitsdauer in der App:** `SessionSummary.activeTurnStartedAt` (aus dem vollen Session-Payload und per Listen-Patch, wie `useSSE` im Web; der Detail-Patch ignoriert es weiter). Die Listenzeile zeigt statt des Alters die laufende Dauer, die Chat-Kopfzeile „Arbeitet seit …“; Format wie `formatWorkingDuration` im Web.
+
+**Runde 4 (2026-12-05/06):** parallel mit Subagents in Worktrees umgesetzt, zentral nach `main` gemergt (ein Commit pro Ticket), Gate und Dev-Deploy gesammelt. Wichtige Entscheidungen:
+- **Security (SOF-78/79):** CSP scharf (`script-src 'self'`, Inline-Skripte in `web/public/boot.js`), `img-src` erlaubt `https:` für Markdown-Bilder. HTML-Dateivorschau über `web/public/html-preview.html` mit eigener Sandbox-Policy, nimmt nur Nachrichten der eigenen Origin an. 500er generisch, Details im Log; `path` in `/api/storage/sqlite` bleibt (Web und App zeigen ihn).
+- **SOF-57:** Metadaten-Abfrage mit `--no-session-persistence`. Hub-Einstellung `continueQueueAfterStop` (Standard an). Fällige geplante Nachricht weckt die Session nur bis 15 min Verspätung.
+- **SOF-58 Streaming:** `--include-partial-messages`, Socket-Event `assistant-stream`, Hub hält nur den letzten Stand pro Session im Speicher, SSE ohne `id`, nie gespeichert. Android ignoriert es (noch keine Darstellung).
+- **SOF-60/98:** Abbruch wartet höchstens 8 s, klare 503-Codes, `POST /api/sessions/:id/force-stop`. Endet der Claude-Prozess, meldet die CLI eine leere Hintergrund-Task-Liste.
+- **SOF-65:** Migration v40→v41 (`session_tasks`, `session_task_runs`), `SessionTaskRunner` im 5-s-Tick; beschäftigte Session: Lauf wartet, verpasster Takt wird übersprungen.
+- **SOF-68:** Kein neuer Index nötig (v27–v31 existierte), nur `order=relevance` und Oberfläche.
+- **SOF-80:** `POST /api/sessions/:id/viewed`, stilles FCM `dismiss` nur nach tatsächlich gesendeter Benachrichtigung. Hub und App müssen zusammen ausgerollt werden.
+- **SOF-95/101/102:** Hub cacht die letzten Kontingente (`agent-quotas-last.json`), CLI rundet Reset-Zeiten auf die volle Minute. Planen-Vorschläge: Reset + 2 min, + 5 h 5 min, + 10 h 10 min.
+- **SOF-103:** geplanter Stopp (Zeit oder Limit-Prozent) in `scheduled-stops.json`, hält immer die Warteschlange an und pausiert die SOF-65-Aufgaben (Kevin bestätigt).
+- **Android (SOF-71 bis 75, 80, 99):** lokal mit dem freigegebenen SDK (`~/.local/share/android-sdk`) geprüft, gleiche Gradle-Tasks wie `android.yml`; CI-Lauf steht wegen der Actions-Störung aus.
+- **Tests:** Unter Last (Load > 10) laufen `SessionChat.fork-*`, `ToolGroupCard`, `SessionList.order`, `inlineDetailFocus` und der TOTP-Test in Timeouts; einzeln grün. Baseline sonst unverändert (web 8 Locale + `shiki-loader`).
 
 **SOF-52 Globale Anweisungen (2026-12-05):** Test auf Dev: Hub-Anweisungen über den Systemprompt erreichen Subagents nicht (die bekommen nur `CLAUDE.md`), und eine geleerte `CLAUDE.md` fehlt laufenden Sessions ab dem nächsten `/compact` oder `/clear`. Entscheidung (Kevin): `~/.claude/CLAUDE.md` bleibt die einzige Quelle der globalen Anweisungen und wird per Chat oder Terminal bearbeitet. Der Hub hängt keinen globalen `systemPrompt` mehr an (ein gespeicherter Wert bleibt in `settings.json`, wird aber ignoriert); Einstellungen → Allgemein → Anweisungen zeigt die Datei nur an, gelesen vom Runner per RPC `read-claude-instructions` (der Prod-Hub läuft als `hapi` und kommt nicht an `/home/kevin`). Anweisungen pro Ordner bleiben.
 
