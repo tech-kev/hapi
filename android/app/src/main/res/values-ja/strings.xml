@@ -804,6 +804,27 @@
     <string name="outline_search_results">%2$d 件中 %1$d 件</string>
     <string name="outline_no_search_results">一致するアウトライン項目はありません</string>
     <string name="outline_empty_message">空のメッセージ</string>
+    <!-- SOF-66/67/68: Zitieren, Antwort-Navigation, Suche in der Session -->
+    <string name="quote_action">引用</string>
+    <string name="quote_remove">引用を削除</string>
+    <string name="quote_jump_to_source">引用元へ移動</string>
+    <string name="message_jump_to_conversation_start">会話の先頭へ移動</string>
+    <string name="message_jump_to_turn_input">この応答のきっかけになったメッセージへ移動</string>
+    <string name="message_jump_to_next_response">次の応答へ移動</string>
+    <string name="session_search_open">このセッションを検索</string>
+    <string name="session_search_close">検索を閉じる</string>
+    <string name="session_search_placeholder">この会話を検索…</string>
+    <string name="session_search_loading">検索中…</string>
+    <string name="session_search_results">%1$d 件の一致（関連度順）</string>
+    <string name="session_search_results_capped">%2$d 件中上位 %1$d 件（関連度順）</string>
+    <string name="session_search_role_user">あなた</string>
+    <string name="session_search_role_assistant">アシスタント</string>
+    <string name="session_search_min_query">メッセージ内容を検索するには 2 文字以上入力してください。</string>
+    <string name="session_search_error">メッセージ内容の検索に失敗しました。</string>
+    <string name="session_search_no_results">検索に一致するメッセージはありません。</string>
+    <string name="session_search_no_results_incomplete">検索に一致するインデックス済みメッセージはありません。長いメッセージの一部が切り詰められているため、結果が不完全な可能性があります。</string>
+    <string name="session_search_incomplete">長いメッセージの一部が切り詰められているため、結果が不完全な可能性があります。</string>
+    <string name="session_search_match_gone">この一致は利用できなくなりました。もう一度検索してください。</string>
     <string name="privacy_policy">プライバシーポリシー</string>
     <string name="privacy_open_failed">このリンクを開けるアプリがありません。</string>
     <!-- Incoming Android shares. -->

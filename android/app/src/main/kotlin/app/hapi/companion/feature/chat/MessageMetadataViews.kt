@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -53,6 +55,8 @@ internal fun ResponseActions(
     /** Fork / branch for this answer (SOF-99 part 2); null or empty hides the ⋯ menu. */
     history: MessageHistoryActions? = null,
     onHistoryAction: (HistoryAction) -> Unit = {},
+    /** Rechts angeschlagen: Navigation zwischen Antworten (SOF-67); null blendet sie aus. */
+    trailing: (@Composable () -> Unit)? = null,
 ) {
     val copy = footer.copyText?.let { rememberFullTextCopy(it, revertAfterMs = 1_500) }
     val details = footer.detailsBlock
@@ -64,6 +68,7 @@ internal fun ResponseActions(
         modifier = modifier
             .padding(top = if (leadsWithGlyph) 2.dp else 6.dp)
             .offset(x = if (leadsWithGlyph) (-6).dp else 0.dp)
+            .then(if (trailing != null) Modifier.fillMaxWidth() else Modifier)
             .testTag("chat-response-actions"),
     ) {
         if (copy != null) {
@@ -107,6 +112,10 @@ internal fun ResponseActions(
                 .padding(start = if (leadsWithGlyph) 4.dp else 0.dp)
                 .testTag("chat-message-time"),
         )
+        if (trailing != null) {
+            Spacer(Modifier.weight(1f))
+            trailing()
+        }
     }
 }
 

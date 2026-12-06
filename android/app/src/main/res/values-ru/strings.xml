@@ -818,6 +818,27 @@
     <string name="outline_search_results">%1$d из %2$d элементов</string>
     <string name="outline_no_search_results">Нет подходящих элементов плана</string>
     <string name="outline_empty_message">Пустое сообщение</string>
+    <!-- SOF-66/67/68: Zitieren, Antwort-Navigation, Suche in der Session -->
+    <string name="quote_action">Цитировать</string>
+    <string name="quote_remove">Удалить цитату</string>
+    <string name="quote_jump_to_source">Перейти к источнику</string>
+    <string name="message_jump_to_conversation_start">К началу разговора</string>
+    <string name="message_jump_to_turn_input">К вашему сообщению для этого ответа</string>
+    <string name="message_jump_to_next_response">К следующему ответу</string>
+    <string name="session_search_open">Искать в этой сессии</string>
+    <string name="session_search_close">Закрыть поиск</string>
+    <string name="session_search_placeholder">Искать в этом разговоре…</string>
+    <string name="session_search_loading">Поиск…</string>
+    <string name="session_search_results">Совпадений: %1$d, сначала самые релевантные</string>
+    <string name="session_search_results_capped">Лучшие %1$d из %2$d совпадений, сначала самые релевантные</string>
+    <string name="session_search_role_user">Вы</string>
+    <string name="session_search_role_assistant">Ассистент</string>
+    <string name="session_search_min_query">Введите не менее 2 символов для поиска по содержимому сообщений.</string>
+    <string name="session_search_error">Не удалось выполнить поиск по содержимому сообщений.</string>
+    <string name="session_search_no_results">Нет сообщений, соответствующих запросу.</string>
+    <string name="session_search_no_results_incomplete">Нет проиндексированных сообщений, соответствующих запросу. Некоторые длинные сообщения были сокращены, поэтому результаты могут быть неполными.</string>
+    <string name="session_search_incomplete">Некоторые длинные сообщения были сокращены, поэтому результаты могут быть неполными.</string>
+    <string name="session_search_match_gone">Это совпадение больше недоступно. Выполните поиск снова.</string>
     <string name="privacy_policy">Политика конфиденциальности</string>
     <string name="privacy_open_failed">Нет приложения, способного открыть эту ссылку.</string>
     <!-- Incoming Android shares. -->

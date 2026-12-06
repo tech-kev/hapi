@@ -62,6 +62,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -76,6 +77,10 @@ import app.hapi.companion.feature.chat.attachments.PrepareResult
 import app.hapi.companion.feature.chat.composer.ChatComposer
 import app.hapi.companion.feature.chat.composer.Mentions
 import app.hapi.companion.feature.chat.composer.QueuedMessagesBar
+import app.hapi.companion.feature.chat.quotes.LocalQuoteSink
+import app.hapi.companion.feature.chat.quotes.QuoteChipsBar
+import app.hapi.companion.feature.chat.quotes.QuoteSink
+import app.hapi.companion.feature.chat.search.SessionSearchSheet
 import app.hapi.companion.feature.files.FolderGlyph
 import app.hapi.companion.feature.sessions.DeleteSessionDialog
 import app.hapi.companion.feature.sessions.RenameSessionDialog
@@ -155,6 +160,12 @@ internal fun ChatScreen(
     // and the dialog must come back to re-register for its picker result.
     var exportDialogOpen by rememberSaveable { mutableStateOf(false) }
     var outlineSheetOpen by remember { mutableStateOf(false) }
+    // SOF-68: Suche in der Session; die Eingabe hält der ViewModel.
+    var searchSheetOpen by remember { mutableStateOf(false) }
+    // SOF-66/67/68: Sprünge im Verlauf (Suchtreffer, Antwort-Navigation, Zitatquelle).
+    val navigator = rememberTranscriptNavigator(viewModel, transcriptList, readingState)
+    val quotes by viewModel.quotes.quotes.collectAsState()
+    val quoteSink = remember(viewModel) { QuoteSink { text, source -> viewModel.quotes.add(text, source) } }
 
     DisposableEffect(viewModel) {
         viewModel.setTranscriptVisible(true)
@@ -290,9 +301,12 @@ internal fun ChatScreen(
                 },
                 title = { ChatTitle(state.header, headerExtras, reconnecting, viewModel::retry) },
                 actions = {
-                    // Two icons max (device feedback: four icons squeezed the
-                    // title out) — gear for the frequent config switches,
-                    // everything else in the overflow menu.
+                    // Few icons (device feedback: four icons squeezed the
+                    // title out) — search (SOF-68), gear for the frequent
+                    // config switches, everything else in the overflow menu.
+                    IconButton(onClick = { searchSheetOpen = true }, modifier = Modifier.testTag("chat-search-open")) {
+                        Icon(painterResource(R.drawable.ic_sym_search), contentDescription = stringResource(R.string.session_search_open))
+                    }
                     IconButton(onClick = { configSheetOpen = true }) {
                         Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.chat_open_settings))
                     }
@@ -401,6 +415,11 @@ internal fun ChatScreen(
                         onEdit = viewModel::editQueuedMessage,
                         onCancel = viewModel::cancelQueuedMessage,
                     )
+                    QuoteChipsBar(
+                        quotes = quotes,
+                        onJump = { quote -> navigator.jumpToMessage(quote.sourceBlockId) },
+                        onRemove = { quote -> viewModel.quotes.remove(quote.id) },
+                    )
                     ChatComposer(
                         state = composerState,
                         onTextChange = viewModel::onComposerChange,
@@ -437,6 +456,8 @@ internal fun ChatScreen(
             LocalChatMedia provides media,
             LocalMarkdownLinkHandler provides rememberChatLinkHandler(onOpenFile = onOpenFile),
             LocalChatInteractions provides interactions,
+            LocalTranscriptNavigator provides navigator,
+            LocalQuoteSink provides quoteSink,
         ) {
             // The expanded status panel never takes more than half of the
             // space left between the bars (keyboard included), capped at 24rem.
@@ -534,6 +555,19 @@ internal fun ChatScreen(
                 outlineSheetOpen = false
                 viewModel.dismissOutlinePaging()
             },
+        )
+    }
+    if (searchSheetOpen) {
+        SessionSearchSheet(
+            controller = viewModel.contentSearch,
+            onSelect = { match ->
+                searchSheetOpen = false
+                navigator.jumpToMessage(match.messageId) {
+                    // Zwischen Suche und Sprung zurückgespult oder gelöscht.
+                    scope.launch { snackbarHostState.showSnackbar(context.getString(R.string.session_search_match_gone)) }
+                }
+            },
+            onDismiss = { searchSheetOpen = false },
         )
     }
     if (renameDialogOpen) {

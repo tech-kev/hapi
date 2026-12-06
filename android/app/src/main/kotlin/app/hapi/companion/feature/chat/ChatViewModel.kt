@@ -18,6 +18,8 @@ import app.hapi.companion.feature.chat.composer.ScheduleSend
 import app.hapi.companion.feature.chat.composer.SlashCommands
 import app.hapi.companion.feature.chat.quota.ChatQuota
 import app.hapi.companion.feature.chat.quota.ChatQuotaPoller
+import app.hapi.companion.feature.chat.quotes.SessionQuotes
+import app.hapi.companion.feature.chat.search.SessionSearchController
 import app.hapi.companion.ui.markdown.MarkdownRenderCache
 import app.hapi.protocol.chat.AgentTextBlock
 import app.hapi.protocol.chat.AgentReasoningBlock
@@ -124,6 +126,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.builtins.ListSerializer
@@ -651,6 +654,14 @@ class ChatViewModel(
      * and renders `attachments.items`; [sendMessage] consumes the Ready set.
      */
     val attachments = ComposerAttachments(api = api, sessionId = sessionId, scope = scope)
+
+    /** Zitat-Chips über dem Eingabefeld (SOF-66); pro Session, solange die App läuft. */
+    val quotes = SessionQuotes(sessionId)
+
+    /** Suche in dieser Session (SOF-68); merkt sich die letzte Eingabe, solange der Chat offen ist. */
+    val contentSearch = SessionSearchController(scope = scope) { query, limit ->
+        api.searchSessionContent(sessionId, query, limit, order = "relevance")
+    }
     private val queuedOpPending = MutableStateFlow(false)
     private val permissionOverrides = MutableStateFlow<Map<String, PermissionRowOverride>>(emptyMap())
     private val configOpPending = MutableStateFlow(false)
@@ -1310,6 +1321,32 @@ class ChatViewModel(
     }
 
     /**
+     * One page of older history on behalf of a jump (search hit, answer
+     * navigation, quote source — SOF-66/67/68). Same bounded request as the
+     * outline's "load earlier"; suspends until the page reached [uiState] or
+     * nothing more can come. True when the rendered history changed.
+     */
+    @MainThread
+    internal suspend fun loadOlderForJump(): Boolean {
+        val start = uiState.value
+        if (!start.hasMore || !transcriptVisible) return false
+        loadOlderForOutline()
+        val settled = withTimeoutOrNull(JUMP_PAGE_TIMEOUT_MS) {
+            combine(uiState, historyPaging) { ui, paging -> ui to paging }.first { (ui, paging) ->
+                ui.historyVersion != start.historyVersion || !ui.hasMore ||
+                    paging.phase == ChatHistoryPagingState.Phase.Failed ||
+                    paging.phase == ChatHistoryPagingState.Phase.Paused ||
+                    paging.phase == ChatHistoryPagingState.Phase.Exhausted
+            }
+        }
+        if (settled == null) {
+            dismissOutlinePaging()
+            return false
+        }
+        return settled.first.historyVersion != start.historyVersion
+    }
+
+    /**
      * History mode keeps the window's newest rows and pages in behind them.
      * Only the window's view mode changes: whether the reader follows the
      * tail stays what the transcript last published. A reader at the tail
@@ -1956,7 +1993,7 @@ class ChatViewModel(
             parkComposerDraft()
             return
         }
-        val text = composerDraft.value.text.trim()
+        val typedText = composerDraft.value.text.trim()
         val scheduledAt = ScheduleSend.resolvePendingSchedule(mutablePendingSchedule.value, now())
         // Mutual exclusion, checked BEFORE the draft clears or the tray
         // consumes: a scheduled send cannot carry attachments on the wire,
@@ -1969,7 +2006,10 @@ class ChatViewModel(
             return
         }
         val attachmentMetadata = attachments.consume()
-        if (text.isEmpty() && attachmentMetadata == null) return
+        if (typedText.isEmpty() && attachmentMetadata == null) return
+        // SOF-66: Zitate gehen beim Senden als Markdown-Zitate vor den Text;
+        // ein Slash-Befehl bleibt unverändert und behält die Chips.
+        val text = quotes.composeForSend(typedText)
         // Web `resolveMessageDeliveryMode`: a scheduled send always queues.
         val intent = when {
             scheduledAt != null -> DELIVERY_QUEUE
@@ -3372,6 +3412,8 @@ class ChatViewModel(
     private companion object {
         /** Web-equivalent render batching for the pipeline (the "sample(100ms)"). */
         const val PIPELINE_INTERVAL_MS: Long = 100
+        /** A jump waits this long for one page of older history (SOF-67/68). */
+        const val JUMP_PAGE_TIMEOUT_MS: Long = 20_000
 
         const val DRAFT_SAVE_DEBOUNCE_MS: Long = 300
 

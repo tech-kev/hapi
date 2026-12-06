@@ -18,6 +18,7 @@ import app.hapi.protocol.wire.FileSearchResponse
 import app.hapi.protocol.wire.HubSettingsResponse
 import app.hapi.protocol.wire.ResumeSessionResponse
 import app.hapi.protocol.wire.SendMessageRequest
+import app.hapi.protocol.wire.SessionContentMatchesResponse
 import app.hapi.protocol.wire.SessionCostResponse
 import app.hapi.protocol.wire.SkillsResponse
 import app.hapi.protocol.wire.SlashCommandsResponse
@@ -199,4 +200,16 @@ interface ChatSessionApi : MessagesApi, AttachmentUploadApi {
     /** `POST /api/sessions/:id/branch` — new Claude session with the visible text as reference (SOF-36). */
     suspend fun branchConversation(sessionId: String, request: BranchConversationRequest): BranchConversationResponse =
         throw UnsupportedOperationException("branch not supported")
+
+    /**
+     * `GET /api/sessions/:id/content-search?query=&limit=&order=` — Volltextsuche
+     * in der Session (SOF-68). [order] ist `recent` oder `relevance`; 400 bei
+     * Anfragen über 200 Zeichen.
+     */
+    suspend fun searchSessionContent(
+        sessionId: String,
+        query: String,
+        limit: Int,
+        order: String = "relevance",
+    ): SessionContentMatchesResponse = throw UnsupportedOperationException("content search not supported")
 }

@@ -760,6 +760,39 @@ class ChatViewModelInteractionTest {
     }
 
     @Test
+    fun `quotes go out as blockquotes before the text and are consumed (SOF-66)`() = runTest {
+        val harness = InteractionHarness(this)
+        harness.viewModel.start()
+        harness.viewModel.quotes.quotes.value.forEach { harness.viewModel.quotes.remove(it.id) }
+        try {
+            harness.viewModel.quotes.add("first line\n\nsecond", "msg-a:0")
+            harness.viewModel.quotes.add("other", "msg-b")
+
+            // A slash command stays a command and keeps the chips.
+            harness.viewModel.setComposerText("/compact")
+            harness.viewModel.sendMessage()
+            val (_, command) = harness.api.sendCalls.first { it.isNotEmpty() }.single()
+            assertEquals("/compact", command.text)
+            assertEquals(2, harness.viewModel.quotes.quotes.value.size)
+            harness.window().state.first { state ->
+                state.messages.any { it.localId == "local-1" && it.status == MessageStatus.Sent }
+            }
+            testScheduler.runCurrent()
+
+            harness.viewModel.setComposerText("what do you mean?")
+            harness.viewModel.sendMessage()
+            val sent = harness.api.sendCalls.first { it.size == 2 }[1].second
+            assertEquals(
+                "> **[1]**\n> first line\n>\n> second\n\n> **[2]**\n> other\n\nwhat do you mean?",
+                sent.text,
+            )
+            assertTrue(harness.viewModel.quotes.quotes.value.isEmpty())
+        } finally {
+            harness.viewModel.quotes.quotes.value.forEach { harness.viewModel.quotes.remove(it.id) }
+        }
+    }
+
+    @Test
     fun `send while thinking settles to queued and steer intent rides the wire`() = runTest {
         val harness = InteractionHarness(this, detail(thinking = true))
         harness.viewModel.start()

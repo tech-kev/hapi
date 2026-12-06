@@ -88,6 +88,7 @@ internal fun ChatTranscript(
         buildResponseFooters(state.blocks, messageAggregates)
     }
     val shareText = rememberTextShare()
+    val navigator = LocalTranscriptNavigator.current
     val density = LocalDensity.current
     val estimatedHeight = with(density) { 100.dp.roundToPx() }
     val headerHeight = with(density) { 44.dp.roundToPx() }
@@ -278,7 +279,7 @@ internal fun ChatTranscript(
                         .padding(top = gap)
                         .testTag("chat-row-" + row.id)
                     app.hapi.companion.ui.theme.ReadingColumn(modifier = rowModifier) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
+                        JumpHighlight(row.id) { Column(modifier = Modifier.fillMaxWidth()) {
                             ChatBlockCard(block = row.block, basePath = state.basePath, processSteps = state.processSteps[row.id])
                             val history = state.historyActions[row.id]
                             // One copy / share / details / time row closes each
@@ -291,6 +292,10 @@ internal fun ChatTranscript(
                                     onShare = { turnShareText(currentState.blocks, row.id)?.let(shareText) },
                                     history = history,
                                     onHistoryAction = onHistoryAction,
+                                    // SOF-67: ⇈ ↑ ↓ between answers.
+                                    trailing = navigator?.let { nav ->
+                                        { ResponseNavigationButtons(nav, row.id, isLast = index == rows.lastIndex) }
+                                    },
                                 )
                             }
                             // User prompts: fork / rewind / branch under the bubble (SOF-99 part 2).
@@ -301,7 +306,7 @@ internal fun ChatTranscript(
                                     modifier = Modifier.align(Alignment.End),
                                 )
                             }
-                        }
+                        } }
                     }
                 }
             }

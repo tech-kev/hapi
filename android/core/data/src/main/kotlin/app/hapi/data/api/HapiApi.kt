@@ -52,6 +52,7 @@ import app.hapi.protocol.wire.ScratchlistLimitsResponse
 import app.hapi.protocol.wire.ScratchlistUploadResponse
 import app.hapi.protocol.wire.SESSION_EXPORT_SCHEMA_VERSION
 import app.hapi.protocol.wire.SendMessageRequest
+import app.hapi.protocol.wire.SessionContentMatchesResponse
 import app.hapi.protocol.wire.SessionCostResponse
 import app.hapi.protocol.wire.SessionExportResponse
 import app.hapi.protocol.wire.SessionResponse
@@ -481,6 +482,21 @@ class HapiApi internal constructor(
             request.toJsonBody(),
             client = longClient,
         )
+
+    /** `GET /api/sessions/:id/content-search` — Suche in der Session (SOF-68). */
+    override suspend fun searchSessionContent(
+        sessionId: String,
+        query: String,
+        limit: Int,
+        order: String,
+    ): SessionContentMatchesResponse {
+        val target = url("api", "sessions", sessionId, "content-search").apply {
+            addQueryParameter("query", query.trim())
+            addQueryParameter("limit", limit.toString())
+            addQueryParameter("order", order)
+        }
+        return request("GET", target.build())
+    }
 
     /** `POST /api/sessions/:id/reopen` — same superseding-id caveat as resume; 422 when metadata is incomplete. */
     suspend fun reopenSession(sessionId: String): ReopenSessionResponse =

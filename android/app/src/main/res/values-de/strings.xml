@@ -804,6 +804,27 @@
     <string name="outline_search_results">%1$d von %2$d Einträgen</string>
     <string name="outline_no_search_results">Keine passenden Übersichtseinträge</string>
     <string name="outline_empty_message">Leere Nachricht</string>
+    <!-- SOF-66/67/68: Zitieren, Antwort-Navigation, Suche in der Session -->
+    <string name="quote_action">Zitieren</string>
+    <string name="quote_remove">Zitat entfernen</string>
+    <string name="quote_jump_to_source">Zur Quelle springen</string>
+    <string name="message_jump_to_conversation_start">Zum Anfang der Unterhaltung</string>
+    <string name="message_jump_to_turn_input">Zu deiner Nachricht zu dieser Antwort</string>
+    <string name="message_jump_to_next_response">Zur nächsten Antwort</string>
+    <string name="session_search_open">In dieser Session suchen</string>
+    <string name="session_search_close">Suche schließen</string>
+    <string name="session_search_placeholder">Diese Unterhaltung durchsuchen…</string>
+    <string name="session_search_loading">Suche läuft…</string>
+    <string name="session_search_results">%1$d Treffer, die relevantesten zuerst</string>
+    <string name="session_search_results_capped">Die besten %1$d von %2$d Treffern, die relevantesten zuerst</string>
+    <string name="session_search_role_user">Du</string>
+    <string name="session_search_role_assistant">Assistent</string>
+    <string name="session_search_min_query">Gib mindestens 2 Zeichen ein, um Nachrichteninhalte zu durchsuchen.</string>
+    <string name="session_search_error">Suche im Nachrichteninhalt fehlgeschlagen.</string>
+    <string name="session_search_no_results">Keine Nachrichten passen zu deiner Suche.</string>
+    <string name="session_search_no_results_incomplete">Keine indizierten Nachrichten passen zu deiner Suche. Einige lange Nachrichten wurden gekürzt, die Ergebnisse können daher unvollständig sein.</string>
+    <string name="session_search_incomplete">Einige lange Nachrichten wurden gekürzt, die Ergebnisse können daher unvollständig sein.</string>
+    <string name="session_search_match_gone">Dieser Treffer ist nicht mehr verfügbar. Bitte erneut suchen.</string>
     <string name="privacy_policy">Datenschutzerklärung</string>
     <string name="privacy_open_failed">Keine App kann diesen Link öffnen.</string>
     <!-- Eingehendes Teilen unter Android -->

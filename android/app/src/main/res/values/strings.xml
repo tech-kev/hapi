@@ -804,6 +804,27 @@
     <string name="outline_search_results">%1$d of %2$d items</string>
     <string name="outline_no_search_results">No matching outline items</string>
     <string name="outline_empty_message">Empty message</string>
+    <!-- SOF-66/67/68: Zitieren, Antwort-Navigation, Suche in der Session -->
+    <string name="quote_action">Quote</string>
+    <string name="quote_remove">Remove quote</string>
+    <string name="quote_jump_to_source">Jump to source</string>
+    <string name="message_jump_to_conversation_start">Jump to conversation start</string>
+    <string name="message_jump_to_turn_input">Jump to your message for this response</string>
+    <string name="message_jump_to_next_response">Jump to next response</string>
+    <string name="session_search_open">Search this session</string>
+    <string name="session_search_close">Close search</string>
+    <string name="session_search_placeholder">Search this conversation…</string>
+    <string name="session_search_loading">Searching…</string>
+    <string name="session_search_results">%1$d matches, most relevant first</string>
+    <string name="session_search_results_capped">Top %1$d of %2$d matches, most relevant first</string>
+    <string name="session_search_role_user">You</string>
+    <string name="session_search_role_assistant">Assistant</string>
+    <string name="session_search_min_query">Enter at least 2 characters to search message content.</string>
+    <string name="session_search_error">Message content search failed.</string>
+    <string name="session_search_no_results">No messages match your search.</string>
+    <string name="session_search_no_results_incomplete">No indexed messages match your search. Some long messages were truncated, so results may be incomplete.</string>
+    <string name="session_search_incomplete">Some long messages were truncated, so results may be incomplete.</string>
+    <string name="session_search_match_gone">This match is no longer available. Search again.</string>
     <string name="privacy_policy">Privacy Policy</string>
     <string name="privacy_open_failed">No app can open this link.</string>
     <!-- Incoming Android shares. -->

@@ -546,6 +546,30 @@ class HapiApiTest {
         assertEquals(9000L, response.accounts.single().buckets.single().resetsAt)
     }
 
+    @Test fun `session content search sends query limit and order and decodes matches`() = runBlocking {
+        server.enqueue(
+            ok(
+                """{"matches":[{"messageId":"m1","role":"assistant","seq":7,"createdAt":1700,""" +
+                    """"snippet":"… the needle here …","truncated":false,"extra":1}],""" +
+                    """"total":120,"hasPotentiallyIncompleteResults":true}""",
+            ),
+        )
+        val response = session.api.searchSessionContent("s 1", "  two words ", limit = 50, order = "relevance")
+        val request = server.takeRequest()
+        assertEquals("GET", request.method)
+        assertEquals("/api/sessions/s%201/content-search", request.requestUrl!!.encodedPath)
+        assertEquals("two words", request.requestUrl!!.queryParameter("query"))
+        assertEquals("50", request.requestUrl!!.queryParameter("limit"))
+        assertEquals("relevance", request.requestUrl!!.queryParameter("order"))
+        val match = response.matches.single()
+        assertEquals("m1", match.messageId)
+        assertEquals("assistant", match.role)
+        assertEquals(7L, match.seq)
+        assertEquals(1700L, match.createdAt)
+        assertEquals(120, response.total)
+        assertEquals(true, response.hasPotentiallyIncompleteResults)
+    }
+
     @Test fun `session cost decodes the summed estimate`() = runBlocking {
         server.enqueue(ok("""{"totalCostUsd":1.2345,"rounds":3}"""))
         val cost = session.api.getSessionCost("s1")
