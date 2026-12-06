@@ -462,6 +462,16 @@ html:has(.chat-scroll-y) #root {
     }
 }
 
+/* Quoted source passages (SOF-66). ::highlight() instead of <mark>: messages
+   are React-rendered, injected nodes would vanish on the next render. */
+::highlight(hapi-quote) {
+    background-color: var(--app-chat-user-chip-bg);
+}
+
+::highlight(hapi-quote-active) {
+    background-color: color-mix(in srgb, var(--app-chat-user-chip-fg) 35%, transparent);
+}
+
 @media (hover: hover) and (pointer: fine) {
     .session-list-row:hover,
     .session-list-new-button:hover {

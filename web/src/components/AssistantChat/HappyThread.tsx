@@ -47,6 +47,9 @@ import { queryKeys } from '@/lib/query-keys'
 import { useSessionInputTranslation } from '@/hooks/useSessionInputTranslation'
 import { useMinuteTick } from '@/hooks/useMinuteTick'
 import { matchesSearchQuery } from '@hapi/protocol'
+import { QuoteHighlights } from '@/components/AssistantChat/QuoteHighlights'
+import { QuoteSelectionLayer } from '@/components/AssistantChat/QuoteSelectionPopover'
+import type { Quote } from '@/lib/quotes'
 
 type ScrollAnchor = {
     id: string
@@ -784,6 +787,10 @@ export function HappyThread(props: {
     onLoadMessageContext?: (messageId: string) => Promise<boolean>
     onInitialTargetConsumed?: () => void
     onSearchTargetDismissed?: () => void
+    /** Quotes waiting in the composer; their source passages get highlighted (SOF-66). */
+    quotes?: readonly Quote[]
+    onQuoteAdd?: (text: string, messageId: string) => void
+    activeQuoteId?: string | null
 }) {
     const { t, locale } = useTranslation()
     const { preferences: headerMetadata } = useSessionHeaderMetadata()
@@ -3114,7 +3121,7 @@ export function HappyThread(props: {
                         className="app-scroll-y chat-scroll-y scrollbar-auto-hide min-h-0 flex-1 overflow-x-hidden focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--app-link)]"
                         tabIndex={0}
                     >
-                        <div ref={contentRef} className="chat-scroll-content mx-auto w-full max-w-content min-w-0 p-3">
+                        <div ref={contentRef} className="chat-scroll-content relative mx-auto w-full max-w-content min-w-0 p-3">
                             <div ref={topSentinelRef} className="h-px w-full" aria-hidden="true" />
                             {showSkeleton ? (
                                 <MessageSkeleton />
@@ -3136,6 +3143,15 @@ export function HappyThread(props: {
                             <div ref={messagesRef} className="happy-thread-messages flex flex-col gap-3">
                                 <ThreadMessagesById components={THREAD_MESSAGE_COMPONENTS} />
                             </div>
+                            {props.quotes && props.quotes.length > 0 ? (
+                                // Outside .happy-thread-messages so the markers
+                                // never count as message rows.
+                                <QuoteHighlights
+                                    quotes={props.quotes}
+                                    containerRef={contentRef}
+                                    activeQuoteId={props.activeQuoteId}
+                                />
+                            ) : null}
                         </div>
                     </div>
                 </ThreadPrimitive.Viewport>
@@ -3173,6 +3189,9 @@ export function HappyThread(props: {
                     getGeneratedMediaBlob={getGeneratedMediaBlob}
                     onClose={() => setShareTurn(null)}
                 />
+                {props.onQuoteAdd ? (
+                    <QuoteSelectionLayer containerRef={messagesRef} onQuote={props.onQuoteAdd} />
+                ) : null}
             </ThreadPrimitive.Root>
         </HappyChatProvider>
     )

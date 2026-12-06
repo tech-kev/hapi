@@ -58,6 +58,8 @@ import {
 } from '@/components/AssistantChat/ComposerButtons'
 import type { PendingSchedule } from '@/components/AssistantChat/ScheduleTimePicker'
 import { SortableComposerAttachments } from '@/components/AssistantChat/SortableComposerAttachments'
+import { QuoteChips } from '@/components/AssistantChat/QuoteChips'
+import type { Quote } from '@/lib/quotes'
 import { ComposerParkingContext } from '@/components/AssistantChat/composerParkingContext'
 import type { ScratchlistParkResult } from '@/lib/scratchlistAttachmentFlow'
 import { useTranslation } from '@/lib/use-translation'
@@ -413,6 +415,13 @@ export function HappyComposer(props: {
     scratchlistMode?: boolean
     scratchlistCount?: number
     onScratchlistToggle?: () => void
+    // Quote chips (SOF-66) - SessionChat owns the list and serializes it on
+    // send. Without these props the chip row doesn't render.
+    quotes?: readonly Quote[]
+    onQuoteRemove?: (id: string) => void
+    onQuoteJump?: (quote: Quote) => void
+    activeQuoteId?: string | null
+    onQuoteHover?: (id: string | null) => void
     /**
      * Prepare a scratchlist park (migrate only). Caller validates the
      * composer snapshot, then commit()/abort()/beforeClear().
@@ -2182,6 +2191,15 @@ export function HappyComposer(props: {
                         <div className={`flex min-w-0 flex-1 flex-col ${
                             isExpanded ? 'min-h-0' : ''
                         }`}>
+                            {props.quotes && props.quotes.length > 0 && props.onQuoteRemove && props.onQuoteJump ? (
+                                <QuoteChips
+                                    quotes={props.quotes}
+                                    onRemove={props.onQuoteRemove}
+                                    onJump={props.onQuoteJump}
+                                    activeQuoteId={props.activeQuoteId}
+                                    onHover={props.onQuoteHover}
+                                />
+                            ) : null}
                             {attachments.length > 0 ? (
                                 <div className={`flex flex-wrap gap-2 px-4 pt-3 ${
                                     isExpanded ? 'max-h-[35%] shrink-0 overflow-y-auto' : ''

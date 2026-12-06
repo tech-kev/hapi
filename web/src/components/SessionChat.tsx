@@ -48,6 +48,8 @@ import { ScratchlistDrawer } from '@/components/AssistantChat/ScratchlistPanel'
 import { useChatShortcuts } from '@/hooks/useChatShortcuts'
 import { DEFAULT_CHAT_SHORTCUTS, isChatShortcutEvent, isGlobalChatShortcutInScope, matchesChatShortcut } from '@/lib/chatShortcuts'
 import { useHubScratchlist } from '@/lib/use-hub-scratchlist'
+import { useComposerQuotes } from '@/lib/use-composer-quotes'
+import { serializeQuotes, type Quote } from '@/lib/quotes'
 import { useSessions } from '@/hooks/queries/useSessions'
 import { getSessionTitle } from '@/lib/sessionTitle'
 import { formatSessionMentionTooltip } from '@/lib/sessionReference'
@@ -852,6 +854,23 @@ function SessionChatInner(props: SessionChatProps) {
     const enqueueCursorModelApply = useMemo(() => createSerialAsyncQueue(), [])
     const lastSyncedCursorModelRef = useRef<string | null | undefined>(undefined)
     const scratchlist = useHubScratchlist(props.session.id, props.api)
+    // Quotes from selected message text (SOF-66). Read at send time from the
+    // ref (same pattern as pendingScheduleRef), serialized in handleSend.
+    const composerQuotes = useComposerQuotes(props.session.id)
+    const quotesRef = useRef<readonly Quote[]>(composerQuotes.quotes)
+    quotesRef.current = composerQuotes.quotes
+    const [activeQuoteId, setActiveQuoteId] = useState<string | null>(null)
+    const handleQuoteJump = useCallback((quote: Quote) => {
+        // The source may have been paged out of the message window; then do nothing.
+        document.getElementById(quote.messageId)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    }, [])
+    const addQuote = composerQuotes.add
+    const clearQuotes = composerQuotes.clear
+    const handleQuoteAdd = useCallback((text: string, messageId: string) => {
+        addQuote(text, messageId)
+        // Quoting means "ask about this": move the caret to the composer.
+        focusComposerRef.current?.()
+    }, [addQuote])
     const queryClient = useQueryClient()
     const { sessions: allSessions } = useSessions(props.api)
     const turnStartedAt = resolveActiveTurnStartedAt(allSessions, props.session)
@@ -1542,7 +1561,19 @@ function SessionChatInner(props: SessionChatProps) {
             scheduledAt,
             routesToScratchlist: routedToScratchlist,
         })
-        const accepted = await onSendForComposer(text, attachments, scheduledAt, deliveryMode)
+        // Quotes are serialized at send time (SOF-66), so a second quote can
+        // still number the first one retroactively. Every send entry point of
+        // the composer ends up here. A slash command (`/clear`, `/compact`)
+        // must stay a command, so it goes out unchanged and the chips stay
+        // for the next message.
+        const quotes = text.trimStart().startsWith('/') ? [] : quotesRef.current
+        const composedText = serializeQuotes(quotes, text)
+        // The quotes now live in the text, like the composer input that was
+        // just cleared: a failed send restores the composed text (quotes
+        // included) into the composer, so keeping the chips would send them
+        // twice.
+        if (quotes.length > 0) clearQuotes()
+        const accepted = await onSendForComposer(composedText, attachments, scheduledAt, deliveryMode)
         if (!accepted) return
         if (!routedToScratchlist) {
             // Clear pendingSchedule only after the mutation is actually
@@ -1555,7 +1586,7 @@ function SessionChatInner(props: SessionChatProps) {
             updatePendingSchedule(null)
             setForceScrollToken((token) => token + 1)
         }
-    }, [agentFlavor, onSendForComposer, props.session.thinking, scratchlistMode, updatePendingSchedule])
+    }, [agentFlavor, clearQuotes, onSendForComposer, props.session.thinking, scratchlistMode, updatePendingSchedule])
 
     const attachmentAdapter = useMemo(() => {
         if (props.session.active && scratchlistMode) {
@@ -1830,6 +1861,9 @@ function SessionChatInner(props: SessionChatProps) {
                         onSearchTargetDismissed={pendingMessageTarget
                             ? dismissMessagePendingRequestTarget
                             : props.onSearchTargetDismissed}
+                        quotes={composerQuotes.quotes}
+                        onQuoteAdd={handleQuoteAdd}
+                        activeQuoteId={activeQuoteId}
                     />
                     </div>
 
@@ -1953,6 +1987,11 @@ function SessionChatInner(props: SessionChatProps) {
                         scratchlistMode={scratchlistMode}
                         scratchlistCount={scratchlist.entries.length}
                         onScratchlistToggle={handleScratchlistToggle}
+                        quotes={composerQuotes.quotes}
+                        onQuoteRemove={composerQuotes.remove}
+                        onQuoteJump={handleQuoteJump}
+                        activeQuoteId={activeQuoteId}
+                        onQuoteHover={setActiveQuoteId}
                         onParkScratchlist={onParkScratchlist}
                         onScratchlistParkingChange={setIsScratchlistParking}
                         sendError={props.sendError ?? null}

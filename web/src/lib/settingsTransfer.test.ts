@@ -26,6 +26,7 @@ const NOT_SETTINGS_KEYS = new Set([
     'hapi.codexImportedSessions',
     'hapi.sessionReadState.v1:',
     'hapi.scratchlist.v1.',
+    'hapi.quotes.v1.',
     'hapi-recent-skills',
     'hapi:recentPaths',
     'hapi:lastMachineId',
