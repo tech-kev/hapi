@@ -151,6 +151,18 @@ Source: `hub/src/web/routes/sessionTasks.ts`; schemas in `shared/src/sessionTask
 | `DELETE /api/sessions/:id/tasks/:taskId` | — | `{ok: true, prompt: 'none'\|'cancelled'\|'taken'\|'unconfirmed'}` — what became of a prompt the agent had not taken |
 | `GET /api/sessions/:id/tasks/history?limit=1..200` | — | `{runs: SessionTaskRun[]}`, newest first (default 50); runs stay after their task is gone, 300 per session, 30 days |
 
+### Scheduled stop
+
+Source: `hub/src/web/routes/sessions.ts`; schemas `ScheduledStopTriggerSchema`, `ScheduledStopSchema` (`shared/src/schemas.ts`). One per session, one-shot. Every change emits `scheduled-stop-changed`.
+
+| Method & path | Request | Response |
+|---|---|---|
+| `GET /api/sessions/:id/scheduled-stop` | — | `{scheduledStop: ScheduledStop \| null}` |
+| `PUT /api/sessions/:id/scheduled-stop` | `{trigger: {type: 'time', at} \| {type: 'quota', window: '5h'\|'weekly', mode: 'used'\|'remaining', percent: 1..99}}` — `at` within the next 7 days | `{scheduledStop}` (replaces an armed one); 400 invalid trigger, 409 session not active |
+| `DELETE /api/sessions/:id/scheduled-stop` | — | `{ok: true, cancelled: boolean}` |
+
+When it fires, the hub pauses the session's active tasks, stops the session like the web's stop (abort with the queue held, forced stop when the turn goes on; an idle session is aborted too, which ends Claude's process and its background tasks) and writes a session event message (`{type: 'event', data: {type: 'message', message}}`) such as `Automatisch gestoppt (5h-Limit: nur noch 38 % übrig, Grenze 40 %)`.
+
 ### Messages
 
 Source: `hub/src/web/routes/messages.ts`; schemas `MessagesQuerySchema`, `SendMessageRequestSchema`, `QueuedStateRequestSchema` (`shared/src/apiTypes.ts`), responses `CancelMessageResponseSchema`, `SteerQueuedMessageResponseSchema` (`shared/src/schemas.ts`). Unknown steer delivery is durable and user-resolvable; native clients must implement the same transitions.

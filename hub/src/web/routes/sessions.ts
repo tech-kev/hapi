@@ -46,6 +46,7 @@ import {
     UploadFileRequestSchema
 } from '@hapi/protocol'
 import { RPC_TARGET_MISSING_ERROR_CODE } from '@hapi/protocol/rpcMethods'
+import { SCHEDULED_STOP_MAX_AHEAD_MS, SetScheduledStopRequestSchema } from '@hapi/protocol/schemas'
 import type { SlashCommand } from '@hapi/protocol/apiTypes'
 import { Hono, type Context } from 'hono'
 import { getConfiguration } from '../../configuration'
@@ -1040,6 +1041,47 @@ export function createSessionsRoutes(
             }
             throw error
         }
+    })
+
+    /**
+     * SOF-103: the session's scheduled stop. One per session; PUT replaces it,
+     * DELETE disarms it. Arming needs a connected session.
+     */
+    app.get('/sessions/:id/scheduled-stop', (c) => {
+        const engine = requireSyncEngine(c, getSyncEngine)
+        if (engine instanceof Response) return engine
+        const sessionResult = requireSessionFromParam(c, engine)
+        if (sessionResult instanceof Response) return sessionResult
+        return c.json({ scheduledStop: engine.getScheduledStop(sessionResult.sessionId) })
+    })
+
+    app.put('/sessions/:id/scheduled-stop', async (c) => {
+        const engine = requireSyncEngine(c, getSyncEngine)
+        if (engine instanceof Response) return engine
+        const sessionResult = requireSessionFromParam(c, engine, { requireActive: true })
+        if (sessionResult instanceof Response) return sessionResult
+
+        const parsed = SetScheduledStopRequestSchema.safeParse(await c.req.json().catch(() => null))
+        if (!parsed.success) {
+            return c.json({ error: 'Invalid body' }, 400)
+        }
+        const trigger = parsed.data.trigger
+        if (trigger.type === 'time') {
+            const now = Date.now()
+            // Same window as a scheduled send; a minute that just passed while picking it still counts.
+            if (trigger.at < now - 30_000 || trigger.at > now + SCHEDULED_STOP_MAX_AHEAD_MS) {
+                return c.json({ error: 'Stop time must be in the next 7 days' }, 400)
+            }
+        }
+        return c.json({ scheduledStop: engine.setScheduledStop(sessionResult.sessionId, trigger) })
+    })
+
+    app.delete('/sessions/:id/scheduled-stop', (c) => {
+        const engine = requireSyncEngine(c, getSyncEngine)
+        if (engine instanceof Response) return engine
+        const sessionResult = requireSessionFromParam(c, engine)
+        if (sessionResult instanceof Response) return sessionResult
+        return c.json({ ok: true, cancelled: engine.cancelScheduledStop(sessionResult.sessionId) })
     })
 
     // Stop one running background task (shell, subagent) of the session (SOF-49).

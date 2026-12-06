@@ -1,5 +1,8 @@
 import { isLiveLifecycleState } from '@hapi/protocol/sessionLifecycle'
 import { useNotificationMutes } from '@/hooks/useNotificationMutes'
+import { useScheduledStop } from '@/hooks/useScheduledStop'
+import { ScheduleStopDialog } from '@/components/ScheduleStopDialog'
+import { ScheduledStopChip } from '@/components/ScheduledStopChip'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useIsMutating, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { Session } from '@/types/api'
@@ -203,6 +206,24 @@ export function SessionHeader(props: {
     const { addToast } = useToast()
     const { session, api, onSessionDeleted, onSessionReopened } = props
     const mutes = useNotificationMutes(api)
+    const scheduledStop = useScheduledStop(api, session.id)
+    const [scheduleStopOpen, setScheduleStopOpen] = useState(false)
+    const [cancellingStop, setCancellingStop] = useState(false)
+    const cancelScheduledStop = async () => {
+        setCancellingStop(true)
+        try {
+            await scheduledStop.cancel()
+        } catch (error) {
+            addToast({
+                title: t('scheduledStop.cancelFailed'),
+                body: requestFailureMessage(error, t('dialog.error.default'), t),
+                sessionId: session.id,
+                url: `/sessions/${session.id}`
+            })
+        } finally {
+            setCancellingStop(false)
+        }
+    }
     const title = useMemo(() => getSessionTitle(session), [session])
     const projectPath = getSessionProjectPath(session.metadata)
     const projectLabel = projectPath ? getSessionProjectLabel(projectPath) : null
@@ -540,6 +561,16 @@ export function SessionHeader(props: {
                         <MoreVerticalIcon />
                     </button>
                 </div>
+                {scheduledStop.scheduledStop ? (
+                    <div className="mx-auto w-full max-w-content px-3 pb-2">
+                        <ScheduledStopChip
+                            stop={scheduledStop.scheduledStop}
+                            onOpen={() => setScheduleStopOpen(true)}
+                            onCancel={() => void cancelScheduledStop()}
+                            cancelling={cancellingStop}
+                        />
+                    </div>
+                ) : null}
             </div>
 
             <SessionActionMenu
@@ -569,6 +600,8 @@ export function SessionHeader(props: {
                 reopenDisabledReason={props.reopenDisabledReason}
                 reopenHint={props.reopenHint}
                 onDelete={() => setDeleteOpen(true)}
+                onScheduleStop={api && (session.active || scheduledStop.scheduledStop) ? () => setScheduleStopOpen(true) : undefined}
+                scheduledStopArmed={scheduledStop.scheduledStop !== null}
                 anchorPoint={menuAnchorPoint}
                 menuId={menuId}
             />
@@ -607,6 +640,17 @@ export function SessionHeader(props: {
                 onUpsert={upsertExternalRef}
                 onRemovePrimary={primaryPrRef ? removePrimaryExternalRef : undefined}
                 isPending={isPending}
+            />
+
+            <ScheduleStopDialog
+                isOpen={scheduleStopOpen}
+                onClose={() => setScheduleStopOpen(false)}
+                api={api}
+                machineId={session.metadata?.machineId ?? null}
+                agentFlavor={session.metadata?.flavor ?? null}
+                scheduledStop={scheduledStop.scheduledStop}
+                onSchedule={scheduledStop.schedule}
+                onCancelStop={scheduledStop.cancel}
             />
 
             <SessionExportDialog

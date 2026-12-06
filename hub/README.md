@@ -133,6 +133,7 @@ for request/response shapes and error semantics, and `src/web/routes/` for all e
 - `GET /api/sessions/scratchlist-status` - List session IDs with scratchlist entries in the caller namespace.
 - `GET /api/sessions/:id` - Get session details.
 - `POST /api/sessions/:id/abort` - Abort session.
+- `GET/PUT/DELETE /api/sessions/:id/scheduled-stop` - Scheduled stop at a time or quota level (SOF-103); kept in `<HAPI_HOME>/scheduled-stops.json`, run by the 5-s tick.
 - `POST /api/sessions/:id/switch` - Hand off session control to the web.
 - `POST /api/sessions/:id/resume` - Resume inactive session.
 - `POST /api/sessions/:id/reopen` - Reopen a session; follow the returned session ID.

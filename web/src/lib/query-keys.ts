@@ -52,6 +52,7 @@ export const queryKeys = {
     machinePiModels: (machineId: string) => ['machine-pi-models', machineId] as const,
     machineClaudeModels: (machineId: string) => ['machine-claude-models', machineId] as const,
     sessionCost: (sessionId: string) => ['session-cost', sessionId] as const,
+    scheduledStop: (sessionId: string) => ['scheduled-stop', sessionId] as const,
     skills: (sessionId: string) => ['skills', sessionId] as const,
     scratchlist: (sessionId: string) => ['scratchlist', sessionId] as const,
     sessionTasks: (sessionId: string) => ['session-tasks', sessionId] as const,

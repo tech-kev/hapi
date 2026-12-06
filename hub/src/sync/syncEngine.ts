@@ -16,7 +16,7 @@ import {
 import type { AbortChunkedUploadResponse, InitChunkedUploadRequest, InitChunkedUploadResponse, MessageContextResponse, MessageDeliveryMode, MessagesResponse, QueuedStateResponse, RewindConversationErrorCode, SlashCommandsResponse, UploadChunkResponse } from '@hapi/protocol/apiTypes'
 import { FORK_PREVIEW_TAIL_ROWS, type ForkBoundary, type ForkBoundaryErrorCode, type ForkPreviewRequest, type ForkPreviewResponse, type ForkPreviewRow } from '@hapi/protocol/forkBoundary'
 import type { UsageQueryAgent, UsageQueryAgentSettings, UsageQueryResult, UsageQuerySettingsResponse, UsageQueryTemplate } from '@hapi/protocol/usageQuery'
-import type { ForceStopOutcome, SteerQueuedMessageResponse } from '@hapi/protocol/schemas'
+import type { ForceStopOutcome, ScheduledStop, ScheduledStopTrigger, SteerQueuedMessageResponse } from '@hapi/protocol/schemas'
 import type { ListLocalSessionsRpcResponse, LocalSessionFlavor } from '@hapi/protocol/localTranscript'
 import type { AgentFlavor, AssistantStream, BackgroundTask, CodexCollaborationMode, DecryptedMessage, ExternalRef, PermissionMode, Session, SyncEvent } from '@hapi/protocol/types'
 import { hasConversationMessageContent, unwrapRoleWrappedRecordEnvelope } from '@hapi/protocol/messages'
@@ -91,6 +91,7 @@ import {
 import { getConfiguration } from '../configuration'
 import { getSettingsFile, readSettingsOrThrowCached } from '../config/settings'
 import { AssistantStreamRegistry } from './assistantStreams'
+import { SCHEDULED_STOPS_FILE, ScheduledStopService, describeScheduledStopReason, type ScheduledStopFireReason } from './scheduledStops'
 
 type PtyResumeAttempt = NonNullable<NonNullable<Session['metadata']>['ptyResumeAttempt']>
 
@@ -288,6 +289,27 @@ export class SyncEngine {
         const dataDir = this.resolveSettingsDataDir()
         return dataDir ? join(dataDir, AGENT_QUOTA_CACHE_FILE) : null
     })
+    /** SOF-103: stops the hub runs for a session at a time or at a quota level. */
+    private readonly scheduledStops = new ScheduledStopService({
+        resolveFile: () => {
+            const dataDir = this.resolveSettingsDataDir()
+            return dataDir ? join(dataDir, SCHEDULED_STOPS_FILE) : null
+        },
+        getSession: (sessionId) => {
+            const session = this.sessionCache.getSession(sessionId)
+            if (!session) return null
+            return {
+                active: session.active,
+                machineId: session.metadata?.machineId ?? null,
+                flavor: session.metadata?.flavor ?? null
+            }
+        },
+        readQuotas: (machineId) => this.getAgentQuotas(machineId),
+        fire: (sessionId, reason) => this.runScheduledStop(sessionId, reason),
+        publish: (sessionId, scheduledStop) => {
+            this.eventPublisher.emit({ type: 'scheduled-stop-changed', sessionId, scheduledStop })
+        }
+    })
     private inactivityTimer: NodeJS.Timeout | null = null
     /** Sessions that emitted `session-ready`. */
     private readonly sessionReadyIds = new Set<string>()
@@ -378,7 +400,10 @@ export class SyncEngine {
             // mergeSessionData is the single choke point that deletes rows for
             // merges — resume-id rotation here and sessionCache's internal
             // dedup alike — so enumeration cleanup rides on one hook.
-            onSessionMergedAway: (oldSessionId) => this.releaseSessionEnumerations(oldSessionId)
+            onSessionMergedAway: (oldSessionId, newSessionId) => {
+                this.releaseSessionEnumerations(oldSessionId)
+                this.scheduledStops.transfer(oldSessionId, newSessionId)
+            }
         })
         this.eventPublisher.subscribe((event) => {
             if (event.type === 'message-received') {
@@ -402,6 +427,13 @@ export class SyncEngine {
             }
             if (event.type === 'messages-invalidated' || event.type === 'session-ended' || event.type === 'session-removed') {
                 this.clearAssistantStream(event.sessionId)
+            }
+            // SOF-103: a deleted session takes its scheduled stop with it. After
+            // this call stack: a merge hands the stop on to the new session
+            // right after announcing the old one's removal.
+            if (event.type === 'session-removed') {
+                const sessionId = event.sessionId
+                queueMicrotask(() => this.scheduledStops.forgetSession(sessionId))
             }
         })
         this.machineCache = new MachineCache(store, this.eventPublisher)
@@ -431,6 +463,7 @@ export class SyncEngine {
         // Hub start: undelivered opt-in wakes survive process restart as eligible
         // SQLite rows — requeue after caches are warm.
         this.requeuePendingJobTerminalWakes()
+        this.scheduledStops.start()
     }
 
     stop(): void {
@@ -1781,6 +1814,8 @@ export class SyncEngine {
         }
         this.wakeSessionsForScheduledMessages(releasedTo, Date.now())
         this.tickSessionTasks()
+        // SOF-103: scheduled stops that came due (time, or a quota round).
+        void this.scheduledStops.tick()
         this.reconcileDerivedToolWork()
     }
 
@@ -2614,6 +2649,149 @@ export class SyncEngine {
             return { stopped: true, cleared: true }
         }
         return { stopped: result.stopped, ...(result.error !== undefined ? { error: result.error } : {}) }
+    }
+
+    /** SOF-103: the session's armed scheduled stop, or null. */
+    getScheduledStop(sessionId: string): ScheduledStop | null {
+        return this.scheduledStops.get(sessionId)
+    }
+
+    /** SOF-103: arm (or replace) the session's scheduled stop. */
+    setScheduledStop(sessionId: string, trigger: ScheduledStopTrigger): ScheduledStop {
+        return this.scheduledStops.set(sessionId, trigger)
+    }
+
+    /** SOF-103: disarm the session's scheduled stop; true when one was armed. */
+    cancelScheduledStop(sessionId: string): boolean {
+        return this.scheduledStops.cancel(sessionId)
+    }
+
+    /** @internal tests: one round of quota checks for armed quota stops. */
+    async pollScheduledStopQuotasForTests(): Promise<void> {
+        await this.scheduledStops.pollNow()
+    }
+
+    /** @internal tests: what the 5-s tick does for scheduled stops, as of `now`. */
+    async tickScheduledStopsForTests(now?: number): Promise<void> {
+        await this.scheduledStops.tick(now)
+    }
+
+    /**
+     * SOF-103: a scheduled stop came due. The session is stopped as by the
+     * user's stop button (Abort, then the forced stop when the turn goes on),
+     * with one difference: the queue is always held, whatever
+     * `continueQueueAfterStop` says. Whoever plans a stop (e.g. to save the
+     * plan's limit) does not want the next queued prompt to start a new turn.
+     *
+     * An idle session is aborted too: Claude's process (and with it its
+     * background tasks) ends. The chat gets an event line saying so.
+     */
+    private async runScheduledStop(sessionId: string, reason: ScheduledStopFireReason): Promise<void> {
+        const session = this.sessionCache.getSession(sessionId)
+        if (!session) return
+        const wasActive = session.active
+        // First, so no task prompt is queued into (or wakes) the session being stopped.
+        const pausedTasks = await this.pauseSessionTasksForStop(sessionId)
+        // Read again: the session may have moved on while the tasks were paused.
+        const result = await this.stopForSchedule(this.sessionCache.getSession(sessionId) ?? session)
+        if (result === 'not-running' && !wasActive && pausedTasks === 0) return
+        const why = describeScheduledStopReason(reason)
+        const tasksNote = pausedTasks === 0
+            ? ''
+            : `; ${pausedTasks} ${pausedTasks === 1 ? 'wiederkehrende Aufgabe' : 'wiederkehrende Aufgaben'} pausiert`
+        this.addHubEventMessage(
+            sessionId,
+            result === 'unreachable'
+                ? `Geplanter Stopp (${why}) fehlgeschlagen: Session nicht erreichbar${tasksNote}`
+                : `Automatisch gestoppt (${why})${tasksNote}`
+        )
+    }
+
+    /**
+     * SOF-103 with SOF-65: a scheduled stop is to stop everything, and a
+     * repeat or queue task would start the next turn (or wake the session)
+     * a few seconds later. Its active tasks are paused; the user resumes them.
+     * Returns how many were paused.
+     */
+    private async pauseSessionTasksForStop(sessionId: string): Promise<number> {
+        // Tests may build the engine around a partial store.
+        if (!this.store.sessionTasks) return 0
+        let paused = 0
+        for (const task of this.sessionTasks.list(sessionId)) {
+            if (task.paused) continue
+            try {
+                const result = await this.sessionTasks.update(sessionId, task.id, { paused: true })
+                if (result.ok) paused += 1
+            } catch (error) {
+                console.warn('[scheduled-stop] could not pause a session task', {
+                    sessionId,
+                    taskId: task.id,
+                    error: error instanceof Error ? error.message : error
+                })
+            }
+        }
+        return paused
+    }
+
+    private async stopForSchedule(session: Session): Promise<'stopped' | 'not-running' | 'unreachable'> {
+        const sessionId = session.id
+        // Like the web's stop: the process may be ended when the session can be resumed afterwards.
+        const kill = getRemovedSessionFlavor(session) === null && Boolean(session.metadata?.path)
+        if (session.thinking || this.armedAbortAt(sessionId) !== null) {
+            const { outcome } = await this.forceStopSession(sessionId, { kill })
+            return outcome === 'detached' ? 'unreachable' : 'stopped'
+        }
+        if (!session.active) return 'not-running'
+        this.sessionCache.clearQueuedThinkingGrace(sessionId)
+        try {
+            await this.rpcGateway.abortSession(sessionId, { continueQueue: false, timeoutMs: ABORT_RPC_TIMEOUT_MS })
+            return 'stopped'
+        } catch {
+            // No answer. Nothing to end unless background tasks are still listed.
+        }
+        const metadata = session.metadata
+        if ((session.backgroundTasks?.length ?? 0) === 0) return 'not-running'
+        if (!kill || !metadata) return 'unreachable'
+        const state: ForceStopUnderWay = { askedAt: 0, processEnded: false, resumed: false, reportedEnd: false }
+        this.stops.stopping.set(sessionId, state)
+        try {
+            if (await this.endSessionProcess(sessionId, session.namespace, metadata, state)) {
+                state.processEnded = true
+                await this.settleEndedProcess(sessionId, state)
+                return 'stopped'
+            }
+        } finally {
+            this.stops.stopping.delete(sessionId)
+        }
+        return 'unreachable'
+    }
+
+    /** A session event line written by the hub itself (rendered like the CLI's `message` events). */
+    private addHubEventMessage(sessionId: string, text: string): void {
+        const content = {
+            role: 'agent',
+            content: { id: randomUUID(), type: 'event', data: { type: 'message', message: text } }
+        }
+        try {
+            const msg = this.store.messages.addMessage(sessionId, content)
+            this.eventPublisher.emit({
+                type: 'message-received',
+                sessionId,
+                message: {
+                    id: msg.id,
+                    seq: msg.seq,
+                    localId: msg.localId,
+                    content: msg.content,
+                    createdAt: msg.createdAt,
+                    invokedAt: msg.invokedAt
+                }
+            })
+        } catch (error) {
+            console.warn('[scheduled-stop] could not write the chat note', {
+                sessionId,
+                error: error instanceof Error ? error.message : error
+            })
+        }
     }
 
     private assertConversationHistoryIdle(session: Session, allowRunningHistoricalFork = false, requireActive = true): void {

@@ -83,6 +83,8 @@ function createApp(session: Session, opts?: {
     abortSession?: SyncEngine['abortSession']
     forceStopSession?: SyncEngine['forceStopSession']
     namespace?: string
+    /** Further engine methods a test needs (SOF-103). */
+    engine?: Partial<SyncEngine>
 }) {
     const applySessionConfigCalls: Array<[string, Record<string, unknown>]> = []
     const applySessionConfig = async (sessionId: string, config: Record<string, unknown>) => {
@@ -193,7 +195,8 @@ function createApp(session: Session, opts?: {
         allocateAttachedJobVersion: opts?.allocateAttachedJobVersion ?? (() => Date.now()),
         stopBackgroundTask: opts?.stopBackgroundTask ?? (async () => ({ stopped: true })),
         abortSession: opts?.abortSession ?? (async () => {}),
-        forceStopSession: opts?.forceStopSession ?? (async () => ({ outcome: 'already-idle' as const }))
+        forceStopSession: opts?.forceStopSession ?? (async () => ({ outcome: 'already-idle' as const })),
+        ...opts?.engine
     } as Partial<SyncEngine>
 
     const app = new Hono<WebAppEnv>()
@@ -244,6 +247,65 @@ describe('session abort delivery errors (SOF-60)', () => {
         expect(res.status).toBe(200)
         expect(await res.json()).toEqual({ ok: true })
         expect(aborted).toBe('session-1')
+    })
+})
+
+describe('session scheduled stop (SOF-103)', () => {
+    const request = (app: ReturnType<typeof createApp>['app'], method: string, body?: unknown) =>
+        app.request('/api/sessions/session-1/scheduled-stop', {
+            method,
+            ...(body === undefined ? {} : { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } })
+        })
+
+    function withStops(session = createSession()) {
+        const armed = new Map<string, unknown>()
+        const { app } = createApp(session, {
+            engine: {
+                getScheduledStop: (sessionId: string) => (armed.get(sessionId) ?? null) as never,
+                setScheduledStop: ((sessionId: string, trigger: unknown) => {
+                    const stop = { sessionId, trigger, createdAt: 1 }
+                    armed.set(sessionId, stop)
+                    return stop
+                }) as SyncEngine['setScheduledStop'],
+                cancelScheduledStop: (sessionId: string) => armed.delete(sessionId)
+            }
+        })
+        return { app, armed }
+    }
+
+    it('arms, reads and cancels a stop', async () => {
+        const { app } = withStops()
+        expect(await (await request(app, 'GET')).json()).toEqual({ scheduledStop: null })
+        const trigger = { type: 'quota', window: '5h', mode: 'remaining', percent: 40 }
+        const put = await request(app, 'PUT', { trigger })
+        expect(put.status).toBe(200)
+        expect(await put.json()).toEqual({ scheduledStop: { sessionId: 'session-1', trigger, createdAt: 1 } })
+        expect(((await (await request(app, 'GET')).json()) as { scheduledStop: unknown }).scheduledStop).not.toBeNull()
+        expect(await (await request(app, 'DELETE')).json()).toEqual({ ok: true, cancelled: true })
+        expect(await (await request(app, 'DELETE')).json()).toEqual({ ok: true, cancelled: false })
+    })
+
+    it('rejects bad triggers and times outside the next 7 days', async () => {
+        const { app, armed } = withStops()
+        for (const trigger of [
+            { type: 'quota', window: '5h', mode: 'remaining', percent: 0 },
+            { type: 'quota', window: '5h', mode: 'remaining', percent: 100 },
+            { type: 'quota', window: '24h', mode: 'used', percent: 50 },
+            { type: 'time', at: Date.now() - 60_000 },
+            { type: 'time', at: Date.now() + 8 * 24 * 60 * 60 * 1000 }
+        ]) {
+            expect((await request(app, 'PUT', { trigger })).status).toBe(400)
+        }
+        expect((await request(app, 'PUT', 'not json')).status).toBe(400)
+        expect(armed.size).toBe(0)
+        expect((await request(app, 'PUT', { trigger: { type: 'time', at: Date.now() + 60_000 } })).status).toBe(200)
+    })
+
+    it('needs a connected session to arm one', async () => {
+        const { app, armed } = withStops(createSession({ active: false }))
+        const res = await request(app, 'PUT', { trigger: { type: 'time', at: Date.now() + 60_000 } })
+        expect(res.status).toBe(409)
+        expect(armed.size).toBe(0)
     })
 })
 

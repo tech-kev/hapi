@@ -1011,6 +1011,61 @@ export const AssistantStreamSchema = z.object({
 
 export type AssistantStream = z.infer<typeof AssistantStreamSchema>
 
+/** How far ahead a scheduled stop may lie (SOF-103), like a scheduled send. */
+export const SCHEDULED_STOP_MAX_AHEAD_MS = 7 * 24 * 60 * 60 * 1000
+
+/**
+ * When a scheduled stop fires (SOF-103):
+ * - `time`: at `at` (epoch ms).
+ * - `quota`: once the plan window `window` of the session's machine has
+ *   `percent` % used (`mode: 'used'`) or only `percent` % left (`mode: 'remaining'`).
+ */
+export const ScheduledStopTriggerSchema = z.discriminatedUnion('type', [
+    z.object({
+        type: z.literal('time'),
+        at: z.number().int().positive()
+    }),
+    z.object({
+        type: z.literal('quota'),
+        window: z.enum(['5h', 'weekly']),
+        mode: z.enum(['used', 'remaining']),
+        percent: z.number().int().min(1).max(99)
+    })
+])
+
+export type ScheduledStopTrigger = z.infer<typeof ScheduledStopTriggerSchema>
+
+/**
+ * A stop the hub runs for the session by itself (SOF-103), once. It stops the
+ * session like the user's stop button does, queue held.
+ */
+export const ScheduledStopSchema = z.object({
+    sessionId: z.string(),
+    trigger: ScheduledStopTriggerSchema,
+    createdAt: z.number(),
+    /** Quota stops: the window's usage at the hub's last check. */
+    lastReading: z.object({
+        usedPercent: z.number(),
+        at: z.number()
+    }).nullable().optional()
+})
+
+export type ScheduledStop = z.infer<typeof ScheduledStopSchema>
+
+/** `PUT /api/sessions/:id/scheduled-stop` */
+export const SetScheduledStopRequestSchema = z.object({
+    trigger: ScheduledStopTriggerSchema
+})
+
+export type SetScheduledStopRequest = z.infer<typeof SetScheduledStopRequestSchema>
+
+/** `GET`/`PUT /api/sessions/:id/scheduled-stop` */
+export const ScheduledStopResponseSchema = z.object({
+    scheduledStop: ScheduledStopSchema.nullable()
+})
+
+export type ScheduledStopResponse = z.infer<typeof ScheduledStopResponseSchema>
+
 export const SyncEventSchema = z.discriminatedUnion('type', [
     SessionChangedSchema.extend({
         type: z.literal('session-added'),
@@ -1098,6 +1153,14 @@ export const SyncEventSchema = z.discriminatedUnion('type', [
         type: z.literal('assistant-stream'),
         stream: AssistantStreamSchema.nullable()
     }),
+    /**
+     * The session's scheduled stop was set, changed, cancelled or fired
+     * (SOF-103). `scheduledStop: null` means none is armed any more.
+     */
+    SessionChangedSchema.extend({
+        type: z.literal('scheduled-stop-changed'),
+        scheduledStop: ScheduledStopSchema.nullable()
+    }),
     SessionEventBaseSchema.extend({
         type: z.literal('heartbeat'),
         data: z.object({
@@ -1156,3 +1219,4 @@ export const ForceStopResponseSchema = z.object({
 
 export type ForceStopResponse = z.infer<typeof ForceStopResponseSchema>
 export type ForceStopOutcome = ForceStopResponse['outcome']
+

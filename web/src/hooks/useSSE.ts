@@ -747,6 +747,12 @@ export function useSSE(options: {
                 return
             }
 
+            // SOF-103: the session's scheduled stop was armed, changed, cancelled or fired.
+            if (event.type === 'scheduled-stop-changed') {
+                queryClient.setQueryData(queryKeys.scheduledStop(event.sessionId), { scheduledStop: event.scheduledStop })
+                return
+            }
+
             if (shouldInvalidateSessionListForEvent(scope, event.type)) {
                 queueSessionListInvalidation()
             }

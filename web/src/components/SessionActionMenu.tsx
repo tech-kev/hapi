@@ -92,6 +92,10 @@ type SessionActionMenuProps = {
     /** Soft-fail tip when reopen is allowed but chat-store probe could not verify. */
     reopenHint?: string
     onDelete: () => void
+    /** SOF-103: open the "schedule stop" dialog; omitted hides the entry. */
+    onScheduleStop?: () => void
+    /** A scheduled stop is armed: the entry reads "change". */
+    scheduledStopArmed?: boolean
     /** SOF-39: notification mute for this session; omitted hides the entry. */
     mute?: { muted: boolean; onMute: (durationMs: number | null) => void; onUnmute: () => void }
     anchorPoint: { x: number; y: number }
@@ -224,6 +228,18 @@ function TrashIcon(props: { className?: string }) {
     )
 }
 
+function StopClockIcon(props: { className?: string }) {
+    return (
+        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24"
+            fill="none" stroke="currentColor" strokeWidth="2"
+            strokeLinecap="round" strokeLinejoin="round" className={props.className}>
+            <path d="M12 7v5l2 2" />
+            <path d="M20.9 13.5A9 9 0 1 0 12 21" />
+            <rect x="15" y="15" width="6" height="6" rx="1" />
+        </svg>
+    )
+}
+
 function OpenWindowIcon(props: { className?: string }) {
     return (
         <svg
@@ -271,6 +287,8 @@ export function SessionActionMenu(props: SessionActionMenuProps) {
         reopenDisabledReason,
         reopenHint,
         onDelete,
+        onScheduleStop,
+        scheduledStopArmed = false,
         mute,
         anchorPoint,
         menuId
@@ -333,6 +351,11 @@ export function SessionActionMenu(props: SessionActionMenuProps) {
     const handleDelete = () => {
         onClose()
         onDelete()
+    }
+
+    const handleScheduleStop = () => {
+        onClose()
+        onScheduleStop?.()
     }
 
     if (!isOpen) return null
@@ -497,6 +520,18 @@ export function SessionActionMenu(props: SessionActionMenuProps) {
                     >
                         <DownloadIcon className="text-[var(--app-hint)]" />
                         {t('session.action.export')}
+                    </button>
+                ) : null}
+
+                {onScheduleStop ? (
+                    <button
+                        type="button"
+                        role="menuitem"
+                        className={`${baseItemClassName} hover:bg-[var(--app-subtle-bg)]`}
+                        onClick={handleScheduleStop}
+                    >
+                        <StopClockIcon className="text-[var(--app-hint)]" />
+                        {t(scheduledStopArmed ? 'scheduledStop.menuChange' : 'scheduledStop.menu')}
                     </button>
                 ) : null}
 

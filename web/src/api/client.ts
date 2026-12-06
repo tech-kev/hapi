@@ -106,7 +106,7 @@ import { fetchThroughAuthProxy } from '@/api/authProxy'
 import { FOLLOW_SESSION_REDIRECTS_HEADER } from '@hapi/protocol'
 import type { SessionReadState, SessionReadStateRequest, AgentFlavor, MessageDeliveryMode } from '@hapi/protocol'
 
-import type { CancelMessageResponse, ForceStopResponse, SteerQueuedMessageResponse } from '@hapi/protocol/schemas'
+import type { CancelMessageResponse, ForceStopResponse, ScheduledStopResponse, ScheduledStopTrigger, SteerQueuedMessageResponse } from '@hapi/protocol/schemas'
 
 export type RetryIndeterminateMessageResponse =
     | { status: 'retried' | 'already-queued' | 'retry-unavailable'; localId: string | null }
@@ -1123,6 +1123,24 @@ export class ApiClient {
             `/api/sessions/${encodeURIComponent(sessionId)}/force-stop`,
             { method: 'POST', body: JSON.stringify(options) }
         )
+    }
+
+    /** SOF-103: the session's scheduled stop (null when none is armed). */
+    async getScheduledStop(sessionId: string): Promise<ScheduledStopResponse> {
+        return await this.request<ScheduledStopResponse>(`/api/sessions/${encodeURIComponent(sessionId)}/scheduled-stop`)
+    }
+
+    /** SOF-103: arm or replace the session's scheduled stop. */
+    async setScheduledStop(sessionId: string, trigger: ScheduledStopTrigger): Promise<ScheduledStopResponse> {
+        return await this.request<ScheduledStopResponse>(
+            `/api/sessions/${encodeURIComponent(sessionId)}/scheduled-stop`,
+            { method: 'PUT', body: JSON.stringify({ trigger }) }
+        )
+    }
+
+    /** SOF-103: disarm the session's scheduled stop. */
+    async cancelScheduledStop(sessionId: string): Promise<void> {
+        await this.request(`/api/sessions/${encodeURIComponent(sessionId)}/scheduled-stop`, { method: 'DELETE' })
     }
 
     async stopBackgroundTask(sessionId: string, taskId: string): Promise<void> {

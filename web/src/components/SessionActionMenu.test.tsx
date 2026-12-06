@@ -47,6 +47,24 @@ it('offers archive on a disconnected live lifecycle without hiding inactive-row 
     expect(props.onArchive).toHaveBeenCalledOnce()
 })
 
+describe('SessionActionMenu - schedule stop (SOF-103)', () => {
+    it('offers it only when asked, and reads "change" while one is armed', () => {
+        const onScheduleStop = vi.fn()
+        const { props, unmount } = renderMenu({ sessionActive: true, onScheduleStop })
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Schedule stop…' }))
+        expect(onScheduleStop).toHaveBeenCalledOnce()
+        expect(props.onClose).toHaveBeenCalled()
+        unmount()
+
+        renderMenu({ sessionActive: true, onScheduleStop, scheduledStopArmed: true })
+        expect(screen.getByRole('menuitem', { name: 'Change scheduled stop…' })).toBeInTheDocument()
+        cleanup()
+
+        renderMenu({ sessionActive: true })
+        expect(screen.queryByRole('menuitem', { name: 'Schedule stop…' })).toBeNull()
+    })
+})
+
 describe('SessionActionMenu - Pin action', () => {
     it('renders project and global pin actions', () => {
         const onSetPinMode = vi.fn()

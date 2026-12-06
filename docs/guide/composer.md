@@ -59,6 +59,17 @@ A process is ended only for a session that can be resumed afterwards; one that c
 
 The Android app sends the abort only: it has no notice and no forced stop.
 
+### Scheduled stop
+
+**Schedule stop…** in the session menu (⋮ in the session header) has the hub stop the session later by itself, also while no browser is open:
+
+- **Time**: +5m, +30m, +1h, +4h, a custom delay, or a date and time (at most 7 days ahead).
+- **Limit**: once the 5h window or the weekly window has at least X % **used**, or only X % **left**. The dialog shows the current usage. The hub checks the limit about every 90 seconds while the session is connected (one quota probe per machine).
+
+The stop works like pressing Stop: the turn is aborted, and stopped for good when it goes on; an idle session is aborted too, so Claude's process and its background tasks end. Unlike the Stop button it always holds the queue, whatever "Continue queue after stop" says: queued messages wait for your next message. The session's repeat and queue tasks are paused (resume them in the task bar). A message in the chat says when and why it stopped, e.g. *Automatisch gestoppt (5h-Limit: nur noch 38 % übrig, Grenze 40 %)*.
+
+While a stop is armed, a chip under the session header says what it waits for; tap it to change the stop, × cancels it. A stop fires once and is then gone. It survives a hub restart (a time that passed meanwhile fires shortly after the start) and is deleted with its session. A message scheduled with **Schedule send** still goes out at its time.
+
 ## Scheduled send
 
 Use the **clock** button in the composer toolbar to send a message later.
