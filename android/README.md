@@ -46,6 +46,18 @@ Push goes directly through FCM from the hub (`HAPI_ANDROID_PUSH=fcm`,
 from the `ANDROID_GOOGLE_SERVICES_JSON` secret. Without it the app builds and
 runs Firebase-free and reports push as unavailable.
 
+## Terminal
+
+Chat ⋯ → "Terminal" (active sessions whose host reports terminal support)
+opens the remote shell over the hub's Socket.IO `/terminal` namespace, like
+the web terminal. `feature/terminal/` holds a pure-Kotlin VT emulator, a
+minimal Socket.IO v5 client over OkHttp (WebSocket only, no extra
+dependency) and the screen (command and direct input, quick keys, font
+steps). The handshake carries the sign-in JWT; when the hub refuses it, the
+next attempt exchanges the refresh token first (`HubSession.socketToken`).
+Ported from upstream PR #2187. The chat-embedded agent PTY panel (#2188) is
+not ported: Claude sessions in this fork never run in PTY mode.
+
 ## Build and test
 
 ```bash

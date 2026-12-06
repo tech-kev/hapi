@@ -102,6 +102,13 @@ class HubSession internal constructor(
      */
     suspend fun ensureFreshToken(): String? = authenticator.ensureFreshToken()
 
+    /**
+     * JWT for a non-HTTP consumer (terminal socket): the fresh token, or — when
+     * the hub just refused [rejectedJwt] — a newly exchanged one.
+     */
+    suspend fun socketToken(rejectedJwt: String?): String? =
+        if (rejectedJwt != null) authenticator.refreshRejected(rejectedJwt) else ensureFreshToken()
+
     /** Cancels in-flight calls and releases pooled resources. */
     override fun close() {
         baseClient.dispatcher.cancelAll()

@@ -56,6 +56,8 @@ internal fun ChatHost(
     onOpenFiles: () -> Unit,
     onOpenFile: (String, Int?) -> Unit,
     onOpenScratchlist: (() -> Unit)?,
+    /** null ⇒ no terminal entry in the chat overflow menu (SOF-73). */
+    onOpenTerminal: (() -> Unit)? = null,
     /** null ⇒ no export entry in the chat overflow menu (tests / previews). */
     sessionExport: SessionExportSupport? = null,
 ) {
@@ -156,6 +158,7 @@ internal fun ChatHost(
                             viewModel, media, onBack, snackbarHostState = snackbar,
                             onOpenFiles = { pauseReading(); onOpenFiles() }, onOpenFile = openFile,
                             onOpenScratchlist = onOpenScratchlist?.let { open -> { pauseReading(); open() } },
+                            onOpenTerminal = onOpenTerminal?.let { open -> { pauseReading(); open() } },
                             sessionExport = sessionExport,
                             transcriptList = transcriptList, readingState = reading,
                         )

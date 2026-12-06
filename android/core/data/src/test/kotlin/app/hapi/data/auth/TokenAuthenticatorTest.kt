@@ -309,6 +309,22 @@ class TokenAuthenticatorTest {
     }
 
     @Test
+    fun `refreshRejected exchanges a fresh-looking jwt the hub refused`() {
+        // SOF-73: the terminal socket refused a JWT that is not stale by
+        // expiry (revoked sign-in); a second rejection of the old JWT reuses
+        // the already exchanged one.
+        store.set(HubCredentials(hubUrl, refreshToken = accessToken, jwt = jwt1))
+        server.enqueue(authOk(jwt2))
+        val authenticator = TokenAuthenticator(hubUrl, store, OkHttpClient(), events)
+
+        assertEquals(jwt1, runBlocking { authenticator.ensureFreshToken() })
+        assertEquals(jwt2, runBlocking { authenticator.refreshRejected(jwt1) })
+        assertEquals(jwt2, runBlocking { authenticator.refreshRejected(jwt1) })
+        assertEquals(1, server.requestCount)
+        assertEquals(jwt2, store.get(hubUrl)?.jwt)
+    }
+
+    @Test
     fun `ensureFreshToken treats an undecodable jwt as stale`() {
         store.set(HubCredentials(hubUrl, refreshToken = accessToken, jwt = "garbage"))
         server.enqueue(authOk(jwt2))

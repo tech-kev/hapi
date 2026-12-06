@@ -150,6 +150,12 @@ data class ChatHeaderUi(
     val thinkingSince: Long? = null,
     /** Hub-owned `metadata.translateInput` from the detail (the list summary does not carry it). */
     val translateInput: Boolean = false,
+    /**
+     * `detail.metadata.capabilities.terminal ?? true` (SOF-73): gates the
+     * terminal entry in the overflow menu. Detail-only; an unloaded detail
+     * allows it (the terminal screen re-checks).
+     */
+    val terminalSupported: Boolean = true,
     /** [subtitle] split for the SOF-99 header: the flavor label… */
     val flavorLabel: String? = null,
     /** …and "machine · worktree", so model/effort/cost can sit between them. */
@@ -3183,6 +3189,7 @@ class ChatViewModel(
             thinking = detail?.thinking ?: summary?.thinking ?: false,
             thinkingSince = workingSince(detail, summary),
             translateInput = effectiveTranslateInput(detail?.metadata?.translateInput, inputs.translateInputByDefault),
+            terminalSupported = detail?.metadata?.capabilities?.terminal ?: true,
             flavorLabel = flavor?.let(Flavors::label),
             location = listOfNotNull(machineLabel, worktree).takeIf { it.isNotEmpty() }?.joinToString(" · "),
         )

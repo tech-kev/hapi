@@ -62,6 +62,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -116,6 +117,8 @@ internal fun ChatScreen(
     onOpenFile: (path: String, line: Int?) -> Unit = { _, _ -> },
     /** null ⇒ no scratchlist top-bar entry (tests / previews). */
     onOpenScratchlist: (() -> Unit)? = null,
+    /** null ⇒ no terminal entry in the overflow menu (tests / previews). */
+    onOpenTerminal: (() -> Unit)? = null,
     /** null ⇒ no export entry in the overflow menu (tests / previews). */
     sessionExport: SessionExportSupport? = null,
     transcriptList: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(),
@@ -299,6 +302,9 @@ internal fun ChatScreen(
                         onOpenFiles = onOpenFiles,
                         scratchlistCount = scratchlistCount,
                         onOpenScratchlist = if (viewModel.scratchlistEnabled) onOpenScratchlist else null,
+                        // Web gating: active session on a host that reports
+                        // terminal support (SOF-73).
+                        onOpenTerminal = if (state.header.active && state.header.terminalSupported) onOpenTerminal else null,
                         onOpenOutline = { outlineSheetOpen = true },
                         onRename = { renameDialogOpen = true },
                         onExport = if (sessionExport != null) {
@@ -593,6 +599,8 @@ private fun SessionOverflowMenu(
     scratchlistCount: Int = 0,
     /** null ⇒ scratchlist row hidden (feature off / tests). */
     onOpenScratchlist: (() -> Unit)? = null,
+    /** null ⇒ terminal row hidden (inactive/unsupported session / tests). */
+    onOpenTerminal: (() -> Unit)? = null,
     /** null ⇒ outline row hidden (tests / previews). */
     onOpenOutline: (() -> Unit)? = null,
     /** null ⇒ hidden (no export support / tests). */
@@ -626,6 +634,16 @@ private fun SessionOverflowMenu(
                 onOpenFiles()
             },
         )
+        if (onOpenTerminal != null) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.chat_open_terminal)) },
+                leadingIcon = { Icon(painterResource(R.drawable.ic_sym_terminal), contentDescription = null) },
+                onClick = {
+                    open = false
+                    onOpenTerminal()
+                },
+            )
+        }
         if (onOpenScratchlist != null) {
             DropdownMenuItem(
                 text = {

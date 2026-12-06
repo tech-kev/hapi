@@ -110,6 +110,14 @@ class TokenAuthenticator(
         }
     }
 
+    /**
+     * A non-HTTP consumer (the `/terminal` socket, SOF-73) was refused with
+     * [rejectedJwt]: exchange the refresh token unless another caller already
+     * replaced that JWT. Same single-flight path as the 401 authenticator.
+     */
+    suspend fun refreshRejected(rejectedJwt: String): String? =
+        withContext(Dispatchers.IO) { refresh(rejectedJwt) }
+
     private fun isStale(jwt: String): Boolean {
         // Undecodable/exp-less tokens count as stale: refresh rather than let
         // the (4h-lived per contract) token die mid-use.

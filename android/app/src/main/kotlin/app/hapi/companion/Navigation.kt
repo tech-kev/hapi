@@ -83,6 +83,11 @@ import app.hapi.companion.feature.settings.StorageScreen
 import app.hapi.companion.feature.settings.StorageViewModel
 import app.hapi.companion.feature.settings.UsageScreen
 import app.hapi.companion.feature.settings.UsageViewModel
+import app.hapi.companion.feature.terminal.SharedPrefsTerminalFontPrefs
+import app.hapi.companion.feature.terminal.SocketIoTerminalGateway
+import app.hapi.companion.feature.terminal.TerminalEventListener
+import app.hapi.companion.feature.terminal.TerminalScreen
+import app.hapi.companion.feature.terminal.TerminalViewModel
 import app.hapi.data.auth.AuthTerminalReason
 import app.hapi.data.sse.SseSubscriptionKey
 import app.hapi.protocol.wire.SessionListOrder
@@ -145,6 +150,11 @@ object Routes {
     const val SCRATCHLIST = "chat/{sessionId}/scratchlist"
 
     fun scratchlist(sessionId: String) = "chat/$sessionId/scratchlist"
+
+    /** Interactive remote terminal (SOF-73), pushed above its chat. */
+    const val TERMINAL = "chat/{sessionId}/terminal"
+
+    fun terminal(sessionId: String) = "chat/$sessionId/terminal"
 
     /** New-session form (B-M3d); optional machine preselect. */
     const val NEW_SESSION = "newSession?machineId={machineId}"
@@ -503,6 +513,7 @@ fun HapiNavigation() {
                     navController.navigate(Routes.fileViewer(sessionId, path, mode = "file", line = line))
                 },
                 onOpenScratchlist = { navController.navigate(Routes.scratchlist(sessionId)) },
+                onOpenTerminal = { navController.navigate(Routes.terminal(sessionId)) },
                 sessionExport = remember(hubGraph, graph) {
                     SessionExportSupport(
                         fetcher = ApiSessionExportFetcher(hubGraph.session.api),
@@ -582,6 +593,23 @@ fun HapiNavigation() {
                 },
             )
             FileViewerScreen(
+                viewModel = holder.viewModel,
+                onBack = { navController.popBackStack() },
+            )
+        }
+
+        composable(
+            route = Routes.TERMINAL,
+            arguments = listOf(navArgument("sessionId") { type = NavType.StringType }),
+        ) { entry ->
+            val sessionId = entry.arguments?.getString("sessionId") ?: return@composable
+            val hubGraph = activeHubGraph ?: return@composable
+            val appContext = LocalContext.current.applicationContext
+            val holder = viewModel<TerminalViewModelHolder>(
+                key = "terminal:${hubGraph.hubUrl}:$sessionId",
+                factory = viewModelFactory { TerminalViewModelHolder(hubGraph, sessionId, appContext) },
+            )
+            TerminalScreen(
                 viewModel = holder.viewModel,
                 onBack = { navController.popBackStack() },
             )
@@ -992,6 +1020,40 @@ private class ScratchlistViewModelHolder(
     }
 }
 
+/** Shell for the interactive remote terminal (SOF-73). */
+private class TerminalViewModelHolder(
+    hubGraph: HubGraph,
+    sessionId: String,
+    appContext: Context,
+) : ViewModel() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    val viewModel = TerminalViewModel(
+        sessionId = sessionId,
+        sessionStore = hubGraph.sessionStore,
+        // The gateway reports to the listener the VM constructs it with.
+        gatewayFactory = { listener: TerminalEventListener ->
+            SocketIoTerminalGateway(
+                baseUrl = hubGraph.hubUrl,
+                sessionId = sessionId,
+                // Every attempt: the fresh JWT (refreshed when < 10 min left),
+                // or a newly exchanged one after the hub refused the last one
+                // (expired, or its sign-in `sid` was revoked).
+                tokenProvider = { rejected -> hubGraph.session.socketToken(rejected) },
+                listener = listener,
+                scope = scope,
+            )
+        },
+        fontPrefs = SharedPrefsTerminalFontPrefs(appContext),
+        scope = scope,
+    )
+
+    override fun onCleared() {
+        viewModel.close()
+        scope.cancel()
+    }
+}
+
 /** Shell for the create form (B-M3d); draft persistence survives via prefs. */
 private class NewSessionViewModelHolder(
     hubGraph: HubGraph,
@@ -1051,7 +1113,8 @@ private fun NavigateHomeOnSuccess(navController: NavHostController, state: Pairi
     }
 }
 
-private val hubScopedSessionRoutes = setOf(Routes.CHAT, Routes.FILES, Routes.FILE_VIEWER, Routes.SCRATCHLIST)
+private val hubScopedSessionRoutes =
+    setOf(Routes.CHAT, Routes.FILES, Routes.FILE_VIEWER, Routes.SCRATCHLIST, Routes.TERMINAL)
 
 @Composable
 internal fun HandleActiveHubNavigation(navController: NavHostController, activeHubUrl: String?) {
