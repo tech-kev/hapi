@@ -11,6 +11,7 @@ import { extractMessageEventType } from './eventParsing'
 export class NotificationHub {
     private readonly channels: NotificationChannel[]
     private readonly readyCooldownMs: number
+    private readonly readyReadGraceMs: number
     private readonly permissionDebounceMs: number
     private readonly modelErrorRetryDelaysMs: number[]
     private readonly lastKnownRequests: Map<string, Set<string>> = new Map()
@@ -51,6 +52,7 @@ export class NotificationHub {
     ) {
         this.channels = channels
         this.readyCooldownMs = options?.readyCooldownMs ?? 5000
+        this.readyReadGraceMs = options?.readyReadGraceMs ?? 0
         this.deferredReadySettleMs = options?.deferredReadySettleMs ?? 15_000
         this.isMuted = options?.isMuted ?? (async () => false)
         this.permissionDebounceMs = options?.permissionDebounceMs ?? 500
@@ -474,8 +476,13 @@ export class NotificationHub {
         this.clearDeferredReadyTimer(sessionId)
 
         // SOF-112: the reply was already read (e.g. in the open web chat),
-        // so a phone notification would only be stale. The reverse order,
-        // notification first and read after, is withdrawn by SOF-80's dismiss.
+        // so a phone notification would only be stale. The open chat marks
+        // the reply read a moment after "ready" arrives, hence the grace.
+        // A read after that still withdraws via SOF-80's dismiss.
+        if (this.readyReadGraceMs > 0 && !this.syncEngine.isReadSinceLastPrompt(sessionId)) {
+            await new Promise((resolve) => setTimeout(resolve, this.readyReadGraceMs))
+            if (this.stopped) return
+        }
         if (this.syncEngine.isReadSinceLastPrompt(sessionId)) {
             return
         }

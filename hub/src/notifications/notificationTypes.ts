@@ -61,6 +61,12 @@ export type NotificationChannel = {
 
 export type NotificationHubOptions = {
     readyCooldownMs?: number
+    /**
+     * SOF-112: wait this long before a "ready" goes out, so an open chat can
+     * report the reply as read first and the notification is skipped.
+     * Default 0 (tests); the hub uses a short grace.
+     */
+    readyReadGraceMs?: number
     /** Whether the user muted this session or its folder (SOF-39); default: never muted. */
     isMuted?: (session: Session) => Promise<boolean>
     /** Quiet time after background tasks finish before a deferred "ready" fires (SOF-38). */

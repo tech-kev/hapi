@@ -1018,4 +1018,43 @@ describe('NotificationHub', () => {
 
         hub.stop()
     })
+
+    it('waits the read grace so an open chat can mark the reply read first (SOF-112)', async () => {
+        const engine = new FakeSyncEngine()
+        const channel = new StubChannel()
+        const hub = new NotificationHub(engine as unknown as SyncEngine, [channel], {
+            readyCooldownMs: 0,
+            readyReadGraceMs: 60
+        })
+        const session = createSession()
+        engine.setSession(session)
+        const ready = (id: string): SyncEvent => ({
+            type: 'message-received',
+            sessionId: session.id,
+            message: {
+                id,
+                seq: 1,
+                localId: null,
+                createdAt: 0,
+                content: { role: 'agent', content: { id, type: 'event', data: { type: 'ready' } } }
+            }
+        })
+
+        // Read arrives during the grace: no notification.
+        engine.emit(ready('ready-1'))
+        await sleep(SETTLE_MS)
+        engine.readSinceLastPrompt.add(session.id)
+        await sleep(100)
+        expect(channel.readySessions).toHaveLength(0)
+
+        // Nobody reads: the notification goes out after the grace.
+        engine.readSinceLastPrompt.delete(session.id)
+        engine.emit(ready('ready-2'))
+        await sleep(SETTLE_MS)
+        expect(channel.readySessions).toHaveLength(0)
+        await sleep(100)
+        expect(channel.readySessions).toHaveLength(1)
+
+        hub.stop()
+    })
 })

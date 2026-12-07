@@ -152,6 +152,7 @@ export async function startHub(): Promise<HubInstance> {
     )
 
     notificationHub = new NotificationHub(syncEngine, notificationChannels, {
+        readyReadGraceMs: 2_000,
         isMuted: async (session) => {
             const settings = await readSettingsOrThrowCached(getSettingsFile(config.dataDir))
             const path = (session.metadata as { path?: unknown } | null)?.path
