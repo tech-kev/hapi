@@ -1,0 +1,163 @@
+{
+    "description": "Claude output family: a successful /clear (\"Context was reset\" event) after the latest usage empties the context. Expects latestUsage with all token counts 0, the reset event time as timestamp, and the model of the usage before.",
+    "expected": {
+        "blocks": [
+            {
+                "createdAt": 1755000000000,
+                "id": "msg-user-051",
+                "kind": "user-text",
+                "localId": null,
+                "text": "List the open TODOs."
+            },
+            {
+                "createdAt": 1755000004000,
+                "id": "msg-agent-052:0",
+                "kind": "agent-text",
+                "localId": null,
+                "text": "There are three open TODOs in the hub."
+            },
+            {
+                "createdAt": 1755000010000,
+                "id": "msg-user-053",
+                "kind": "user-text",
+                "localId": null,
+                "text": "/clear"
+            },
+            {
+                "createdAt": 1755000010400,
+                "event": {
+                    "message": "Context was reset",
+                    "type": "message"
+                },
+                "id": "msg-event-054",
+                "kind": "agent-event"
+            }
+        ],
+        "hasReadyEvent": false,
+        "latestUsage": {
+            "contextSize": 0,
+            "contextWindow": null,
+            "inputTokens": 0,
+            "outputTokens": 0
+        },
+        "visibleBlocks": [
+            {
+                "createdAt": 1755000000000,
+                "id": "msg-user-051",
+                "kind": "user-text",
+                "localId": null,
+                "text": "List the open TODOs."
+            },
+            {
+                "createdAt": 1755000004000,
+                "id": "msg-agent-052:0",
+                "kind": "agent-text",
+                "localId": null,
+                "text": "There are three open TODOs in the hub."
+            },
+            {
+                "createdAt": 1755000010000,
+                "id": "msg-user-053",
+                "kind": "user-text",
+                "localId": null,
+                "text": "/clear"
+            },
+            {
+                "createdAt": 1755000010400,
+                "event": {
+                    "message": "Context was reset",
+                    "type": "message"
+                },
+                "id": "msg-event-054",
+                "kind": "agent-event"
+            }
+        ]
+    },
+    "fixtureVersion": 1,
+    "input": {
+        "agentState": null,
+        "messages": [
+            {
+                "content": {
+                    "content": {
+                        "text": "List the open TODOs.",
+                        "type": "text"
+                    },
+                    "role": "user"
+                },
+                "createdAt": 1755000000000,
+                "id": "msg-user-051",
+                "localId": null,
+                "seq": 1
+            },
+            {
+                "content": {
+                    "content": {
+                        "data": {
+                            "message": {
+                                "content": [
+                                    {
+                                        "text": "There are three open TODOs in the hub.",
+                                        "type": "text"
+                                    }
+                                ],
+                                "model": "claude-opus-4-1-20250805",
+                                "role": "assistant",
+                                "usage": {
+                                    "cache_creation_input_tokens": 900,
+                                    "cache_read_input_tokens": 37100,
+                                    "input_tokens": 12,
+                                    "output_tokens": 40
+                                }
+                            },
+                            "parentUuid": null,
+                            "timestamp": "2025-08-12T11:20:04.000Z",
+                            "type": "assistant",
+                            "uuid": "a1c7e358-2b6d-4f70-9c9e-d8f2a4b0c052"
+                        },
+                        "type": "output"
+                    },
+                    "role": "agent"
+                },
+                "createdAt": 1755000004000,
+                "id": "msg-agent-052",
+                "localId": null,
+                "seq": 2
+            },
+            {
+                "content": {
+                    "content": {
+                        "text": "/clear",
+                        "type": "text"
+                    },
+                    "role": "user"
+                },
+                "createdAt": 1755000010000,
+                "id": "msg-user-053",
+                "localId": null,
+                "seq": 3
+            },
+            {
+                "content": {
+                    "content": {
+                        "data": {
+                            "message": "Context was reset",
+                            "type": "message"
+                        },
+                        "id": "7b0c1d2e-3f4a-4b5c-8d6e-f7a8b9c0d054",
+                        "type": "event"
+                    },
+                    "role": "agent"
+                },
+                "createdAt": 1755000010400,
+                "id": "msg-event-054",
+                "localId": null,
+                "seq": 4
+            }
+        ],
+        "options": {
+            "hasMoreMessages": false
+        }
+    },
+    "name": "claude-context-reset-usage"
+}

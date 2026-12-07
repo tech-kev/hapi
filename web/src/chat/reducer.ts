@@ -5,7 +5,7 @@ import { traceMessages, type TracedMessage } from '@/chat/tracer'
 import { dedupeAgentEvents, foldApiErrorEvents } from '@/chat/reducerEvents'
 import { collectTitleChanges, ensureToolBlock, getPermissions } from '@/chat/reducerTools'
 import { reduceTimeline } from '@/chat/reducerTimeline'
-import { isRedundantGoalStatusMessageText } from '@hapi/protocol/messages'
+import { isContextResetMessageText, isRedundantGoalStatusMessageText } from '@hapi/protocol/messages'
 
 // Calculate context size from usage data
 function calculateContextSize(usage: UsageData): number {
@@ -28,6 +28,12 @@ function calculateContextSize(usage: UsageData): number {
 function isUsageVisibleInParentContext(msg: NormalizedMessage): boolean {
     if (msg.isSidechain) return false
     return msg.usage?.scope_role !== 'child'
+}
+
+/** The completion event of a successful `/clear` in the parent thread. */
+function isContextResetEvent(msg: NormalizedMessage): boolean {
+    if (msg.isSidechain || msg.role !== 'event') return false
+    return msg.content.type === 'message' && isContextResetMessageText(msg.content.message)
 }
 
 export type LatestUsage = {
@@ -194,21 +200,40 @@ export function reduceChatBlocks(
         })
     }
 
-    // Calculate latest usage from messages (find the most recent message with usage data)
+    // Calculate latest usage from messages (find the most recent message with usage data).
+    // A `/clear` after it empties the context (SOF-92): the meter drops to 0 and
+    // keeps only the window and model of the usage before, until the next turn
+    // reports real numbers.
     let latestUsage: LatestUsage | null = null
+    let contextResetAt: number | null = null
     for (let i = normalized.length - 1; i >= 0; i--) {
         const msg = normalized[i]
+        if (contextResetAt === null && isContextResetEvent(msg)) {
+            contextResetAt = msg.createdAt
+            continue
+        }
         if (msg.usage && isUsageVisibleInParentContext(msg)) {
-            latestUsage = {
-                inputTokens: msg.usage.input_tokens,
-                outputTokens: msg.usage.output_tokens,
-                cacheCreation: msg.usage.cache_creation_input_tokens ?? 0,
-                cacheRead: msg.usage.cache_read_input_tokens ?? 0,
-                contextSize: calculateContextSize(msg.usage),
-                contextWindow: msg.usage.context_window ?? null,
-                model: msg.model ?? null,
-                timestamp: msg.createdAt
-            }
+            latestUsage = contextResetAt === null
+                ? {
+                    inputTokens: msg.usage.input_tokens,
+                    outputTokens: msg.usage.output_tokens,
+                    cacheCreation: msg.usage.cache_creation_input_tokens ?? 0,
+                    cacheRead: msg.usage.cache_read_input_tokens ?? 0,
+                    contextSize: calculateContextSize(msg.usage),
+                    contextWindow: msg.usage.context_window ?? null,
+                    model: msg.model ?? null,
+                    timestamp: msg.createdAt
+                }
+                : {
+                    inputTokens: 0,
+                    outputTokens: 0,
+                    cacheCreation: 0,
+                    cacheRead: 0,
+                    contextSize: 0,
+                    contextWindow: msg.usage.context_window ?? null,
+                    model: msg.model ?? null,
+                    timestamp: contextResetAt
+                }
             break
         }
     }

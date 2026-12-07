@@ -68,6 +68,12 @@ fun isRedundantGoalStatusMessageText(value: String?): Boolean {
     return message == "Goal cleared" || GOAL_STATUS_REGEX.containsMatchIn(message)
 }
 
+/** `isContextResetMessageText` — completion text of a successful `/clear`. */
+fun isContextResetMessageText(value: String?): Boolean {
+    if (value == null) return false
+    return value == "Context was reset" || value.startsWith("Context was reset.")
+}
+
 /** JSON-object contract shared by decrypted content: an object with a string `type`. */
 internal fun typedRecordOrNull(value: JsonElement?): Pair<JsonObject, String>? {
     val record = asObject(value) ?: return null

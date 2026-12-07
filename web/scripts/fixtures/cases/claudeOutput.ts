@@ -535,5 +535,70 @@ export const claudeOutputCases: FixtureCase[] = [
                 }
             })
         ]
+    },
+    {
+        name: 'claude-context-reset-usage',
+        description: 'Claude output family: a successful /clear ("Context was reset" event) after the latest usage empties the context. Expects latestUsage with all token counts 0, the reset event time as timestamp, and the model of the usage before.',
+        messages: [
+            wireMessage({
+                id: 'msg-user-051',
+                seq: 1,
+                createdAt: T0,
+                content: {
+                    role: 'user',
+                    content: { type: 'text', text: 'List the open TODOs.' }
+                }
+            }),
+            wireMessage({
+                id: 'msg-agent-052',
+                seq: 2,
+                createdAt: T0 + 4_000,
+                content: {
+                    role: 'agent',
+                    content: {
+                        type: 'output',
+                        data: {
+                            type: 'assistant',
+                            uuid: 'a1c7e358-2b6d-4f70-9c9e-d8f2a4b0c052',
+                            parentUuid: null,
+                            timestamp: '2025-08-12T11:20:04.000Z',
+                            message: {
+                                role: 'assistant',
+                                model: 'claude-opus-4-1-20250805',
+                                content: [{ type: 'text', text: 'There are three open TODOs in the hub.' }],
+                                usage: {
+                                    input_tokens: 12,
+                                    output_tokens: 40,
+                                    cache_creation_input_tokens: 900,
+                                    cache_read_input_tokens: 37100
+                                }
+                            }
+                        }
+                    }
+                }
+            }),
+            wireMessage({
+                id: 'msg-user-053',
+                seq: 3,
+                createdAt: T0 + 10_000,
+                content: {
+                    role: 'user',
+                    content: { type: 'text', text: '/clear' }
+                }
+            }),
+            wireMessage({
+                id: 'msg-event-054',
+                seq: 4,
+                createdAt: T0 + 10_400,
+                content: {
+                    role: 'agent',
+                    content: {
+                        id: '7b0c1d2e-3f4a-4b5c-8d6e-f7a8b9c0d054',
+                        type: 'event',
+                        data: { type: 'message', message: 'Context was reset' }
+                    }
+                }
+            })
+        ]
     }
 ]

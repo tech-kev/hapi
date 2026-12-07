@@ -219,6 +219,12 @@ export function isRedundantGoalStatusEventContent(value: unknown): boolean {
  */
 export const CONTEXT_RESET_MESSAGE = 'Context was reset'
 
+/** True for the text of a successful `/clear` completion event (with or without a wait notice). */
+export function isContextResetMessageText(value: unknown): boolean {
+    if (typeof value !== 'string') return false
+    return value === CONTEXT_RESET_MESSAGE || value.startsWith(`${CONTEXT_RESET_MESSAGE}.`)
+}
+
 /**
  * True for the stored session event that marks a successful `/clear` (SOF-81):
  * `{ role: 'agent', content: { type: 'event', data: { type: 'message', message: 'Context was reset' } } }`.
@@ -232,9 +238,9 @@ export function isContextResetEventContent(value: unknown): boolean {
     if (!isObject(eventContent) || eventContent.type !== 'event') return false
 
     const data = isObject(eventContent.data) ? eventContent.data : null
-    if (!data || data.type !== 'message' || typeof data.message !== 'string') return false
+    if (!data || data.type !== 'message') return false
 
-    return data.message === CONTEXT_RESET_MESSAGE || data.message.startsWith(`${CONTEXT_RESET_MESSAGE}.`)
+    return isContextResetMessageText(data.message)
 }
 
 /**

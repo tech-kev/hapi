@@ -246,6 +246,48 @@ describe('reduceChatBlocks', () => {
         })
     })
 
+    it('drops the context to 0 after a /clear until the next usage (SOF-92)', () => {
+        const turn = (id: string, createdAt: number, cacheRead: number): NormalizedMessage => ({
+            id,
+            localId: null,
+            createdAt,
+            role: 'agent',
+            content: [],
+            isSidechain: false,
+            model: 'claude-haiku-4-5',
+            usage: { input_tokens: 10, output_tokens: 20, cache_read_input_tokens: cacheRead, context_window: 200_000 }
+        } as NormalizedMessage)
+
+        const cleared = reduceChatBlocks([
+            turn('turn-1', 1, 38_000),
+            userMessage('clear', '/clear', 2),
+            eventMessage('reset', 'Context was reset', 3)
+        ], null)
+        expect(cleared.latestUsage).toEqual({
+            inputTokens: 0,
+            outputTokens: 0,
+            cacheCreation: 0,
+            cacheRead: 0,
+            contextSize: 0,
+            contextWindow: 200_000,
+            model: 'claude-haiku-4-5',
+            timestamp: 3
+        })
+
+        const nextTurn = reduceChatBlocks([
+            turn('turn-1', 1, 38_000),
+            eventMessage('reset', 'Context was reset', 3),
+            turn('turn-2', 4, 15_000)
+        ], null)
+        expect(nextTurn.latestUsage?.contextSize).toBe(15_010)
+
+        const failed = reduceChatBlocks([
+            turn('turn-1', 1, 38_000),
+            eventMessage('failed', 'Could not reset context', 3)
+        ], null)
+        expect(failed.latestUsage?.contextSize).toBe(38_010)
+    })
+
     it('keeps active goals visible across later normal user messages', () => {
         const reduced = reduceChatBlocks([
             goalMessage('goal-active', 'active', 1),

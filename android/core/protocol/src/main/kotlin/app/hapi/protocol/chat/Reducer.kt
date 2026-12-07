@@ -16,6 +16,13 @@ private fun isUsageVisibleInParentContext(msg: NormalizedMessage): Boolean {
     return msg.usage?.scopeRole != "child"
 }
 
+/** The completion event of a successful `/clear` in the parent thread. */
+private fun isContextResetEvent(msg: NormalizedMessage): Boolean {
+    if (msg.isSidechain) return false
+    val event = (msg as? NormalizedMessage.Event)?.event ?: return false
+    return event.type == "message" && isContextResetMessageText(asString(event.raw["message"]))
+}
+
 data class LatestUsage(
     val inputTokens: Double,
     val outputTokens: Double,
@@ -152,21 +159,41 @@ fun reduceChatBlocks(
     }
 
     // Latest usage: most recent message with parent-context usage data.
+    // A `/clear` after the latest usage empties the context (SOF-92): zero
+    // tokens, keeping the window and model of the usage before.
     var latestUsage: LatestUsage? = null
+    var contextResetAt: Long? = null
     for (i in normalized.indices.reversed()) {
         val msg = normalized[i]
+        if (contextResetAt == null && isContextResetEvent(msg)) {
+            contextResetAt = msg.createdAt
+            continue
+        }
         val usage = msg.usage
         if (usage != null && isUsageVisibleInParentContext(msg)) {
-            latestUsage = LatestUsage(
-                inputTokens = usage.inputTokens,
-                outputTokens = usage.outputTokens,
-                cacheCreation = usage.cacheCreationInputTokens ?: 0.0,
-                cacheRead = usage.cacheReadInputTokens ?: 0.0,
-                contextSize = calculateContextSize(usage),
-                contextWindow = usage.contextWindow,
-                model = msg.model,
-                timestamp = msg.createdAt,
-            )
+            latestUsage = if (contextResetAt == null) {
+                LatestUsage(
+                    inputTokens = usage.inputTokens,
+                    outputTokens = usage.outputTokens,
+                    cacheCreation = usage.cacheCreationInputTokens ?: 0.0,
+                    cacheRead = usage.cacheReadInputTokens ?: 0.0,
+                    contextSize = calculateContextSize(usage),
+                    contextWindow = usage.contextWindow,
+                    model = msg.model,
+                    timestamp = msg.createdAt,
+                )
+            } else {
+                LatestUsage(
+                    inputTokens = 0.0,
+                    outputTokens = 0.0,
+                    cacheCreation = 0.0,
+                    cacheRead = 0.0,
+                    contextSize = 0.0,
+                    contextWindow = usage.contextWindow,
+                    model = msg.model,
+                    timestamp = contextResetAt,
+                )
+            }
             break
         }
     }
