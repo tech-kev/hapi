@@ -79,3 +79,42 @@ it('signals a session read only when nothing stays unread, plus explicit views (
         expect(reads).toHaveLength(2)
     } finally { engine.stop(); store.close() }
 })
+
+it('knows whether the reply to the last prompt was already read (SOF-112)', async () => {
+    const store = new Store(':memory:')
+    const engine = new SyncEngine(store, {} as never, new RpcRegistry(), { broadcast: () => {} } as never)
+    const tick = () => new Promise((resolve) => setTimeout(resolve, 2))
+    try {
+        const session = engine.getOrCreateSession('tag', { path: '/tmp', host: 'mac' }, null, 'alice')
+        const prompt = () => store.messages.addMessage(session.id, { role: 'user', content: { type: 'text', text: 'go' } })
+        const reply = () => store.messages.addMessage(session.id, { role: 'agent', content: { type: 'codex', data: { type: 'message', message: 'done' } } })
+        const read = () => {
+            const current = store.sessions.getSession(session.id)!
+            engine.updateReadState(session.id, 'alice', {
+                type: 'read', readRevision: current.contentRevision ?? 0, expectedVersion: current.readState?.version ?? 0
+            })
+        }
+
+        expect(engine.isReadSinceLastPrompt(session.id)).toBe(false)
+        prompt()
+        await tick()
+        reply()
+        expect(engine.isReadSinceLastPrompt(session.id)).toBe(false)
+        read()
+        expect(engine.isReadSinceLastPrompt(session.id)).toBe(true)
+
+        // A new prompt after that read: its reply is not read yet.
+        await tick()
+        prompt()
+        expect(engine.isReadSinceLastPrompt(session.id)).toBe(false)
+        await tick()
+        reply()
+        read()
+        expect(engine.isReadSinceLastPrompt(session.id)).toBe(true)
+
+        // Marked unread by hand: nothing counts as read.
+        const current = store.sessions.getSession(session.id)!
+        engine.updateReadState(session.id, 'alice', { type: 'unread', expectedVersion: current.readState!.version })
+        expect(engine.isReadSinceLastPrompt(session.id)).toBe(false)
+    } finally { engine.stop(); store.close() }
+})

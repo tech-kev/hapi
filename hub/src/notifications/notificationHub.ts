@@ -473,6 +473,13 @@ export class NotificationHub {
         this.deferredReady.delete(sessionId)
         this.clearDeferredReadyTimer(sessionId)
 
+        // SOF-112: the reply was already read (e.g. in the open web chat),
+        // so a phone notification would only be stale. The reverse order,
+        // notification first and read after, is withdrawn by SOF-80's dismiss.
+        if (this.syncEngine.isReadSinceLastPrompt(sessionId)) {
+            return
+        }
+
         const now = Date.now()
         const last = this.lastReadyNotificationAt.get(sessionId) ?? 0
         if (now - last < this.readyCooldownMs) {

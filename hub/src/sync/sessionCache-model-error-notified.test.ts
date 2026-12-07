@@ -142,6 +142,7 @@ describe('SessionCache.markModelErrorNotified', () => {
             },
             async markModelErrorNotified() {},
             onSessionRead: () => () => {},
+            isReadSinceLastPrompt: () => false,
             emit(sessionId: string) {
                 for (const listener of this.listeners) {
                     listener({ type: 'session-updated', sessionId })

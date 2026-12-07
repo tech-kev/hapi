@@ -87,6 +87,11 @@ otherwise nothing is sent. The web client also closes its own Web Push
 notifications for the session; the Android app cancels its notifications
 locally as soon as the chat is on screen.
 
+The reverse order needs no withdrawal: when a turn's `ready` arrives and the
+session was already read up to `contentRevision` after the last user prompt,
+the hub sends no `ready` notification at all (an open chat has shown the
+reply).
+
 ## Offline and lifecycle
 
 Persist the exact observed revision and expected version in a durable outbox

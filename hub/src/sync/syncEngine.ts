@@ -315,6 +315,8 @@ export class SyncEngine {
     private readonly sessionReadyIds = new Set<string>()
     /** SOF-80: listeners for "a client has read this session" (see `onSessionRead`). */
     private readonly sessionReadListeners = new Set<(sessionId: string) => void>()
+    /** SOF-112: hub time of the latest session-read signal per session. */
+    private readonly sessionReadAt = new Map<string, number>()
     /** Same-ID PTY rows with a resume currently in flight. */
     private readonly ptyResumeInFlightIds = new Set<string>()
     /** PTY rows kept fail-closed after a metadata write/clear failure. */
@@ -385,6 +387,7 @@ export class SyncEngine {
         this.slashCommandsEnumeration.releaseSession(sessionId)
         this.skillsEnumeration.releaseSession(sessionId)
         this.modelListCache.releaseSession(sessionId)
+        this.sessionReadAt.delete(sessionId)
     }
     /** Test-only settings root so settings reads work without full hub boot. */
     private settingsDataDirForTests: string | null = null
@@ -506,7 +509,23 @@ export class SyncEngine {
         this.emitSessionRead(sessionId)
     }
 
+    /**
+     * SOF-112: a client read the session up to its latest content after the
+     * last user prompt, e.g. the open web chat showed the reply. A "ready"
+     * notification would then be stale before it arrives. In memory only:
+     * after a hub restart this is false until the next read.
+     */
+    isReadSinceLastPrompt(sessionId: string): boolean {
+        const readAt = this.sessionReadAt.get(sessionId)
+        if (readAt === undefined) return false
+        const stored = this.store.sessions.getSession(sessionId)
+        if (!stored?.readState || stored.readState.manualUnread) return false
+        if (stored.readState.readRevision < (stored.contentRevision ?? 0)) return false
+        return readAt >= (stored.lastUserMessageAt ?? 0)
+    }
+
     private emitSessionRead(sessionId: string): void {
+        this.sessionReadAt.set(sessionId, Date.now())
         for (const listener of this.sessionReadListeners) {
             try {
                 listener(sessionId)

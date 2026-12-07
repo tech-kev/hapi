@@ -47,6 +47,12 @@ class FakeSyncEngine {
         }
     }
 
+    readonly readSinceLastPrompt: Set<string> = new Set()
+
+    isReadSinceLastPrompt(sessionId: string): boolean {
+        return this.readSinceLastPrompt.has(sessionId)
+    }
+
     getSession(sessionId: string): Session | undefined {
         return this.sessions.get(sessionId)
     }
@@ -980,5 +986,36 @@ describe('NotificationHub', () => {
         engine.emitSessionRead('session-1')
         await sleep(SETTLE_MS)
         expect(dismissed).toEqual(['session-1'])
+    })
+
+    it('skips the ready notification when the reply was already read (SOF-112)', async () => {
+        const engine = new FakeSyncEngine()
+        const channel = new StubChannel()
+        const hub = new NotificationHub(engine as unknown as SyncEngine, [channel], { readyCooldownMs: 0 })
+        const session = createSession()
+        engine.setSession(session)
+        const ready = (id: string): SyncEvent => ({
+            type: 'message-received',
+            sessionId: session.id,
+            message: {
+                id,
+                seq: 1,
+                localId: null,
+                createdAt: 0,
+                content: { role: 'agent', content: { id, type: 'event', data: { type: 'ready' } } }
+            }
+        })
+
+        engine.readSinceLastPrompt.add(session.id)
+        engine.emit(ready('ready-1'))
+        await sleep(SETTLE_MS)
+        expect(channel.readySessions).toHaveLength(0)
+
+        engine.readSinceLastPrompt.delete(session.id)
+        engine.emit(ready('ready-2'))
+        await sleep(SETTLE_MS)
+        expect(channel.readySessions).toHaveLength(1)
+
+        hub.stop()
     })
 })

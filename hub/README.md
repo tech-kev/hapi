@@ -237,6 +237,9 @@ Reading a session withdraws its phone notifications: a `read-state` update
 that leaves nothing unread, or `POST /api/sessions/:id/viewed`, makes
 `NotificationHub` ask the FCM channel to send one silent `dismiss` push, but
 only if it delivered a notification for that session since the last read.
+If such a read already happened after the last user prompt when the turn's
+`ready` arrives (the reply was read in an open chat), no `ready` notification
+is sent at all.
 
 ### CLI (`src/web/routes/cli.ts`)
 
