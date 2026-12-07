@@ -82,5 +82,11 @@ notifications (SOF-54). Only a test that needs notifications runs under
 `~/projekte-dev/e2e-notify/` (`dev-e2e.ts --notify`). Delete test sessions
 afterwards.
 
+Android builds: prefer the GitHub workflow `android`. Local Gradle builds only
+one at a time, never in parallel across worktrees, subagents or sessions: each
+build starts its own Gradle + Kotlin daemon (several GB), which caused OOM kills
+on 2026-12-06. Run `./gradlew --stop` after a local build. Heap limits come from
+`~/.gradle/gradle.properties` (overrides `android/gradle.properties`).
+
 Fix rule: max. 3 repair attempts per red check, then `git revert` the task and
 record it under "Offen" in docs/FORK.md.
