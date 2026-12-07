@@ -239,7 +239,7 @@ export class ApiSessionClient extends EventEmitter {
     private backfillInFlight: Promise<void> | null = null
     private needsBackfill = false
     private hasConnectedOnce = false
-    // Replayed on (re)connect: a volatile heartbeat sent while disconnected is dropped (#2053).
+    // Replayed on (re)connect: a heartbeat is not sent while disconnected (#2053).
     private latestKeepAlive: Omit<Parameters<ClientToServerEvents['session-alive']>[0], 'sid' | 'time'> | null = null
     /**
      * Set once session-end is sent (SOF-57, upstream #2784). The hub marks a
@@ -1431,7 +1431,15 @@ if (isReconnect) {
         if (this.sessionEnded || this.state !== 'active' || !this.socket.connected) {
             return
         }
-        this.socket.volatile.emit('session-alive', {
+        // Not volatile (SOF-92): socket.io drops a volatile packet whenever
+        // the transport is still busy with an earlier emit, i.e. for the rest
+        // of the tick after any other emit. Dequeuing a prompt emits
+        // `messages-consumed` and reports thinking=true in the same tick, so
+        // the hub never saw the turn start, kept its queued-prompt grace and
+        // ignored the thinking=false at the end: ~15 s spinner after a quick
+        // turn or /clear. While disconnected nothing is sent (guard above);
+        // the connect handler replays `latestKeepAlive`.
+        this.socket.emit('session-alive', {
             sid: this.sessionId,
             time: Date.now(),
             ...this.latestKeepAlive
