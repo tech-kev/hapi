@@ -64,6 +64,7 @@ Upstream: `tiann/hapi`. Basis ist Commit `310bc538` (lokaler Tag `base-upstream`
 - [x] SOF-99 Teil 2 (App: Fork/Rewind/Branch, Datei-Upload, Ordner stummschalten, Hub-Einstellung)
 - [x] GitHub Actions: GitHub hatte die Workflows auf dem Fork automatisch abgeschaltet („Workflows on this fork have been disabled“, nur in der Web-UI sichtbar). Kevin hat sie am 2026-12-06 wieder eingeschaltet. Robolectric-Tests scheitern in CI gelegentlich am Maven-Download (`MavenArtifactFetcher`); Rerun genügt
 - [x] SOF-107 (App: Streaming, Force-Stop, Aufgaben, Stopp planen, Suche, Zitieren, Antwort-Navigation, Datei-Download, Markdown-Bilder, Teilen als Bild) und SOF-92-Nachbesserung (`session-alive` nicht mehr `volatile`): Vorab-Release `v0.37.1-kev.5-rc2` (`89449e8f`)
+- [x] Nacharbeiten SOF-92 (Kontextanzeige nach `/clear`), SOF-112 (keine Fertig-Benachrichtigung bei gelesener Antwort, 2 s Wartezeit), SOF-113 (Usage-Limit-Warnung ist kein Antworttext), SOF-114 (Ordner ohne Git-Repo: Hinweis statt Fehler, App und Web); Release `v0.37.1-kev.5` zum Promoten bereit
 
 ## Baseline (Stufe 0.1, 2026-12-04)
 
@@ -117,6 +118,7 @@ Baseline-Fehlschläge insgesamt: **hub 1, web 8**. Für G2 zählen nur Fehlschl�
 
 | Stufe | G1 | G2 | G3/G4 | G5 | G6 | G7 |
 |---|---|---|---|---|---|---|
+| Release kev.5 (SOF-92, 112 bis 114) | grün | hub 0 (1846 ok), cli 0 (2055 ok), shared 0 (423 ok), web 8 Baseline | `0.37.1-kev.5 (5a578226d46c, clean)` auf Dev, Health ok | 7/7 | `android` (Run 47893963301) + `ci` (Run 47896385070) grün | unverändert |
 | SOF-47/48 (Security-Review) | grün | hub 0 (1630 ok), cli 0 (1916 ok), shared 0 (411 ok), web 8 Baseline + 1 Flake (`shiki-loader`) | `0.37.1-kev.3 (5a62b24cac97, clean)` auf Dev, Health ok | 7/7 (neu: JWT nach Logout tot); live: 413 bei 1 MB, Namespace `/` abgelehnt, Log geschwärzt, TOTP-Durchlauf 9/9, per Playwright mit virtuellem Authenticator Passkey anlegen und damit anmelden | `android` (Run 47517466798) + `ci` (Run 47517466796) grün | unverändert |
 | SOF-14 (Runde 3) | grün | hub 0 (1609 ok), cli 0 (1914 ok), shared 0 (411 ok), web 8 Baseline + 1 Flake (`shiki-loader`) | `0.37.1-kev.3 (f433a3c2825e, clean, tag v0.37.1-kev.3-rc1)` auf Dev, Health ok | 6/6; per Playwright: Archiv-Menü mit Stummschalten, Planen-Dialog mit eigener Dauer und Reset-Knopf | `release` (Run 47485344797), `android` + `ci` grün; Vorab-Release mit beiden APKs | unverändert |
 | SOF-14 (Runde 1) | grün | hub 0 (1602 ok), cli 0 (1914 ok), shared 0 (411 ok), web 8 Baseline | `0.37.1-kev.2 (e20d996de6c4, clean)` auf Dev, Health ok | 6/6; dazu per API: Ordner-Anweisung kommt bei Claude an, Standardaufwand im Katalog, laufende Session löschen; per Playwright: Terminal, Einstellungen, Formular, ⋯-Menü, Archiv, Ordner löschen, Tool-Dialog | `android` + `ci` grün (Runs 47451087952, 47451087894) | unverändert |
