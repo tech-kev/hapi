@@ -61,8 +61,9 @@ Upstream: `tiann/hapi`. Basis ist Commit `310bc538` (lokaler Tag `base-upstream`
 - [x] SOF-49 (Hintergrund-Tasks anzeigen und beenden), dazu SOF-47/48 aus dem Security-Review
 - [x] Release `v0.37.1-kev.3` (`2b28e7b7`, Run `release` grün), am 2026-12-05 von Kevin nach Prod promotet; SOF-15 bis 28, 32 bis 36, 38, 39, 47 bis 49 auf „Done“
 - [x] Runde 4 (2026-12-05/06): SOF-56 bis 68, 70 bis 82, 92, 95, 98, 99 (Teil 1), 101 bis 103 auf Dev, „Bereit zum Testen“ (siehe Abschnitt „Runde 4“)
-- [ ] SOF-99 Teil 2 (App: Fork/Rewind/Branch, Datei-Upload, Ordner stummschalten, Hub-Einstellung)
-- [ ] GitHub Actions starten seit `1d99bb86` nicht mehr (kein Lauf, keine Check-Suite); Android wurde ersatzweise lokal geprüft. Kevin klärt Billing/Kontingent, danach `android`/`ci` nachholen und Release bauen
+- [x] SOF-99 Teil 2 (App: Fork/Rewind/Branch, Datei-Upload, Ordner stummschalten, Hub-Einstellung)
+- [x] GitHub Actions: GitHub hatte die Workflows auf dem Fork automatisch abgeschaltet („Workflows on this fork have been disabled“, nur in der Web-UI sichtbar). Kevin hat sie am 2026-12-06 wieder eingeschaltet. Robolectric-Tests scheitern in CI gelegentlich am Maven-Download (`MavenArtifactFetcher`); Rerun genügt
+- [x] SOF-107 (App: Streaming, Force-Stop, Aufgaben, Stopp planen, Suche, Zitieren, Antwort-Navigation, Datei-Download, Markdown-Bilder, Teilen als Bild) und SOF-92-Nachbesserung (`session-alive` nicht mehr `volatile`): Vorab-Release `v0.37.1-kev.5-rc2` (`89449e8f`)
 
 ## Baseline (Stufe 0.1, 2026-12-04)
 
