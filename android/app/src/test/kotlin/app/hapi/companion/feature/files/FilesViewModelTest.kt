@@ -132,6 +132,26 @@ class FilesViewModelTest {
     }
 
     @Test
+    fun `folder outside a git repository is a hint, not an error banner (SOF-114)`() = runTest {
+        val gateway = FakeFilesGateway().apply {
+            statusResult = GitCommandResponse(
+                success = false,
+                error = "Command failed: git status --porcelain=v2 --branch --untracked-files=all\n" +
+                    "fatal: not a git repository (or any of the parent directories): .git",
+            )
+        }
+        val viewModel = buildViewModel(gateway)
+        viewModel.start()
+        advanceUntilIdle()
+
+        val state = viewModel.changes.value
+        assertNull(state.status)
+        assertNull(state.error)
+        assertTrue(state.notGitRepo)
+        assertTrue(gateway.numstatCalls.isEmpty())
+    }
+
+    @Test
     fun `numstat failure degrades to zero counts plus banner`() = runTest {
         val gateway = FakeFilesGateway().apply {
             statusResult = GitCommandResponse(success = true, stdout = porcelain)

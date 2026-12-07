@@ -571,6 +571,7 @@
     <string name="files_tab_browse">目录</string>
     <string name="files_tab_search">搜索</string>
     <string name="files_git_unavailable">此会话的 Git 状态不可用</string>
+    <string name="files_git_not_repo">不是 Git 仓库：没有可显示的更改</string>
     <string name="files_detached_head">游离 HEAD</string>
     <string name="files_staged_unstaged">%1$d 个已暂存 · %2$d 个未暂存</string>
     <string name="files_no_changes">工作区没有变更</string>

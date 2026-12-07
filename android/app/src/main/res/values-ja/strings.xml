@@ -571,6 +571,7 @@
     <string name="files_tab_browse">参照</string>
     <string name="files_tab_search">検索</string>
     <string name="files_git_unavailable">このセッションでは Git ステータスを利用できません</string>
+    <string name="files_git_not_repo">Git リポジトリではありません: 表示する変更はありません</string>
     <string name="files_detached_head">HEAD 分離状態</string>
     <string name="files_staged_unstaged">ステージ済み %1$d 件 · 未ステージ %2$d 件</string>
     <string name="files_no_changes">作業ツリーに変更はありません</string>

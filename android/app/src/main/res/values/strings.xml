@@ -571,6 +571,7 @@
     <string name="files_tab_browse">Browse</string>
     <string name="files_tab_search">Search</string>
     <string name="files_git_unavailable">Git status unavailable for this session</string>
+    <string name="files_git_not_repo">No git repository: there are no changes to show</string>
     <string name="files_detached_head">Detached HEAD</string>
     <string name="files_staged_unstaged">%1$d staged · %2$d unstaged</string>
     <string name="files_no_changes">No changes in the working tree</string>

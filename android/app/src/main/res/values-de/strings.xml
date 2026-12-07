@@ -571,6 +571,7 @@
     <string name="files_tab_browse">Durchsuchen</string>
     <string name="files_tab_search">Suche</string>
     <string name="files_git_unavailable">Git-Status für diese Session nicht verfügbar</string>
+    <string name="files_git_not_repo">Kein Git-Repository: hier gibt es keine Änderungen</string>
     <string name="files_detached_head">Losgelöster HEAD</string>
     <string name="files_staged_unstaged">%1$d gestaged · %2$d nicht gestaged</string>
     <string name="files_no_changes">Keine Änderungen im Arbeitsverzeichnis</string>

@@ -257,6 +257,7 @@ private fun ChangesTab(
 
         when {
             state.loading && state.status == null -> CenteredProgress()
+            state.status == null && state.notGitRepo -> CenteredHint(stringResource(R.string.files_git_not_repo))
             state.status == null -> CenteredHint(stringResource(R.string.files_git_unavailable))
             else -> {
                 val status = state.status

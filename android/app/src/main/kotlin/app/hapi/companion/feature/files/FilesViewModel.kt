@@ -26,6 +26,8 @@ data class ChangesUiState(
     val status: GitStatusFiles? = null,
     /** Banner text: status failure, or partial numstat failures. */
     val error: String? = null,
+    /** The session folder is no git repository (SOF-114): a hint, not an error. */
+    val notGitRepo: Boolean = false,
 )
 
 /** One row of the flattened Browse tree ([FilesViewModel.browse]). */
@@ -162,10 +164,13 @@ class FilesViewModel(
             return
         }
         if (!statusResult.success) {
+            val failure = statusResult.error ?: statusResult.stderr ?: strings.gitStatusUnavailable
+            val notGitRepo = isNotGitRepositoryFailure(statusResult.error, statusResult.stderr)
             changesState.value = ChangesUiState(
                 loading = false,
                 status = null,
-                error = statusResult.error ?: statusResult.stderr ?: strings.gitStatusUnavailable,
+                error = if (notGitRepo) null else failure,
+                notGitRepo = notGitRepo,
             )
             return
         }
@@ -357,3 +362,7 @@ class FilesViewModel(
         const val SEARCH_LIMIT = 200
     }
 }
+
+/** git's "fatal: not a git repository" for a session folder outside any repo (SOF-114). */
+internal fun isNotGitRepositoryFailure(vararg details: String?): Boolean =
+    details.any { it?.contains("not a git repository", ignoreCase = true) == true }

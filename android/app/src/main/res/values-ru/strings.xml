@@ -585,6 +585,7 @@
     <string name="files_tab_browse">Обзор</string>
     <string name="files_tab_search">Поиск</string>
     <string name="files_git_unavailable">Статус Git недоступен для этой сессии</string>
+    <string name="files_git_not_repo">Не Git-репозиторий: изменений для показа нет</string>
     <string name="files_detached_head">Отсоединённый HEAD</string>
     <string name="files_staged_unstaged">%1$d в индексе · %2$d вне индекса</string>
     <string name="files_no_changes">В рабочем дереве нет изменений</string>
