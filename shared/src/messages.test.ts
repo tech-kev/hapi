@@ -2,6 +2,8 @@ import { describe, expect, test } from 'bun:test'
 import { AGENT_MESSAGE_PAYLOAD_TYPE } from './modes'
 import {
     extractAssistantPlainText,
+    hasUnreadMessageContent,
+    isClaudeUsageLimitWarningText,
     extractInjectedTurnUuid,
     extractMessageRenderKey,
     extractSearchableMessageText,
@@ -1160,5 +1162,26 @@ describe('settlesAssistantStream (SOF-58)', () => {
         expect(settlesAssistantStream(final('msg_1', [{ type: 'thinking', thinking: 'Hallo' }]), stream)).toBe(false)
         expect(settlesAssistantStream(final('msg_1', [{ type: 'text', text: 'Anderer Block' }]), stream)).toBe(false)
         expect(settlesAssistantStream({ role: 'user', content: { type: 'text', text: 'Hallo' } }, stream)).toBe(false)
+    })
+})
+
+describe('Claude usage limit warning (SOF-113)', () => {
+    const assistantText = (text: string) => ({
+        type: 'output',
+        data: { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text }] } }
+    })
+
+    test('is no reply text and no unread content', () => {
+        const warning = 'Claude AI usage limit warning|1796756400|86|seven_day'
+        expect(isClaudeUsageLimitWarningText(warning)).toBe(true)
+        expect(extractAssistantPlainText(assistantText(warning))).toBeNull()
+        expect(hasUnreadMessageContent({ role: 'agent', content: assistantText(warning) })).toBe(false)
+    })
+
+    test('keeps "limit reached" and ordinary replies', () => {
+        const reached = 'Claude AI usage limit reached|1796756400|five_hour'
+        expect(extractAssistantPlainText(assistantText(reached))).toBe(reached)
+        expect(hasUnreadMessageContent({ role: 'agent', content: assistantText(reached) })).toBe(true)
+        expect(extractAssistantPlainText(assistantText('Hallo!'))).toBe('Hallo!')
     })
 })

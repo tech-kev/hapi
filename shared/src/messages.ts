@@ -302,10 +302,21 @@ export function extractAssistantPlainText(content: unknown): string | null {
             }
         }
         if (textParts.length === 0) return null
-        return textParts.join('\n')
+        const text = textParts.join('\n')
+        return isClaudeUsageLimitWarningText(text) ? null : text
     }
 
     return null
+}
+
+/**
+ * The CLI turns Claude's `rate_limit_event` warning into an assistant text
+ * line `Claude AI usage limit warning|<resetsAt>|<percent>|<type>` that the
+ * chat renders as a status row (SOF-113). It is not a reply: no notification
+ * body, no unread content. "Usage limit reached" stays a visible reply.
+ */
+export function isClaudeUsageLimitWarningText(text: string): boolean {
+    return /^Claude AI usage limit warning\|\d+\|\d+\|[^|]*$/.test(text.trim())
 }
 
 // AGY sometimes echoes an async task's raw result into its own PLANNER_RESPONSE
