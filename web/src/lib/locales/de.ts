@@ -655,6 +655,7 @@ export default {
   'files.changes.section.staged': 'Gestagte Änderungen ({n})',
   'files.changes.section.unstaged': 'Nicht gestagte Änderungen ({n})',
   'files.changes.empty.unavailable': 'Git-Status nicht verfügbar. Nutze „Verzeichnisse“, um alle Dateien zu durchsuchen, oder die Suche.',
+  'files.changes.empty.notRepo': 'Kein Git-Repository: hier gibt es keine Änderungen. Nutze „Verzeichnisse“, um alle Dateien zu durchsuchen, oder die Suche.',
   'files.changes.empty.none': 'Keine Änderungen gefunden. Nutze „Verzeichnisse“, um alle Dateien zu durchsuchen, oder die Suche.',
   'files.changes.error.gitStatusUnavailable': 'Git-Status nicht verfügbar.',
   'files.changes.error.gitStatusUnavailableWithDetail': 'Git-Status nicht verfügbar: {error}',

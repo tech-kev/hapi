@@ -637,6 +637,7 @@ export default {
   'files.changes.section.staged': 'Индексированные изменения ({n})',
   'files.changes.section.unstaged': 'Неиндексированные изменения ({n})',
   'files.changes.empty.unavailable': 'Статус Git недоступен. Используйте «Каталоги» для просмотра всех файлов или поиск.',
+  'files.changes.empty.notRepo': 'Не Git-репозиторий: изменений для показа нет. Используйте «Каталоги» для просмотра всех файлов или поиск.',
   'files.changes.empty.none': 'Изменений не обнаружено. Используйте «Каталоги» для просмотра всех файлов или поиск.',
   'files.changes.error.gitStatusUnavailable': 'Статус Git недоступен.',
   'files.changes.error.gitStatusUnavailableWithDetail': 'Статус Git недоступен: {error}',

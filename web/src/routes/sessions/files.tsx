@@ -21,6 +21,7 @@ import { useSessionFileSearch } from '@/hooks/queries/useSessionFileSearch'
 import {
     formatFileSearchError,
     formatGitStatusError,
+    isNotGitRepositoryError,
     getDetachedBranchLabel,
     getProjectRootLabel,
 } from '@/lib/files-i18n'
@@ -460,7 +461,8 @@ export default function FilesPage() {
     }, [navigate, sessionId])
 
     const branchLabel = getDetachedBranchLabel(gitStatus?.branch, t)
-    const showGitErrorBanner = Boolean(gitError)
+    const gitNotRepo = isNotGitRepositoryError(gitError)
+    const showGitErrorBanner = Boolean(gitError) && !gitNotRepo
     const gitErrorMessage = useMemo(
         () => (gitError ? formatGitStatusError(gitError, t) : null),
         [gitError, t]
@@ -751,7 +753,7 @@ export default function FilesPage() {
 
                             {!gitStatus ? (
                                 <div className="p-6 text-sm text-[var(--app-hint)]">
-                                    {t('files.changes.empty.unavailable')}
+                                    {t(gitNotRepo ? 'files.changes.empty.notRepo' : 'files.changes.empty.unavailable')}
                                 </div>
                             ) : null}
 

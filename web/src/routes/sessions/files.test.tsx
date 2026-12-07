@@ -322,6 +322,17 @@ describe('FilesPage change errors', () => {
         expect(errorToggle).toHaveAttribute('aria-expanded', 'false')
         expect(errorToggle).not.toHaveTextContent(tail)
     })
+
+    it('shows a hint instead of an error for a folder outside a git repository (SOF-114)', () => {
+        mocks.gitStatus.error = 'Command failed: git status --porcelain=v2 --branch --untracked-files=all\n'
+            + 'fatal: not a git repository (or any of the parent directories): .git'
+
+        renderFilesPage()
+
+        expect(screen.queryByRole('button', { name: /Show full error/ })).toBeNull()
+        expect(screen.queryByText(/fatal: not a git repository/)).toBeNull()
+        expect(screen.getByText(/No git repository/)).toBeInTheDocument()
+    })
 })
 
 describe('FilesPage file context menu', () => {

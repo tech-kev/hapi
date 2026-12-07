@@ -759,6 +759,7 @@ export default {
   'files.changes.section.staged': '已暂存变更（{n}）',
   'files.changes.section.unstaged': '未暂存变更（{n}）',
   'files.changes.empty.unavailable': 'Git 状态不可用。请使用“目录”浏览全部文件，或直接搜索。',
+  'files.changes.empty.notRepo': '不是 Git 仓库：没有可显示的更改。请使用“目录”浏览全部文件，或直接搜索。',
   'files.changes.empty.none': '未检测到变更。请使用“目录”浏览全部文件，或直接搜索。',
   'files.changes.error.gitStatusUnavailable': 'Git 状态不可用。',
   'files.changes.error.gitStatusUnavailableWithDetail': 'Git 状态不可用：{error}',

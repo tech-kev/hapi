@@ -841,6 +841,7 @@ export default {
   'files.changes.section.staged': 'Staged Changes ({n})',
   'files.changes.section.unstaged': 'Unstaged Changes ({n})',
   'files.changes.empty.unavailable': 'Git status unavailable. Use Directories to browse all files, or search.',
+  'files.changes.empty.notRepo': 'No git repository: there are no changes to show. Use Directories to browse all files, or search.',
   'files.changes.empty.none': 'No changes detected. Use Directories to browse all files, or search.',
   'files.changes.error.gitStatusUnavailable': 'Git status unavailable.',
   'files.changes.error.gitStatusUnavailableWithDetail': 'Git status unavailable: {error}',

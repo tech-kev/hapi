@@ -53,6 +53,11 @@ export function formatDirectoryError(error: string | null | undefined, t: Transl
     return t('files.directories.error.listFailedWithDetail', { error: detail })
 }
 
+/** git's "fatal: not a git repository": the session folder is outside any repo (SOF-114), a hint rather than an error. */
+export function isNotGitRepositoryError(error: string | null | undefined): boolean {
+    return typeof error === 'string' && /not a git repository/i.test(error)
+}
+
 export function formatGitStatusError(error: string | null | undefined, t: Translate): string {
     const detail = normalizeDetail(error)
     if (!detail || detail === 'Git status unavailable' || detail === 'Session unavailable') {

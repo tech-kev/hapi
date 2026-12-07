@@ -716,6 +716,7 @@ export default {
   'files.changes.section.staged': 'ステージ済みの変更（{n}）',
   'files.changes.section.unstaged': '未ステージの変更（{n}）',
   'files.changes.empty.unavailable': 'Git のステータスを取得できません。「ディレクトリ」ですべてのファイルを参照するか、検索してください。',
+  'files.changes.empty.notRepo': 'Git リポジトリではありません: 表示する変更はありません。「ディレクトリ」ですべてのファイルを参照するか、検索してください。',
   'files.changes.empty.none': '変更は検出されませんでした。「ディレクトリ」ですべてのファイルを参照するか、検索してください。',
   'files.changes.error.gitStatusUnavailable': 'Git のステータスを取得できません。',
   'files.changes.error.gitStatusUnavailableWithDetail': 'Git のステータスを取得できません：{error}',
