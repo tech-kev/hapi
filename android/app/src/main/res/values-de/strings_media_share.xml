@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SOF-107: Datei-Download, Bilder im Markdown, Turn als Bild teilen. -->
+<resources>
+    <string name="files_download">Datei herunterladen</string>
+    <string name="files_download_failed">Download fehlgeschlagen: %1$s</string>
+    <string name="files_download_failed_default">Datei konnte nicht heruntergeladen werden.</string>
+    <string name="files_download_too_large">Datei ist zu groß zum Herunterladen (max. %1$s).</string>
+    <string name="files_download_saved">Gespeichert: %1$s</string>
+    <string name="chat_markdown_image_loading">Bild wird geladen</string>
+    <string name="chat_markdown_image_failed">Bild nicht verfügbar</string>
+    <string name="chat_share_as_text">Als Text teilen</string>
+    <string name="chat_share_as_image">Turn als Bild teilen</string>
+    <string name="share_turn_title">Turn als Bild teilen</string>
+    <string name="share_turn_generated">Erstellt mit HAPI</string>
+    <string name="share_turn_cancel">Abbrechen</string>
+    <string name="share_turn_share">Teilen</string>
+    <string name="share_turn_sharing">Wird geteilt…</string>
+    <string name="share_turn_download">Herunterladen</string>
+    <string name="share_turn_saving">Wird gespeichert…</string>
+    <string name="share_turn_saved">Bild gespeichert</string>
+    <string name="share_turn_failed">Bild konnte nicht erstellt werden.</string>
+    <string name="share_turn_too_long">Dieser Turn ist zu lang für ein Bild.</string>
+</resources>

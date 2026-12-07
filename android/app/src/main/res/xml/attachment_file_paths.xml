@@ -12,4 +12,8 @@
     <cache-path
         name="generated_media"
         path="generated-media/" />
+    <!-- SOF-107: "share turn as image" PNGs, cache/share-turns/. -->
+    <cache-path
+        name="share_turns"
+        path="share-turns/" />
 </paths>

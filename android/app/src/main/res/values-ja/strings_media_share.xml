@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SOF-107: Datei-Download, Bilder im Markdown, Turn als Bild teilen. -->
+<resources>
+    <string name="files_download">ファイルをダウンロード</string>
+    <string name="files_download_failed">ダウンロードに失敗しました: %1$s</string>
+    <string name="files_download_failed_default">ファイルをダウンロードできませんでした。</string>
+    <string name="files_download_too_large">ファイルが大きすぎてダウンロードできません（最大 %1$s）。</string>
+    <string name="files_download_saved">保存しました: %1$s</string>
+    <string name="chat_markdown_image_loading">画像を読み込み中</string>
+    <string name="chat_markdown_image_failed">画像を表示できません</string>
+    <string name="chat_share_as_text">テキストとして共有</string>
+    <string name="chat_share_as_image">ターンを画像として共有</string>
+    <string name="share_turn_title">ターンを画像として共有</string>
+    <string name="share_turn_generated">HAPI で生成</string>
+    <string name="share_turn_cancel">キャンセル</string>
+    <string name="share_turn_share">共有</string>
+    <string name="share_turn_sharing">共有中…</string>
+    <string name="share_turn_download">ダウンロード</string>
+    <string name="share_turn_saving">保存中…</string>
+    <string name="share_turn_saved">画像を保存しました</string>
+    <string name="share_turn_failed">画像を作成できませんでした。</string>
+    <string name="share_turn_too_long">このターンは長すぎて画像にできません。</string>
+</resources>

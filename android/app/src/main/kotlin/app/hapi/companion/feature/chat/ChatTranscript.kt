@@ -42,6 +42,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.R
+import app.hapi.companion.feature.chat.share.ShareTurnContent
+import app.hapi.companion.feature.chat.share.ShareTurnDialog
+import app.hapi.companion.feature.chat.share.ShareTurnImages
 import app.hapi.companion.ui.components.rememberTextShare
 import app.hapi.data.store.ChatHistoryPagingState
 import app.hapi.protocol.chat.AggregatedAssistantMeta
@@ -101,6 +104,8 @@ internal fun ChatTranscript(
         buildResponseFooters(state.blocks, messageAggregates)
     }
     val shareText = rememberTextShare()
+    // SOF-107: "Turn als Bild teilen" — the card content, resolved on tap.
+    var shareImage by remember { mutableStateOf<ShareTurnContent?>(null) }
     val navigator = LocalTranscriptNavigator.current
     val density = LocalDensity.current
     val estimatedHeight = with(density) { 100.dp.roundToPx() }
@@ -265,6 +270,9 @@ internal fun ChatTranscript(
         stateKeys.addAll(retained)
     }
 
+    shareImage?.let { content ->
+        ShareTurnDialog(content, onDismiss = { shareImage = null })
+    }
     Box(modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
@@ -306,6 +314,14 @@ internal fun ChatTranscript(
                                     onShowDetails = onShowMessageInfo,
                                     // Resolved on tap: the turn may still be streaming.
                                     onShare = { turnShareText(currentState.blocks, row.id)?.let(shareText) },
+                                    onShareImage = {
+                                        shareImage = ShareTurnImages.content(
+                                            currentState.blocks,
+                                            row.id,
+                                            title = currentState.header.title,
+                                            metadata = currentState.header.subtitle,
+                                        )
+                                    },
                                     history = history,
                                     onHistoryAction = onHistoryAction,
                                     // SOF-67: ⇈ ↑ ↓ between answers.

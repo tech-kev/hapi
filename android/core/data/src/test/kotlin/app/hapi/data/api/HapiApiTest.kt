@@ -127,6 +127,18 @@ class HapiApiTest {
         assertEquals("""{"planId":"plan:thread:turn:item"}""", request.body.readUtf8())
     }
 
+    @Test fun `session file read sends maxBytes only when asked`() = runBlocking {
+        server.enqueue(ok("""{"success":true,"content":"YQ==","size":1}"""))
+        server.enqueue(ok("""{"success":true,"content":"YQ==","size":1}"""))
+        session.api.readSessionFile("s1", "docs/a b.png", maxBytes = 1024)
+        val bounded = requireNotNull(server.takeRequest().requestUrl)
+        assertEquals("/api/sessions/s1/file", bounded.encodedPath)
+        assertEquals("docs/a b.png", bounded.queryParameter("path"))
+        assertEquals("1024", bounded.queryParameter("maxBytes"))
+        session.api.readSessionFile("s1", "a.txt")
+        assertNull(requireNotNull(server.takeRequest().requestUrl).queryParameter("maxBytes"))
+    }
+
     @Test fun `viewed signal posts an empty body to the session route`() = runBlocking {
         server.enqueue(ok("""{"ok":true}"""))
         session.api.markSessionViewed("session/1")

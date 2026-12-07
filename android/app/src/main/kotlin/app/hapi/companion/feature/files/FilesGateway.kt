@@ -18,6 +18,13 @@ interface FilesGateway {
     suspend fun gitDiffNumstat(sessionId: String, staged: Boolean): GitCommandResponse
     suspend fun gitDiffFile(sessionId: String, path: String, staged: Boolean?): GitCommandResponse
     suspend fun readFile(sessionId: String, path: String): FileReadResponse
+
+    /**
+     * [readFile] with a byte cap (hub: at most 10 MiB); the CLI refuses
+     * larger files. Used for markdown images. Fakes default to [readFile].
+     */
+    suspend fun readFileBounded(sessionId: String, path: String, maxBytes: Long): FileReadResponse =
+        readFile(sessionId, path)
     suspend fun searchFiles(sessionId: String, query: String, limit: Int): FileSearchResponse
 
     /** [path] is relative to the session root; null lists the root itself. */
@@ -59,6 +66,9 @@ class ApiFilesGateway(private val api: HapiApi) : FilesGateway {
 
     override suspend fun readFile(sessionId: String, path: String): FileReadResponse =
         api.readSessionFile(sessionId, path)
+
+    override suspend fun readFileBounded(sessionId: String, path: String, maxBytes: Long): FileReadResponse =
+        api.readSessionFile(sessionId, path, maxBytes)
 
     override suspend fun searchFiles(sessionId: String, query: String, limit: Int): FileSearchResponse =
         api.searchSessionFiles(sessionId, query, limit)

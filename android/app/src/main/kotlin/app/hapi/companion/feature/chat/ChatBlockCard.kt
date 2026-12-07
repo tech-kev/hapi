@@ -23,6 +23,7 @@ import app.hapi.protocol.chat.ToolCallBlock
 import app.hapi.protocol.chat.ToolGroupBlock
 import app.hapi.protocol.chat.UserTextBlock
 import app.hapi.protocol.chat.VisibleChatBlock
+import app.hapi.protocol.wire.FileReadResponse
 import coil.ImageLoader
 import java.io.File
 
@@ -37,6 +38,8 @@ data class ChatMedia(
     val imageLoader: ImageLoader?,
     val generatedImageUrl: (imageId: String) -> String?,
     val fetchGeneratedMedia: (suspend (url: String, imageId: String, fileName: String) -> File)? = null,
+    /** SOF-107: workspace images in chat markdown (`GET /api/sessions/:id/file`, capped); null disables them. */
+    val readSessionFile: (suspend (path: String, maxBytes: Long) -> FileReadResponse)? = null,
 )
 
 val LocalChatMedia = staticCompositionLocalOf {

@@ -105,6 +105,13 @@ class FileViewerViewModel(
     private var started = false
     private var diffJob: Job? = null
 
+    /** Fresh, lossless bytes of this file for the SAF download (SOF-107). */
+    suspend fun fetchDownload(): FileDownloadResult = FileDownloads.fetch(gateway, sessionId, path)
+
+    /** Images referenced by a previewed markdown file, read with a byte cap. */
+    suspend fun readMarkdownImage(imagePath: String, maxBytes: Long): FileReadResponse =
+        gateway.readFileBounded(sessionId, imagePath, maxBytes)
+
     fun start() {
         if (started) return
         started = true

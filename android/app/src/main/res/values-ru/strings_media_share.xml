@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SOF-107: Datei-Download, Bilder im Markdown, Turn als Bild teilen. -->
+<resources>
+    <string name="files_download">Скачать файл</string>
+    <string name="files_download_failed">Скачивание не удалось: %1$s</string>
+    <string name="files_download_failed_default">Не удалось скачать файл.</string>
+    <string name="files_download_too_large">Файл слишком большой для скачивания (макс. %1$s).</string>
+    <string name="files_download_saved">Сохранено: %1$s</string>
+    <string name="chat_markdown_image_loading">Загрузка изображения</string>
+    <string name="chat_markdown_image_failed">Изображение недоступно</string>
+    <string name="chat_share_as_text">Поделиться текстом</string>
+    <string name="chat_share_as_image">Поделиться ходом как изображением</string>
+    <string name="share_turn_title">Поделиться ходом как изображением</string>
+    <string name="share_turn_generated">Создано в HAPI</string>
+    <string name="share_turn_cancel">Отмена</string>
+    <string name="share_turn_share">Поделиться</string>
+    <string name="share_turn_sharing">Отправка…</string>
+    <string name="share_turn_download">Скачать</string>
+    <string name="share_turn_saving">Сохранение…</string>
+    <string name="share_turn_saved">Изображение сохранено</string>
+    <string name="share_turn_failed">Не удалось создать изображение.</string>
+    <string name="share_turn_too_long">Этот ход слишком длинный для одного изображения.</string>
+</resources>

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -23,9 +24,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -37,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
@@ -47,7 +52,9 @@ import androidx.compose.ui.unit.sp
 import app.hapi.companion.R
 import app.hapi.companion.ui.components.DiffView
 import app.hapi.companion.ui.markdown.CodeBlock
+import app.hapi.companion.ui.markdown.LocalMarkdownImages
 import app.hapi.companion.ui.markdown.Markdown
+import app.hapi.companion.ui.markdown.MarkdownImageContext
 import app.hapi.companion.ui.theme.hapi
 import kotlinx.coroutines.delay
 
@@ -77,9 +84,18 @@ fun FileViewerScreen(
 
     val state by viewModel.state.collectAsState()
     val colors = MaterialTheme.hapi
+    val snackbar = remember { SnackbarHostState() }
+    // SOF-107: web `canDownload` — once the read answered with content.
+    val download = rememberFileDownload(fetch = { viewModel.fetchDownload() }, snackbar = snackbar)
+    val canDownload = state.content !is FileContentUiState.Loading && state.content !is FileContentUiState.Failed
+    // Markdown preview: relative images resolve against this file's folder.
+    val markdownImages = remember(viewModel, state.path) {
+        MarkdownImageContext(currentFilePath = state.path, workspacePath = null, readFile = viewModel::readMarkdownImage)
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
                 navigationIcon = {
@@ -104,6 +120,21 @@ fun FileViewerScreen(
                     }
                 },
                 actions = {
+                    if (canDownload) {
+                        IconButton(
+                            onClick = { download.start(state.path, state.sizeBytes) },
+                            enabled = download.busyPath == null,
+                        ) {
+                            if (download.busyPath != null) {
+                                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                            } else {
+                                Icon(
+                                    painterResource(R.drawable.ic_sym_download),
+                                    contentDescription = stringResource(R.string.files_download),
+                                )
+                            }
+                        }
+                    }
                     IconButton(onClick = viewModel::refresh) {
                         Icon(Icons.Filled.Refresh, contentDescription = stringResource(R.string.files_refresh))
                     }
@@ -126,9 +157,11 @@ fun FileViewerScreen(
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                when (state.mode) {
-                    ViewerMode.DIFF -> DiffContent(state)
-                    ViewerMode.FILE -> FileContent(state)
+                CompositionLocalProvider(LocalMarkdownImages provides markdownImages) {
+                    when (state.mode) {
+                        ViewerMode.DIFF -> DiffContent(state)
+                        ViewerMode.FILE -> FileContent(state)
+                    }
                 }
             }
         }

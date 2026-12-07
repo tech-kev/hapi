@@ -226,7 +226,7 @@ internal fun markdownBlockGap(block: Node, previous: Node?): Dp = when {
 @Composable
 private fun MarkdownBlock(node: Node, parsed: ParsedMarkdown) {
     when (node) {
-        is Paragraph -> MarkdownInlineText(node)
+        is Paragraph -> MarkdownParagraph(node)
         is Heading -> MarkdownInlineText(node, style = LocalTextStyle.current.merge(HapiTypography.heading(node.level)))
         is BlockQuote -> MarkdownBlockQuote(node, parsed)
         is BulletList -> MarkdownList(node, ordered = false, parsed = parsed)
@@ -473,6 +473,92 @@ private fun TableGrid(rows: List<TableRowModel>, columnCount: Int, colors: HapiE
     }
 }
 
+// ── Images (SOF-107) ────────────────────────────────────────────────────────
+
+/** One piece of a paragraph: a run of inline nodes, or a loadable image. */
+internal sealed interface ParagraphSegment {
+    class Inline(val nodes: List<Node>) : ParagraphSegment
+    class Picture(val source: MarkdownImageSource, val alt: String) : ParagraphSegment
+}
+
+/**
+ * Splits [paragraph] at its direct `![alt](src)` children that [resolve]
+ * maps to a source; whitespace-only runs between them are dropped. Images
+ * nested in links/emphasis and unresolvable ones stay inline (link-text
+ * fallback). Null when the paragraph has no loadable image.
+ */
+internal fun splitParagraphImages(
+    paragraph: Node,
+    resolve: (String) -> MarkdownImageSource?,
+): List<ParagraphSegment>? {
+    val segments = ArrayList<ParagraphSegment>()
+    var run = ArrayList<Node>()
+    var hasImage = false
+    fun flush() {
+        val meaningful = run.any { node ->
+            !(node is SoftLineBreak || node is HardLineBreak || (node is MdText && node.literal.isNullOrBlank()))
+        }
+        if (meaningful) segments += ParagraphSegment.Inline(run)
+        run = ArrayList()
+    }
+    var child = paragraph.firstChild
+    while (child != null) {
+        val source = (child as? Image)?.let { resolve(it.destination.orEmpty()) }
+        if (source != null) {
+            flush()
+            segments += ParagraphSegment.Picture(source, imageAltText(child as Image))
+            hasImage = true
+        } else {
+            run.add(child)
+        }
+        child = child.next
+    }
+    flush()
+    return segments.takeIf { hasImage }
+}
+
+/** Plain alt text of an image node (its inline children, flattened). */
+internal fun imageAltText(image: Image): String {
+    val out = StringBuilder()
+    fun walk(node: Node) {
+        var child = node.firstChild
+        while (child != null) {
+            when (child) {
+                is MdText -> out.append(child.literal)
+                is Code -> out.append(child.literal)
+                is SoftLineBreak, is HardLineBreak -> out.append(' ')
+                else -> walk(child)
+            }
+            child = child.next
+        }
+    }
+    walk(image)
+    return out.toString().trim().ifEmpty { image.title.orEmpty().trim() }
+}
+
+@Composable
+private fun MarkdownParagraph(node: Paragraph) {
+    val images = LocalMarkdownImages.current
+    val enabled = LocalMarkdownImagesEnabled.current
+    val segments = remember(node, images, enabled) {
+        if (enabled) splitParagraphImages(node) { src -> images.resolveImage(src) } else null
+    }
+    if (segments == null) {
+        MarkdownInlineText(node)
+        return
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (segment in segments) {
+            when (segment) {
+                is ParagraphSegment.Inline -> MarkdownInlineContent(segment.nodes) { ctx ->
+                    for (inline in segment.nodes) appendInlineNode(inline, ctx, insideLink = false)
+                }
+                is ParagraphSegment.Picture -> MarkdownImageView(segment.source, segment.alt)
+            }
+        }
+    }
+}
+
 // ── Inline rendering ─────────────────────────────────────────────────────────
 
 @Composable
@@ -481,12 +567,22 @@ private fun MarkdownInlineText(
     style: TextStyle = LocalTextStyle.current,
     textAlign: TextAlign? = null,
 ) {
+    MarkdownInlineContent(parent, style, textAlign) { ctx ->
+        appendInlineChildren(parent, ctx, insideLink = false)
+    }
+}
+
+@Composable
+private fun MarkdownInlineContent(
+    key: Any,
+    style: TextStyle = LocalTextStyle.current,
+    textAlign: TextAlign? = null,
+    build: AnnotatedString.Builder.(InlineContext) -> Unit,
+) {
     val handler = LocalMarkdownLinkHandler.current
     val colors = MaterialTheme.hapi
-    val annotated = remember(parent, colors, handler) {
-        buildAnnotatedString {
-            appendInlineChildren(parent, InlineContext(colors, handler), insideLink = false)
-        }
+    val annotated = remember(key, colors, handler) {
+        buildAnnotatedString { build(InlineContext(colors, handler)) }
     }
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     val codeBackground = colors.inlineCodeBackground
@@ -706,7 +802,10 @@ private fun AnnotatedString.Builder.appendClassifiedLink(
     }
 }
 
-/** No inline image loading in the markdown pass (M2 wires Coil): alt text as a link. */
+/**
+ * Images that do not load as a picture (nested in a link, table cells,
+ * unsupported or rejected sources): alt text as a classified link.
+ */
 private fun AnnotatedString.Builder.appendImageFallback(node: Image, ctx: InlineContext) {
     val destination = node.destination.orEmpty()
     appendClassifiedLink(destination, ctx) {

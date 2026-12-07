@@ -135,6 +135,8 @@ fun FilesScreen(
         val sources = uris.map { uri -> uploadSourceOf(resolver, uri) }
         viewModel.uploadTo(dir, sources)
     }
+    // SOF-107: save a workspace file through the SAF picker (upstream #2129).
+    val download = rememberFileDownload(fetch = viewModel::fetchDownload, snackbar = snackbar)
     val actions = FileRowActions(
         uploadEnabled = uploadProgress == null && confirm == null,
         onUpload = { dir ->
@@ -148,6 +150,8 @@ fun FilesScreen(
             scope.launch { snackbar.showSnackbar(context.getString(R.string.files_path_copied)) }
         },
         absolutePath = basePath?.let { base -> { path -> joinWorkspacePath(base, path) } },
+        onDownload = download::start,
+        downloadingPath = download.busyPath,
     )
 
     confirm?.let { pending ->
@@ -538,7 +542,18 @@ private fun FileRow(row: BrowseRow.File, onOpenFile: (String) -> Unit, actions: 
                 Text(text = it, fontSize = 11.sp, color = MaterialTheme.hapi.hint)
             }
         }
+        if (actions.downloadingPath == row.path) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(16.dp).testTag("files-download-progress"),
+                strokeWidth = 2.dp,
+            )
+        }
         RowActionsMenu(row.name) { close ->
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.files_download)) },
+                enabled = actions.downloadingPath == null,
+                onClick = { close(); actions.onDownload(row.path, row.size) },
+            )
             actions.onAddToComposer?.let { add ->
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.files_add_to_composer)) },
@@ -650,6 +665,9 @@ private class FileRowActions(
     val onAddToComposer: ((path: String) -> Unit)?,
     val onCopyPath: (path: String) -> Unit,
     val absolutePath: ((path: String) -> String)?,
+    /** SOF-107: SAF download of one file; [downloadingPath] is the one in flight. */
+    val onDownload: (path: String, size: Long?) -> Unit,
+    val downloadingPath: String?,
 )
 
 /** Web `formatFileReference`: a backticked workspace path for the prompt. */

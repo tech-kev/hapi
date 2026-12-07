@@ -120,6 +120,9 @@ class FilesViewModel(
     private val queryInput = MutableStateFlow("")
     private var started = false
 
+    /** Bytes of one workspace file for the SAF download (SOF-107). */
+    suspend fun fetchDownload(path: String): FileDownloadResult = FileDownloads.fetch(gateway, sessionId, path)
+
     fun start() {
         if (started) return
         started = true

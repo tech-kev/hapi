@@ -70,6 +70,21 @@ internal fun buildResponseFooters(
  * when the turn has no text at all.
  */
 internal fun turnShareText(blocks: List<VisibleChatBlock>, anchorId: String): String? {
+    val turn = turnShareParts(blocks, anchorId) ?: return null
+    val parts = ArrayList<String>()
+    turn.question?.let { text -> parts += text.lines().joinToString("\n") { "> $it" } }
+    parts += turn.answers
+    return parts.joinToString("\n\n").ifEmpty { null }
+}
+
+/**
+ * The turn containing [anchorId], split for sharing: the user prompt as typed
+ * (translation source first) and the prose of every response up to the next
+ * prompt. Null when the anchor is unknown or the turn has no text at all.
+ */
+internal data class TurnShareParts(val question: String?, val answers: List<String>)
+
+internal fun turnShareParts(blocks: List<VisibleChatBlock>, anchorId: String): TurnShareParts? {
     val anchor = blocks.indexOfFirst { it.stableId == anchorId }
     if (anchor < 0) return null
     var start = anchor
@@ -77,16 +92,16 @@ internal fun turnShareText(blocks: List<VisibleChatBlock>, anchorId: String): St
     var end = anchor + 1
     while (end < blocks.size && blocks[end] !is UserTextBlock) end += 1
 
-    val parts = ArrayList<String>()
-    (blocks.getOrNull(start) as? UserTextBlock)?.let { prompt ->
+    val question = (blocks.getOrNull(start) as? UserTextBlock)?.let { prompt ->
         (prompt.translatedFrom ?: prompt.text).trim().ifEmpty { null }
-            ?.let { text -> parts += text.lines().joinToString("\n") { "> $it" } }
     }
+    val answers = ArrayList<String>()
     for (index in start + 1 until end) {
         val block = blocks[index]
-        if (visibleBlockRole(block) == "assistant") copyablePart(block)?.let(parts::add)
+        if (visibleBlockRole(block) == "assistant") copyablePart(block)?.let(answers::add)
     }
-    return parts.joinToString("\n\n").ifEmpty { null }
+    if (question == null && answers.isEmpty()) return null
+    return TurnShareParts(question, answers)
 }
 
 private fun copyablePart(block: VisibleChatBlock): String? = when (block) {

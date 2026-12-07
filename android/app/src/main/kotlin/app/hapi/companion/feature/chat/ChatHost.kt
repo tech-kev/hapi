@@ -37,6 +37,8 @@ import app.hapi.companion.ui.components.FullTextAction
 import app.hapi.companion.feature.chat.blocks.*
 import app.hapi.companion.ui.markdown.LocalMarkdownLinkHandler
 import app.hapi.companion.ui.markdown.LocalMarkdownRenderCache
+import app.hapi.companion.ui.markdown.LocalMarkdownImages
+import app.hapi.companion.ui.markdown.MarkdownImageContext
 import app.hapi.companion.ui.theme.HapiTypography
 import app.hapi.companion.ui.theme.NeutralChatSurfaces
 import app.hapi.companion.ui.theme.ReadingColumn
@@ -153,6 +155,9 @@ internal fun ChatHost(
         LocalChatMedia provides media,
         LocalMarkdownRenderCache provides viewModel.markdownCache,
         LocalMarkdownLinkHandler provides rememberChatLinkHandler(onOpenFile = openFile),
+        LocalMarkdownImages provides remember(media, state.basePath) {
+            MarkdownImageContext(workspacePath = state.basePath, readFile = media.readSessionFile)
+        },
     ) {
         NeutralChatSurfaces {
             Box(Modifier.fillMaxSize()) {

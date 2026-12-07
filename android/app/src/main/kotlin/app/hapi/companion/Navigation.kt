@@ -498,6 +498,10 @@ fun HapiNavigation() {
                                 fileName,
                             )
                         },
+                        // SOF-107: workspace images in chat markdown.
+                        readSessionFile = { path, maxBytes ->
+                            hubGraph.session.api.readSessionFile(sessionId, path, maxBytes)
+                        },
                     )
                 },
                 onBack = closeChat,

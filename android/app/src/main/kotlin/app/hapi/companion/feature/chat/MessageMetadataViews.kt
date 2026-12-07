@@ -13,12 +13,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,6 +62,8 @@ internal fun ResponseActions(
     onHistoryAction: (HistoryAction) -> Unit = {},
     /** Rechts angeschlagen: Navigation zwischen Antworten (SOF-67); null blendet sie aus. */
     trailing: (@Composable () -> Unit)? = null,
+    /** SOF-107: Turn als Bild teilen; gesetzt öffnet Teilen ein Menü (Text / Bild). */
+    onShareImage: (() -> Unit)? = null,
 ) {
     val copy = footer.copyText?.let { rememberFullTextCopy(it, revertAfterMs = 1_500) }
     val details = footer.detailsBlock
@@ -82,13 +89,33 @@ internal fun ResponseActions(
             }
         }
         if (share != null) {
-            ResponseActionGlyph(onClick = share, tag = "chat-message-share") {
-                Icon(
-                    painterResource(R.drawable.ic_sym_share),
-                    contentDescription = stringResource(R.string.chat_message_share),
-                    tint = MaterialTheme.hapi.textSecondary,
-                    modifier = Modifier.size(16.dp),
-                )
+            var shareMenu by remember { mutableStateOf(false) }
+            Box {
+                ResponseActionGlyph(
+                    onClick = { if (onShareImage != null) shareMenu = true else share() },
+                    tag = "chat-message-share",
+                ) {
+                    Icon(
+                        painterResource(R.drawable.ic_sym_share),
+                        contentDescription = stringResource(R.string.chat_message_share),
+                        tint = MaterialTheme.hapi.textSecondary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+                if (onShareImage != null) {
+                    DropdownMenu(expanded = shareMenu, onDismissRequest = { shareMenu = false }) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.chat_share_as_text)) },
+                            onClick = { shareMenu = false; share() },
+                            modifier = Modifier.testTag("chat-message-share-text"),
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.chat_share_as_image)) },
+                            onClick = { shareMenu = false; onShareImage() },
+                            modifier = Modifier.testTag("chat-message-share-image"),
+                        )
+                    }
+                }
             }
         }
         if (details != null) {
