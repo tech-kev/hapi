@@ -999,7 +999,7 @@ class ChatViewModel(
     /**
      * Plan quota of the session's machine (SOF-99): the 5h / weekly windows
      * for the status line (hidden after a failed refetch, like the web) and
-     * the 5h reset for the schedule picker (kept across failures).
+     * the limit reset for the schedule picker (kept across failures).
      */
     val quota: StateFlow<ChatQuotaUi> = combine(quotaPoller.state, flavorFlow()) { state, flavor ->
         val account = ChatQuota.selectAccount(state.response, flavor)

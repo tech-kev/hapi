@@ -8,7 +8,8 @@ import {
     formatCompactCountdown,
     formatLongCountdown,
     QuotaResetProbe,
-    selectComposerQuotaBuckets
+    selectComposerQuotaBuckets,
+    selectLimitResetAt
 } from './AgentQuotaStatus'
 
 const getMachineAgentQuotasMock = vi.fn<(machineId: string) => Promise<AgentQuotasResponse>>()
@@ -104,6 +105,27 @@ describe('selectComposerQuotaBuckets with a failed probe (SOF-95)', () => {
             accounts: [{ agent: 'claude', available: true, status: 'error', note: 'timed out', buckets: [], updatedAt: 0 }]
         }
         expect(selectComposerQuotaBuckets(failed, 'claude')).toEqual([])
+    })
+})
+
+describe('selectLimitResetAt (SOF-119)', () => {
+    const fiveHour = (usedPercent: number, resetsAt: number | null) =>
+        bucket({ id: '5h', window: '5h', usedPercent, remainingPercent: 100 - usedPercent, resetsAt })
+    const weekly = (usedPercent: number, resetsAt: number | null) =>
+        bucket({ id: 'weekly', window: 'weekly', usedPercent, remainingPercent: 100 - usedPercent, resetsAt })
+
+    it('uses the weekly reset when the weekly window is full and the 5h one has none', () => {
+        expect(selectLimitResetAt([fiveHour(0, null), weekly(100, 50_000)], 1_000)).toBe(50_000)
+    })
+
+    it('takes the later reset when both are ahead', () => {
+        expect(selectLimitResetAt([fiveHour(100, 60_000), weekly(100, 50_000)], 1_000)).toBe(60_000)
+        expect(selectLimitResetAt([fiveHour(100, 20_000), weekly(100, 50_000)], 1_000)).toBe(50_000)
+    })
+
+    it('keeps the 5h reset while the weekly window has room or its reset has passed', () => {
+        expect(selectLimitResetAt([fiveHour(40, 9_000), weekly(99, 50_000)], 1_000)).toBe(9_000)
+        expect(selectLimitResetAt([fiveHour(0, null), weekly(100, 500)], 1_000)).toBeNull()
     })
 })
 

@@ -50,9 +50,25 @@ object ChatQuota {
         }
     }
 
-    /** When the 5h session limit resets (epoch ms), or null when unknown. */
-    fun limitResetAt(response: AgentQuotasResponse?, flavor: String?): Long? =
-        composerBuckets(response, flavor).firstOrNull { it.window == "5h" }?.resetsAt
+    /**
+     * Web `selectLimitResetAt`: when the plan accepts prompts again (epoch
+     * ms) — the 5h reset, or the weekly reset when the weekly window is full
+     * (SOF-119; the 5h window then often has no reset at all). Null when
+     * unknown.
+     */
+    fun limitResetAt(
+        response: AgentQuotasResponse?,
+        flavor: String?,
+        now: Long = System.currentTimeMillis(),
+    ): Long? {
+        val buckets = composerBuckets(response, flavor)
+        val fiveHour = buckets.firstOrNull { it.window == "5h" }
+        val weekly = buckets.firstOrNull { it.window == "weekly" }
+        val fiveHourAhead = fiveHour?.resetsAt?.takeIf { it > now }
+        val weeklyReset = weekly?.takeIf { it.usedPercent >= 100 }?.resetsAt?.takeIf { it > now }
+        if (weeklyReset != null) return maxOf(weeklyReset, fiveHourAhead ?: 0L)
+        return fiveHour?.resetsAt
+    }
 
     /**
      * Web `durationParts`: the two most significant units (days+hours,

@@ -45,6 +45,22 @@ export function selectComposerQuotaBuckets(
     })
 }
 
+/**
+ * When the plan accepts prompts again, for the schedule picker: the 5h reset,
+ * or the weekly reset when the weekly window is full (SOF-119). Then the 5h
+ * window often has no reset at all (0 % used), and an earlier 5h reset would
+ * not help anyway. Null when neither is known and ahead.
+ */
+export function selectLimitResetAt(buckets: AgentQuotaBucket[], now: number): number | null {
+    const ahead = (bucket: AgentQuotaBucket | undefined) =>
+        bucket?.resetsAt && bucket.resetsAt > now ? bucket.resetsAt : null
+    const fiveHour = buckets.find((bucket) => bucket.window === '5h')
+    const weekly = buckets.find((bucket) => bucket.window === 'weekly')
+    const weeklyReset = weekly && weekly.usedPercent >= 100 ? ahead(weekly) : null
+    if (weeklyReset !== null) return Math.max(weeklyReset, ahead(fiveHour) ?? 0)
+    return fiveHour?.resetsAt ?? null
+}
+
 /** The two most significant units of a duration: days+hours, hours+minutes, or minutes. */
 function durationParts(ms: number): Array<{ unit: 'day' | 'hour' | 'minute'; value: number }> {
     const totalMinutes = Math.max(1, Math.ceil(ms / MINUTE_MS))
@@ -205,8 +221,9 @@ export function AgentQuotaStatus(props: { machineId: string; agentFlavor: string
 }
 
 /**
- * Reports when the plan's 5h session limit resets (SOF-35), from the same
- * cached quota query the status bar uses. Renders nothing.
+ * Reports when the plan's 5h session limit resets (SOF-35), or the weekly
+ * one when that is full (SOF-119), from the same cached quota query the
+ * status bar uses. Renders nothing.
  */
 export function QuotaResetProbe(props: {
     machineId: string
@@ -223,8 +240,7 @@ export function QuotaResetProbe(props: {
     })
     // A failed refetch keeps the last data: a window's reset time does not move,
     // and the picker drops it once it has passed (SOF-95).
-    const resetsAt = selectComposerQuotaBuckets(query.data, props.agentFlavor)
-        .find((bucket) => bucket.window === '5h')?.resetsAt ?? null
+    const resetsAt = selectLimitResetAt(selectComposerQuotaBuckets(query.data, props.agentFlavor), Date.now())
     const { onChange } = props
     useEffect(() => {
         onChange(resetsAt)

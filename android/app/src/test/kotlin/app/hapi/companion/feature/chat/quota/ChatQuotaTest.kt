@@ -75,6 +75,38 @@ class ChatQuotaTest {
     }
 
     @Test
+    fun `a full weekly window moves the limit reset to the weekly reset (SOF-119)`() {
+        val now = 1_000L
+        // 5h unused (no reset), weekly full: the weekly reset.
+        assertEquals(
+            50_000L,
+            ChatQuota.limitResetAt(response("ok", bucket("5h", 0.0), bucket("weekly", 100.0, resetsAt = 50_000)), "claude", now),
+        )
+        // Both ahead: the later one.
+        assertEquals(
+            60_000L,
+            ChatQuota.limitResetAt(
+                response("ok", bucket("5h", 100.0, resetsAt = 60_000), bucket("weekly", 100.0, resetsAt = 50_000)),
+                "claude",
+                now,
+            ),
+        )
+        // Weekly not full: the 5h reset as before.
+        assertEquals(
+            9_000L,
+            ChatQuota.limitResetAt(
+                response("ok", bucket("5h", 40.0, resetsAt = 9_000), bucket("weekly", 99.0, resetsAt = 50_000)),
+                "claude",
+                now,
+            ),
+        )
+        // Weekly reset already passed: back to the 5h window.
+        assertNull(
+            ChatQuota.limitResetAt(response("ok", bucket("5h", 0.0), bucket("weekly", 100.0, resetsAt = 500)), "claude", now),
+        )
+    }
+
+    @Test
     fun `a failed probe counts only when the hub kept the last windows (SOF-95)`() {
         assertEquals(1, ChatQuota.composerBuckets(response("error", bucket("5h", 1.0), stale = true), "claude").size)
         assertTrue(ChatQuota.composerBuckets(response("error"), "claude").isEmpty())
