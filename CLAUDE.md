@@ -28,8 +28,8 @@ with the next open item.
 - Claude Code versions: dev via `scripts/claude-version.sh dev <v>`; prod only by
   Kevin via `scripts/claude-version.sh promote <v>` (see `ops/README.md`).
 - `/usr/local/bin/hapi` is the prod CLI symlink (managed by `ops/install-prod.sh`);
-  do not change it. Do not touch Happy (`~/.happy`). The old test install
-  (`hapi-hub`/`hapi-runner`, `~/.hapi`) was removed on 2026-12-04.
+  do not change it. The old test install (`hapi-hub`/`hapi-runner`, `~/.hapi`)
+  was removed on 2026-12-04, Happy on 2026-12-08.
 
 ## Jira workflow (bugs and features)
 

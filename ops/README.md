@@ -54,7 +54,7 @@ The VM is `192.168.0.221` (hostname `hapi-claude-code`). Both hubs bind to `0.0.
 - **`~/projekte-dev`** only holds scratch dirs for dev sessions (tests, E2E runs). It contains no code.
 - **CLI.** `/usr/local/bin/hapi` is a symlink to `/opt/hapi/prod/current/hapi`.
 - **Root boundary.** Promote and rollback need root (`/opt/hapi/prod`, `/var/lib/hapi/prod`, `/var/backups/hapi` and the system units are not kevin's). Without root only `hapi-promote --list` and `--dry-run` work. Agents never use sudo, so a session cannot change prod.
-- **Removed:** the old upstream test install (user units `hapi-hub`/`hapi-runner`, `~/.hapi`, `~/.local/share/hapi`) was deleted on 2026-12-04. Happy (`~/.happy`, system unit `happy-daemon`) is disabled since 2026-12-04 but still installed.
+- **Removed:** the old upstream test install (user units `hapi-hub`/`hapi-runner`, `~/.hapi`, `~/.local/share/hapi`) was deleted on 2026-12-04. Happy (npm package `happy`, `~/.happy`) was removed on 2026-12-08.
 
 ## Release and update flow
 
