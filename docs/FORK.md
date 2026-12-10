@@ -67,6 +67,7 @@ Upstream: `tiann/hapi`. Basis ist Commit `310bc538` (lokaler Tag `base-upstream`
 - [x] Nacharbeiten SOF-92 (Kontextanzeige nach `/clear`), SOF-112 (keine Fertig-Benachrichtigung bei gelesener Antwort, 2 s Wartezeit), SOF-113 (Usage-Limit-Warnung ist kein Antworttext), SOF-114 (Ordner ohne Git-Repo: Hinweis statt Fehler, App und Web); Release `v0.37.1-kev.5` (`1dda687c`, Run `release` grün), am 2026-12-07 von Kevin nach Prod promotet; SOF-56 bis 68, 70 bis 82, 92, 95, 98, 99, 101 bis 103, 107, 112 bis 114 auf „Done“
 - [x] SOF-119 (Senden planen: bei vollem Weekly-Limit dessen Reset als Reset-Zeitpunkt, App und Web); Release `v0.37.1-kev.6` (`a3b9a39c`, Run `release` grün), von Kevin nach Prod promotet (gemeldet 2026-12-10); SOF-119 auf „Done“
 - [x] Upstream-Sichtung 2026-12-10 (tiann/hapi bis `f19bab0f`, 0.37.3, offene Issues/PRs): SOF-128 bis 135 ohne 134-Ersatz-URLs auf Dev, „Bereit zum Testen“ (siehe Abschnitt „Upstream-Sichtung 2026-12-10“)
+- [ ] Release `v0.37.1-kev.7` (`e15615e7`, Run `release` 48645298528 grün, Binary + beide APKs) mit SOF-128 bis 135; auf Dev gebaut, `hapi-promote --dry-run` ok; wartet auf Promote durch Kevin
 
 ## Baseline (Stufe 0.1, 2026-12-04)
 
