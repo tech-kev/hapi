@@ -66,6 +66,7 @@ Upstream: `tiann/hapi`. Basis ist Commit `310bc538` (lokaler Tag `base-upstream`
 - [x] SOF-107 (App: Streaming, Force-Stop, Aufgaben, Stopp planen, Suche, Zitieren, Antwort-Navigation, Datei-Download, Markdown-Bilder, Teilen als Bild) und SOF-92-Nachbesserung (`session-alive` nicht mehr `volatile`): Vorab-Release `v0.37.1-kev.5-rc2` (`89449e8f`)
 - [x] Nacharbeiten SOF-92 (Kontextanzeige nach `/clear`), SOF-112 (keine Fertig-Benachrichtigung bei gelesener Antwort, 2 s Wartezeit), SOF-113 (Usage-Limit-Warnung ist kein Antworttext), SOF-114 (Ordner ohne Git-Repo: Hinweis statt Fehler, App und Web); Release `v0.37.1-kev.5` (`1dda687c`, Run `release` grün), am 2026-12-07 von Kevin nach Prod promotet; SOF-56 bis 68, 70 bis 82, 92, 95, 98, 99, 101 bis 103, 107, 112 bis 114 auf „Done“
 - [ ] SOF-119 (Senden planen: bei vollem Weekly-Limit dessen Reset als Reset-Zeitpunkt, App und Web); Release `v0.37.1-kev.6` (`a3b9a39c`, Run `release` grün), wartet auf Promote durch Kevin
+- [x] Upstream-Sichtung 2026-12-10 (tiann/hapi bis `f19bab0f`, 0.37.3, offene Issues/PRs): SOF-128 bis 135 ohne 134-Ersatz-URLs auf Dev, „Bereit zum Testen“ (siehe Abschnitt „Upstream-Sichtung 2026-12-10“)
 
 ## Baseline (Stufe 0.1, 2026-12-04)
 
@@ -119,6 +120,7 @@ Baseline-Fehlschläge insgesamt: **hub 1, web 8**. Für G2 zählen nur Fehlschl�
 
 | Stufe | G1 | G2 | G3/G4 | G5 | G6 | G7 |
 |---|---|---|---|---|---|---|
+| Upstream-Sichtung (SOF-128 bis 135) | grün | hub 0 (1846 ok), cli 0 (2060 ok), shared 0 (423 ok), web 8 Baseline | `0.37.1-kev.6 (47be6b982083, clean)` auf Dev, Health ok | 7/7 | `android` (Run 48640258143, nach Fix `47789ac6`: fehlendes `cachedDetailIds`) + `ci` (Run 48640258236) grün | unverändert |
 | Release kev.6 (SOF-119) | grün | web 8 Baseline + 1 Flake (`shiki-loader`); hub/cli/shared unverändert, nicht neu gelaufen | `0.37.1-kev.6 (a3b9a39cc231, clean, tag v0.37.1-kev.6)` auf Dev, Health ok, `hapi-promote --dry-run` ok | 7/7 | `android` (Run 48141623618, 2. Versuch nach Maven-Download-Fehler) + `ci` (Run 48141623578) grün | unverändert |
 | Release kev.5 (SOF-92, 112 bis 114) | grün | hub 0 (1846 ok), cli 0 (2055 ok), shared 0 (423 ok), web 8 Baseline | `0.37.1-kev.5 (5a578226d46c, clean)` auf Dev, Health ok | 7/7 | `android` (Run 47893963301) + `ci` (Run 47896385070) grün | unverändert |
 | SOF-47/48 (Security-Review) | grün | hub 0 (1630 ok), cli 0 (1916 ok), shared 0 (411 ok), web 8 Baseline + 1 Flake (`shiki-loader`) | `0.37.1-kev.3 (5a62b24cac97, clean)` auf Dev, Health ok | 7/7 (neu: JWT nach Logout tot); live: 413 bei 1 MB, Namespace `/` abgelehnt, Log geschwärzt, TOTP-Durchlauf 9/9, per Playwright mit virtuellem Authenticator Passkey anlegen und damit anmelden | `android` (Run 47517466798) + `ci` (Run 47517466796) grün | unverändert |
@@ -316,7 +318,7 @@ Umsetzung der ersten zwölf Einträge unter SOF-14 (Workflow siehe `CLAUDE.md`):
 - **SOF-38:** Die „fertig“-Meldung wartet, bis die Hintergrund-Tasks durch sind, und danach 15 s (`deferredReadySettleMs`); ein neuer Turn in der Zeit verwirft sie.
 - **SOF-39:** `mutedSessions`/`mutedFolders` in den Hub-Einstellungen (`mute: {target, key, until}`, `until` = Zeitpunkt, `null` = dauerhaft, `'off'`), abgelaufene Einträge werden aufgeräumt. Der NotificationHub prüft `isMuted` für fertig, Rückfrage, Abschluss und Modellfehler. Menü in Web (Ordner, Session, Session-Kopf); die App hat noch kein eigenes Menü, die Stummschaltung wirkt aber auch für FCM.
 
-**SOF-55 Arbeitsdauer in der App:** `SessionSummary.activeTurnStartedAt` (aus dem vollen Session-Payload und per Listen-Patch, wie `useSSE` im Web; der Detail-Patch ignoriert es weiter). Die Listenzeile zeigt statt des Alters die laufende Dauer, die Chat-Kopfzeile „Arbeitet seit …“; Format wie `formatWorkingDuration` im Web.
+**SOF-55 Arbeitsdauer in der App:** `SessionSummary.activeTurnStartedAt` (aus dem vollen Session-Payload und per Listen-Patch, wie `useSSE` im Web; seit SOF-128 übernimmt auch der Detail-Patch das Feld). Die Listenzeile zeigt statt des Alters die laufende Dauer, die Chat-Kopfzeile „Arbeitet seit …“; Format wie `formatWorkingDuration` im Web.
 
 **Runde 4 (2026-12-05/06):** parallel mit Subagents in Worktrees umgesetzt, zentral nach `main` gemergt (ein Commit pro Ticket), Gate und Dev-Deploy gesammelt. Wichtige Entscheidungen:
 - **Security (SOF-78/79):** CSP scharf (`script-src 'self'`, Inline-Skripte in `web/public/boot.js`), `img-src` erlaubt `https:` für Markdown-Bilder. HTML-Dateivorschau über `web/public/html-preview.html` mit eigener Sandbox-Policy, nimmt nur Nachrichten der eigenen Origin an. 500er generisch, Details im Log; `path` in `/api/storage/sqlite` bleibt (Web und App zeigen ihn).
@@ -330,6 +332,17 @@ Umsetzung der ersten zwölf Einträge unter SOF-14 (Workflow siehe `CLAUDE.md`):
 - **SOF-103:** geplanter Stopp (Zeit oder Limit-Prozent) in `scheduled-stops.json`, hält immer die Warteschlange an und pausiert die SOF-65-Aufgaben (Kevin bestätigt).
 - **Android (SOF-71 bis 75, 80, 99):** lokal mit dem freigegebenen SDK (`~/.local/share/android-sdk`) geprüft, gleiche Gradle-Tasks wie `android.yml`; CI-Lauf steht wegen der Actions-Störung aus.
 - **Tests:** Unter Last (Load > 10) laufen `SessionChat.fork-*`, `ToolGroupCard`, `SessionList.order`, `inlineDetailFocus` und der TOTP-Test in Timeouts; einzeln grün. Baseline sonst unverändert (web 8 Locale + `shiki-loader`).
+
+**Upstream-Sichtung 2026-12-10:** Stand bis 0.37.2 war schon mit SOF-56/57 übernommen. Aus 0.37.3, den Commits danach und offenen PRs übernommen:
+- **SOF-128:** `activeTurnStartedAt` wird aus Detail-Patches übernommen (Web und App, `ead5aae1`); Fork/Branch nach eingereihtem Prompt setzt an der richtigen Nachricht an. `workStartedAt` bleibt nur im Listen-Cache. Fixtures neu erzeugt.
+- **SOF-129:** `debugLargeJson` schreibt ohne `DEBUG` nur noch die Nachrichtenzeile (aus PR #2809, Rest des PR nicht übernommen).
+- **SOF-130:** Ordner-„+“ in der Session-Liste auf Touch-Geräten sichtbar (PR #2819).
+- **SOF-131:** HTML-Fehlerseiten eines Proxys erscheinen nicht mehr in Fehlermeldungen (`9d99e33c`).
+- **SOF-132:** PR-Nummer in der Session-Suche (#2843), keine Links für nackte Dateinamen (#2856), eingeklapptes „Angepinnt“ bleibt bei Suche zu (#2855).
+- **SOF-133:** `cleanupPeriodDays: 365` in `~/.claude/settings.json` (siehe `ops/README.md`), statt des großen Upstream-PR #2850 für Resume aus Hub-Daten.
+- **SOF-134:** Android-Härtung für schwaches Netz aus `286fc66d` von Hand portiert: HTTP/2-Ping, abgestufte Call-Timeouts (an den Web-Client angelehnt), Pool-Eviction bei Netzwechsel/Hintergrund, VisibilityReporter ohne Leck, gedrosseltes `/read-state`, GapResyncQueue, entprellte Snapshots, Offline-Banner, Upload-Fortschritt, Auto-Retry beim Kaltstart, IPv4 zuerst im DNS. Bewusst weggelassen: Ersatz-URLs pro Hub (`HubEndpointRouter`) und der gemeinsame Terminal-Client. Die Web-/Hub-Gegenstücke (#2758, #2759, #2760, #2804, #2805) sind upstream noch offen.
+- **SOF-135:** CLI-Tests nutzen pro Lauf eine eigene `/tmp/hapi-test-config-<zufall>.json` (`c7a28cc6`).
+- Bewusst nicht übernommen: `agentTitlePolicy` name-once (`f19bab0f`, widerspricht der Titel-Regel), Android-Features für andere Agenten, Peers/Bots/Gruppen, iOS. Kandidaten für später, sobald upstream gemerged: PR #2806 (beantwortete Anfragen nicht bei jedem State-Update mitschicken) und #2782 (weniger Re-Renders im Chat).
 
 **SOF-52 Globale Anweisungen (2026-12-05):** Test auf Dev: Hub-Anweisungen über den Systemprompt erreichen Subagents nicht (die bekommen nur `CLAUDE.md`), und eine geleerte `CLAUDE.md` fehlt laufenden Sessions ab dem nächsten `/compact` oder `/clear`. Entscheidung (Kevin): `~/.claude/CLAUDE.md` bleibt die einzige Quelle der globalen Anweisungen und wird per Chat oder Terminal bearbeitet. Der Hub hängt keinen globalen `systemPrompt` mehr an (ein gespeicherter Wert bleibt in `settings.json`, wird aber ignoriert); Einstellungen → Allgemein → Anweisungen zeigt die Datei nur an, gelesen vom Runner per RPC `read-claude-instructions` (der Prod-Hub läuft als `hapi` und kommt nicht an `/home/kevin`). Anweisungen pro Ordner bleiben.
 
