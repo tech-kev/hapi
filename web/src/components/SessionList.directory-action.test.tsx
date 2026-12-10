@@ -124,7 +124,11 @@ describe('SessionList directory action', () => {
             />
         )
 
-        fireEvent.click(screen.getByRole('button', { name: 'New session in this directory' }))
+        const newSessionButton = screen.getByRole('button', { name: 'New session in this directory' })
+        // SOF-130: touch devices have no hover, so the hover-reveal must not be the base state.
+        expect(newSessionButton).toHaveClass('opacity-70')
+        expect(newSessionButton).not.toHaveClass('opacity-0')
+        fireEvent.click(newSessionButton)
 
         expect(onNewSessionInDirectory).toHaveBeenCalledWith({
             machineId: 'machine-1',
