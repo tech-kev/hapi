@@ -80,6 +80,8 @@ Claude Code is pinned (`DISABLE_AUTOUPDATER=1` in `~/.claude/settings.json`) and
 
 The global guard hook (`~/.claude/hooks/guard-bash.sh`) blocks `npm -g` installs of Claude Code and `claude update` from sessions.
 
+`~/.claude/settings.json` also sets `"cleanupPeriodDays": 365` (SOF-133). Claude Code deletes transcripts under `~/.claude/projects/` after 30 days by default, and a session whose transcript is gone can no longer be resumed, even though the hub still shows all its messages. Upstream tracks a hub-side rebuild in tiann/hapi #2824 / PR #2850.
+
 ## Files in this directory
 
 - `systemd/user/hapi-dev-{hub,runner}.service`: dev user units. `deploy-dev.sh` installs them into `~/.config/systemd/user/`.
