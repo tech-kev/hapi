@@ -65,8 +65,11 @@ still render read-only (not resumable).
 
 ## Tests and gate
 
-Run test suites **one after another, never in parallel** (they share
-`/tmp/hapi-test-config.json`). Gate at the end of each stage:
+Run test suites **one after another, never in parallel**: the VM's RAM is
+shared with all sessions. (The CLI suite writes its hub config to a unique
+`/tmp/hapi-test-config-<random>.json` per run since SOF-135, so runs from
+different sessions or worktrees no longer overwrite each other's config.)
+Gate at the end of each stage:
 
 1. `bun run typecheck` green
 2. `bun run test:<pkg>` for each package: no new failures vs. baseline in docs/FORK.md
