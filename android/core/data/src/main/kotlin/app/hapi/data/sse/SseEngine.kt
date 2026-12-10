@@ -105,6 +105,10 @@ class SseEngine(
     private val scope: CoroutineScope,
     private val nowMs: () -> Long = { System.nanoTime() / 1_000_000 },
     private val random: Random = Random.Default,
+    /** An attempt that reached the handshake ended; [String] is its hub subscription id. */
+    private val onConnectionClosed: (SseSubscriptionKey, String) -> Unit = { _, _ -> },
+    /** [unsubscribe] tore down [SseSubscriptionKey]'s pipe. */
+    private val onUnsubscribed: (SseSubscriptionKey) -> Unit = {},
 ) {
     private val lock = Any()
     private val subscriptions = mutableMapOf<String, Subscription>()
@@ -197,13 +201,16 @@ class SseEngine(
     /** Tears down [key]'s connection (the cursor is retained for resumes). */
     fun unsubscribe(key: SseSubscriptionKey) {
         val job = synchronized(lock) {
-            val sub = subscriptions[key.key] ?: return
-            sub.job.also {
+            val sub = subscriptions[key.key]
+            sub?.job.also {
                 it?.cancel()
-                publishState(sub, ConnectionState.Phase.Idle)
+                if (sub != null) {
+                    publishState(sub, ConnectionState.Phase.Idle)
+                }
             }
         }
         job?.cancel()
+        onUnsubscribed(key)
     }
 
     /**
@@ -263,6 +270,14 @@ class SseEngine(
                 attempt = backoffThenAwaitForeground(attempt)
                 continue
             }
+            // If the app backgrounded while token refresh was in flight, defer
+            // opening a new socket until foreground returns so we never connect
+            // with stale hidden visibility or burn background connects.
+            if (!foreground.value) {
+                publishState(sub, ConnectionState.Phase.Backoff)
+                awaitForeground()
+                continue
+            }
 
             val outcome = runAttempt(key, sub, token)
             sub.lastFailure = ConnectionFailure(
@@ -312,6 +327,7 @@ class SseEngine(
 
     private class AttemptState {
         @Volatile var handshakeReached = false
+        @Volatile var subscriptionId: String? = null
         @Volatile var lastActivityAtMs = 0L
         @Volatile var failureCode: Int? = null
 
@@ -369,9 +385,15 @@ class SseEngine(
         val watchdog = launch { runWatchdog(state, collector) }
         val resumeCheck = launch { runForegroundResumeCheck(state, collector) }
 
-        collector.join()
-        watchdog.cancel()
-        resumeCheck.cancel()
+        try {
+            collector.join()
+        } finally {
+            watchdog.cancel()
+            resumeCheck.cancel()
+            state.subscriptionId?.let { id ->
+                onConnectionClosed(key, id)
+            }
+        }
         if (state.endReason == null) {
             state.endReason = when {
                 // Any transport failure — coded or codeless — is a transport
@@ -448,6 +470,7 @@ class SseEngine(
                 return
             }
             state.handshakeReached = true
+            state.subscriptionId = data.subscriptionId
             publishState(sub, ConnectionState.Phase.Connected)
             sub.events.emit(EngineEvent.Handshake(data.subscriptionId, resumeVerdict(data.resume)))
             return
@@ -462,6 +485,11 @@ class SseEngine(
                 // way web re-fires onConnect on every connection-changed.
                 val data = parsed.data
                 if (data?.status == "connected") {
+                    val previousId = state.subscriptionId
+                    if (previousId != null && previousId != data.subscriptionId) {
+                        onConnectionClosed(key, previousId)
+                    }
+                    state.subscriptionId = data.subscriptionId
                     sub.events.emit(EngineEvent.Handshake(data.subscriptionId, resumeVerdict(data.resume)))
                 }
             }

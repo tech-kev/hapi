@@ -82,6 +82,7 @@ import app.hapi.protocol.wire.UploadFileResponse
 import app.hapi.protocol.wire.UsageQuotasResponse
 import app.hapi.protocol.wire.UsageSummaryResponse
 import app.hapi.protocol.wire.VisibilityRequest
+import app.hapi.data.net.CountingRequestBody
 import app.hapi.protocol.wire.BranchConversationRequest
 import app.hapi.protocol.wire.BranchConversationResponse
 import app.hapi.protocol.wire.ForkConversationRequest
@@ -95,8 +96,13 @@ import app.hapi.protocol.wire.WorkspaceUploadAbortRequest
 import app.hapi.protocol.wire.WorkspaceWriteResponse
 import java.util.concurrent.TimeUnit
 import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.SocketTimeoutException
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.encodeToString
@@ -146,6 +152,12 @@ class ScratchlistAttachmentFile(
  *   definition, and must not recurse into the authenticator) and `GET /health`
  *   (outside `/api`, no auth).
  *
+ * Calls carry graded `callTimeout`s ([HapiCallTimeouts], mirroring the web's
+ * `WRITE_REQUEST_TIMEOUT_MS`): message reads 20 s, writes 30 s, archive and
+ * delete 120 s, visibility 5 s. Uploads, spawn/resume/reopen/clear and the
+ * [longClient] calls wait without a total limit (web `timeoutMs: null`). An
+ * expired budget throws [RequestTimedOutException].
+ *
  * Non-2xx responses throw [ApiError]. RPC-wrapped endpoints (slash-commands,
  * skills, uploads, list-directory, spawn, …) can also fail with HTTP 200 +
  * `{success: false}` — callers must check the envelope
@@ -156,6 +168,7 @@ class HapiApi internal constructor(
     private val client: OkHttpClient,
     private val imageClient: OkHttpClient = client,
     private val authClient: OkHttpClient = client,
+    internal val callTimeouts: HapiCallTimeouts = HapiCallTimeouts.DEFAULT,
 ) : ChatSessionApi {
     /** Public production entry point: cleartext hub origins are rejected. */
     constructor(
@@ -168,6 +181,7 @@ class HapiApi internal constructor(
         client = client,
         imageClient = imageClient,
         authClient = authClient,
+        callTimeouts = HapiCallTimeouts.DEFAULT,
     )
 
     private val baseUrl: HttpUrl = baseUrl.newBuilder()
@@ -187,7 +201,105 @@ class HapiApi internal constructor(
     /** Normalized hub origin this instance talks to. */
     val hubUrl: String = baseUrl.toString().removeSuffix("/")
 
+    /** Short-timeout client for `POST /api/visibility` (shares pool & dispatcher). */
+    internal val visibilityClient: OkHttpClient = client.newBuilder()
+        .callTimeout(callTimeouts.visibilityMs, TimeUnit.MILLISECONDS)
+        .build()
+
+    /** Message page / context fetch client (20 s total call timeout, shares pool & dispatcher). */
+    internal val messagesClient: OkHttpClient = client.newBuilder()
+        .callTimeout(callTimeouts.messagesMs, TimeUnit.MILLISECONDS)
+        .build()
+
+    /** Regular write operations client (30 s total call timeout, shares pool & dispatcher). */
+    internal val writeClient: OkHttpClient = client.newBuilder()
+        .callTimeout(callTimeouts.writeMs, TimeUnit.MILLISECONDS)
+        .build()
+
+    /** Auth write operations client (login, refresh, logout; 30 s total call timeout). */
+    private val authWriteClient: OkHttpClient = authClient.newBuilder()
+        .callTimeout(callTimeouts.writeMs, TimeUnit.MILLISECONDS)
+        .build()
+
+    /** Archive / delete client (120 s total call timeout & read timeout, shares pool & dispatcher). */
+    internal val archiveClient: OkHttpClient = client.newBuilder()
+        .readTimeout(maxOf(client.readTimeoutMillis.toLong(), callTimeouts.archiveMs), TimeUnit.MILLISECONDS)
+        .callTimeout(callTimeouts.archiveMs, TimeUnit.MILLISECONDS)
+        .build()
+
+    /** Exempt client for uploads and long hub waits (no call timeout, shares pool & dispatcher). */
+    internal val exemptClient: OkHttpClient = client.newBuilder()
+        .callTimeout(0, TimeUnit.MILLISECONDS)
+        .build()
+
     // ---------------------------------------------------------------- core --
+
+    private enum class CallTimeoutTier {
+        /**
+         * GET uses the passed client as-is; non-GET writes on [client] or
+         * [authClient] apply the 30 s write callTimeout. Any other passed
+         * client ([longClient]) keeps its own settings.
+         */
+        DEFAULT,
+        /** Message page / context fetches (20 s). */
+        MESSAGES,
+        /** Archive / delete endpoints (120 s). */
+        ARCHIVE,
+        /** Visibility heartbeats (5 s). */
+        VISIBILITY,
+        /** Uploads and long hub waits (exempt from callTimeout). */
+        EXEMPT,
+    }
+
+    private fun resolveClientAndTimeout(
+        method: String,
+        base: OkHttpClient,
+        tier: CallTimeoutTier,
+    ): Pair<OkHttpClient, Long?> = when (tier) {
+        CallTimeoutTier.MESSAGES -> messagesClient to callTimeouts.messagesMs
+        CallTimeoutTier.ARCHIVE -> archiveClient to callTimeouts.archiveMs
+        CallTimeoutTier.VISIBILITY -> visibilityClient to callTimeouts.visibilityMs
+        CallTimeoutTier.EXEMPT -> exemptClient to null
+        CallTimeoutTier.DEFAULT -> when {
+            method.equals("GET", ignoreCase = true) ->
+                base to base.callTimeoutMillis.takeIf { it > 0 }?.toLong()
+            base === authClient -> authWriteClient to callTimeouts.writeMs
+            base === client -> writeClient to callTimeouts.writeMs
+            else -> base to base.callTimeoutMillis.takeIf { it > 0 }?.toLong()
+        }
+    }
+
+    private suspend fun executeRaw(
+        method: String,
+        url: HttpUrl,
+        body: RequestBody?,
+        baseClient: OkHttpClient,
+        tier: CallTimeoutTier,
+    ): String {
+        val (callClient, timeoutMs) = resolveClientAndTimeout(method, baseClient, tier)
+        val request = Request.Builder().url(url).method(method, body).build()
+        val call = callClient.newCall(request)
+        val startedNanos = System.nanoTime()
+        try {
+            return call.await().use { response ->
+                val text = response.body?.string().orEmpty()
+                if (!response.isSuccessful) throw ApiError.from(response.code, text)
+                text
+            }
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: IOException) {
+            currentCoroutineContext().ensureActive()
+            val timedOut = timeoutMs != null && timeoutMs > 0L && (
+                (error is InterruptedIOException && error !is SocketTimeoutException && error.message == "timeout") ||
+                    (call.isCanceled() && (System.nanoTime() - startedNanos) >= TimeUnit.MILLISECONDS.toNanos(timeoutMs))
+                )
+            if (timedOut) {
+                throw RequestTimedOutException(((timeoutMs!! + 999L) / 1_000L).coerceAtLeast(1L))
+            }
+            throw error
+        }
+    }
 
     /**
      * Shared transport: build → await → status check → decode. `Unit` reads
@@ -201,13 +313,10 @@ class HapiApi internal constructor(
         url: HttpUrl,
         body: RequestBody? = null,
         client: OkHttpClient = this.client,
+        tier: CallTimeoutTier = CallTimeoutTier.DEFAULT,
     ): T {
-        val request = Request.Builder().url(url).method(method, body).build()
-        return client.newCall(request).await().use { response ->
-            val text = response.body?.string().orEmpty()
-            if (!response.isSuccessful) throw ApiError.from(response.code, text)
-            if (T::class == Unit::class) Unit as T else HapiJson.decodeFromString(text)
-        }
+        val text = executeRaw(method, url, body, client, tier)
+        return if (T::class == Unit::class) Unit as T else HapiJson.decodeFromString(text)
     }
 
     /** URL builder; each segment is percent-encoded (`encodeURIComponent` twin). */
@@ -335,7 +444,7 @@ class HapiApi internal constructor(
             epoch?.let { addQueryParameter("epoch", it.toString()) }
             limit?.let { addQueryParameter("limit", it.toString()) }
         }
-        return request("GET", target.build())
+        return request("GET", target.build(), tier = CallTimeoutTier.MESSAGES)
     }
 
     /** [MessagesApi] seam over [getMessages] — the window store's transport. */
@@ -365,7 +474,7 @@ class HapiApi internal constructor(
      * transport).
      */
     override suspend fun getMessageContext(sessionId: String, messageId: String): MessageContextResponse? =
-        request("GET", url("api", "sessions", sessionId, "messages", messageId, "context").build())
+        request("GET", url("api", "sessions", sessionId, "messages", messageId, "context").build(), tier = CallTimeoutTier.MESSAGES)
 
     /**
      * `POST /api/sessions/:id/messages` — responds `{ok: true}` only; the
@@ -397,7 +506,7 @@ class HapiApi internal constructor(
 
     /** `POST /api/sessions/:id/clear` — shared sessions; returns an independent root. */
     override suspend fun clearConversation(sessionId: String): ResumeSessionResponse =
-        request("POST", url("api", "sessions", sessionId, "clear").build(), EMPTY_JSON)
+        request("POST", url("api", "sessions", sessionId, "clear").build(), EMPTY_JSON, tier = CallTimeoutTier.EXEMPT)
 
     /** CLI validates the proposal, switches to Default, then queues implementation. */
     override suspend fun implementCodexPlan(sessionId: String, planId: String) {
@@ -405,6 +514,7 @@ class HapiApi internal constructor(
             "POST",
             url("api", "sessions", sessionId, "codex", "plan", "implement").build(),
             jsonBody(buildJsonObject { put("planId", planId) }),
+            tier = CallTimeoutTier.EXEMPT,
         )
     }
 
@@ -439,6 +549,7 @@ class HapiApi internal constructor(
             "POST",
             url("api", "sessions", sessionId, "resume").build(),
             ResumeSessionRequest(permissionMode).toJsonBody(),
+            tier = CallTimeoutTier.EXEMPT,
         )
 
     // -------------------------------------------- conversation history --
@@ -515,17 +626,21 @@ class HapiApi internal constructor(
 
     /** `POST /api/sessions/:id/reopen` — same superseding-id caveat as resume; 422 when metadata is incomplete. */
     suspend fun reopenSession(sessionId: String): ReopenSessionResponse =
-        request("POST", url("api", "sessions", sessionId, "reopen").build(), EMPTY_JSON)
+        request("POST", url("api", "sessions", sessionId, "reopen").build(), EMPTY_JSON, tier = CallTimeoutTier.EXEMPT)
 
     /** `POST /api/sessions/:id/archive` — 409 for a plain inactive session. */
     suspend fun archiveSession(sessionId: String) {
-        request<Unit>("POST", url("api", "sessions", sessionId, "archive").build(), EMPTY_JSON)
+        request<Unit>("POST", url("api", "sessions", sessionId, "archive").build(), EMPTY_JSON, tier = CallTimeoutTier.ARCHIVE)
     }
 
     /** `DELETE /api/sessions/:id` — 409 while active (archive first). */
     /** A running session is archived (stopped) by the hub first, then deleted. */
     suspend fun deleteSession(sessionId: String) {
-        request<Unit>("DELETE", url("api", "sessions", sessionId).addQueryParameter("archive", "1").build())
+        request<Unit>(
+            "DELETE",
+            url("api", "sessions", sessionId).addQueryParameter("archive", "1").build(),
+            tier = CallTimeoutTier.ARCHIVE,
+        )
     }
 
     /**
@@ -608,6 +723,7 @@ class HapiApi internal constructor(
             "POST",
             url("api", "sessions", sessionId, "background-tasks", taskId, "stop").build(),
             EMPTY_JSON,
+            tier = CallTimeoutTier.EXEMPT,
         )
     }
 
@@ -844,7 +960,7 @@ class HapiApi internal constructor(
      * not HTTP status — a failed spawn is still HTTP 200 with `type: 'error'`.
      */
     suspend fun spawnSession(machineId: String, spawn: SpawnSessionRequest): SpawnResponse =
-        request("POST", url("api", "machines", machineId, "spawn").build(), spawn.toJsonBody())
+        request("POST", url("api", "machines", machineId, "spawn").build(), spawn.toJsonBody(), tier = CallTimeoutTier.EXEMPT)
 
     /**
      * `GET /api/machines/:id/agent-quotas[?refresh=1]` — the machine's CLI
@@ -1020,6 +1136,7 @@ class HapiApi internal constructor(
             "POST",
             url("api", "visibility").build(),
             VisibilityRequest(subscriptionId, visibility).toJsonBody(),
+            tier = CallTimeoutTier.VISIBILITY,
         )
     }
 
@@ -1056,12 +1173,25 @@ class HapiApi internal constructor(
         filename: String,
         contentBase64: String,
         mimeType: String,
-    ): UploadFileResponse =
-        request(
+    ): UploadFileResponse = uploadFile(sessionId, filename, contentBase64, mimeType, onProgress = null)
+
+    /** [uploadFile] reporting bytes written to the socket ([CountingRequestBody]). */
+    override suspend fun uploadFile(
+        sessionId: String,
+        filename: String,
+        contentBase64: String,
+        mimeType: String,
+        onProgress: ((bytesWritten: Long, totalBytes: Long) -> Unit)?,
+    ): UploadFileResponse {
+        val rawBody = UploadFileRequest(filename, contentBase64, mimeType).toJsonBody()
+        val body = if (onProgress != null) CountingRequestBody(rawBody, onProgress) else rawBody
+        return request(
             "POST",
             url("api", "sessions", sessionId, "upload").build(),
-            UploadFileRequest(filename, contentBase64, mimeType).toJsonBody(),
+            body,
+            tier = CallTimeoutTier.EXEMPT,
         )
+    }
 
     /** `POST /api/sessions/:id/upload/delete`. */
     override suspend fun deleteUpload(sessionId: String, path: String): DeleteUploadResponse =
@@ -1150,6 +1280,7 @@ class HapiApi internal constructor(
             "POST",
             url("api", "sessions", sessionId, "scratchlist", "upload").build(),
             UploadFileRequest(filename, contentBase64, mimeType).toJsonBody(),
+            tier = CallTimeoutTier.EXEMPT,
         )
 
     /**
@@ -1214,6 +1345,30 @@ class HapiApi internal constructor(
 
         /** Reusable `{}` body for POSTs whose zod schema is an empty object. */
         val EMPTY_JSON: RequestBody = "{}".toRequestBody(JSON_MEDIA_TYPE)
+    }
+}
+
+/**
+ * Graded per-endpoint OkHttp `callTimeout` budgets for [HapiApi]:
+ * - [messagesMs] (20 s): message page / context reads
+ * - [writeMs] (30 s): regular write operations
+ * - [archiveMs] (120 s): session archive / delete
+ * - [visibilityMs] (5 s): visibility heartbeats
+ * Uploads and long hub waits are explicitly exempt (`callTimeout = 0`).
+ */
+internal data class HapiCallTimeouts(
+    val messagesMs: Long = MESSAGES_CALL_TIMEOUT_MS,
+    val writeMs: Long = WRITE_CALL_TIMEOUT_MS,
+    val archiveMs: Long = ARCHIVE_CALL_TIMEOUT_MS,
+    val visibilityMs: Long = VISIBILITY_CALL_TIMEOUT_MS,
+) {
+    companion object {
+        const val MESSAGES_CALL_TIMEOUT_MS: Long = 20_000L
+        const val WRITE_CALL_TIMEOUT_MS: Long = 30_000L
+        const val ARCHIVE_CALL_TIMEOUT_MS: Long = 120_000L
+        const val VISIBILITY_CALL_TIMEOUT_MS: Long = 5_000L
+
+        val DEFAULT = HapiCallTimeouts()
     }
 }
 

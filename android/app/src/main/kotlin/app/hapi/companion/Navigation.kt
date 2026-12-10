@@ -897,6 +897,8 @@ private class ChatViewModelHolder(
         scope = scope,
         drafts = hubGraph.chatDrafts,
         scratchlist = hubGraph.scratchlistStore,
+        lifecycleForeground = hubGraph.lifecycleForeground,
+        globalConnectionNotice = hubGraph.connectionChrome.notice,
         // Scratchlist promote seams (SOF-75, web `scratchlistAttachmentFlow.ts`):
         // hub blob fetch + the Android pick pipeline for rehydration.
         scratchlistBlobFetcher = ScratchlistPromoter.AttachmentFetcher { id, attachmentId ->

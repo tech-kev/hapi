@@ -1112,4 +1112,16 @@
     <string name="files_sort_oldest">Modified: oldest first</string>
     <string name="files_sort_largest">Size: largest first</string>
     <string name="files_sort_smallest">Size: smallest first</string>
+
+    <!-- Weak-network UX (SOF-134, upstream #2802). -->
+    <string name="connection_offline">Offline — waiting for network</string>
+    <string name="chat_header_offline">Offline</string>
+    <string name="chat_reconnecting_with_reason">Reconnecting (%1$s)… Tap to retry</string>
+    <string name="chat_syncing_latest_messages">Syncing latest messages…</string>
+    <string name="chat_warning_sync_timeout">Message sync timed out. Check your connection and retry.</string>
+    <string name="chat_warning_network_error">Network error while syncing messages. Tap to retry.</string>
+    <string name="chat_warning_refresh_tool_failed">Some tool updates could not be refreshed. Tap to retry.</string>
+    <string name="chat_warning_older_load_failed">Failed to load older messages. Tap to retry.</string>
+    <string name="chat_warning_sync_failed">Failed to synchronize messages. Tap to retry.</string>
+    <string name="chat_attachment_uploading_percent">Uploading %1$d%%</string>
 </resources>

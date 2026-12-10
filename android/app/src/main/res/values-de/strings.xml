@@ -1112,4 +1112,16 @@
     <string name="files_sort_oldest">Änderungszeit: älteste zuerst</string>
     <string name="files_sort_largest">Dateigröße: größte zuerst</string>
     <string name="files_sort_smallest">Dateigröße: kleinste zuerst</string>
+
+    <!-- Weak-network UX (SOF-134, upstream #2802). -->
+    <string name="connection_offline">Offline – warte auf Netz</string>
+    <string name="chat_header_offline">Offline</string>
+    <string name="chat_reconnecting_with_reason">Verbinde neu (%1$s)… Tippen zum Wiederholen</string>
+    <string name="chat_syncing_latest_messages">Neueste Nachrichten werden synchronisiert…</string>
+    <string name="chat_warning_sync_timeout">Der Hub hat nicht rechtzeitig geantwortet. Prüf deine Verbindung und versuch es erneut.</string>
+    <string name="chat_warning_network_error">Netzwerkfehler beim Synchronisieren der Nachrichten.</string>
+    <string name="chat_warning_refresh_tool_failed">Einige Tool-Ergebnisse konnten nicht aktualisiert werden.</string>
+    <string name="chat_warning_older_load_failed">Ältere Nachrichten konnten nicht geladen werden.</string>
+    <string name="chat_warning_sync_failed">Nachrichten konnten nicht synchronisiert werden.</string>
+    <string name="chat_attachment_uploading_percent">Wird hochgeladen… %1$d %%</string>
 </resources>

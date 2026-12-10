@@ -1132,4 +1132,16 @@
     <string name="files_sort_oldest">Изменение: сначала старые</string>
     <string name="files_sort_largest">Размер: сначала большие</string>
     <string name="files_sort_smallest">Размер: сначала маленькие</string>
+
+    <!-- Weak-network UX (SOF-134, upstream #2802). -->
+    <string name="connection_offline">Нет сети — ожидание подключения</string>
+    <string name="chat_header_offline">Офлайн</string>
+    <string name="chat_reconnecting_with_reason">Переподключение (%1$s)… Нажмите для повтора</string>
+    <string name="chat_syncing_latest_messages">Синхронизация последних сообщений…</string>
+    <string name="chat_warning_sync_timeout">Превышено время синхронизации сообщений. Проверьте сеть и повторите.</string>
+    <string name="chat_warning_network_error">Ошибка сети при синхронизации сообщений. Нажмите для повтора.</string>
+    <string name="chat_warning_refresh_tool_failed">Не удалось обновить часть статусов инструментов. Нажмите для повтора.</string>
+    <string name="chat_warning_older_load_failed">Не удалось загрузить старые сообщения. Нажмите для повтора.</string>
+    <string name="chat_warning_sync_failed">Не удалось синхронизировать сообщения. Нажмите для повтора.</string>
+    <string name="chat_attachment_uploading_percent">Загрузка %1$d%%</string>
 </resources>
