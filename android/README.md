@@ -70,6 +70,21 @@ Both follow their SSE events (`session-tasks-changed`,
 `scheduled-stop-changed`) on the chat's session pipe. Code:
 `feature/chat/tasks/`, `feature/chat/stop/`.
 
+## Weak networks
+
+Ported from upstream #2802 (SOF-134): REST and SSE clients send HTTP/2 pings
+every 20 s, prefer IPv4 addresses, and drop pooled connections on a network
+change or after more than 30 s in the background. REST calls carry graded
+call timeouts like the web (`HapiCallTimeouts`: messages 20 s, writes 30 s,
+archive/delete 120 s, visibility 5 s; uploads, spawn/resume/reopen/clear and
+fork/branch/rewind wait without limit). Visibility reports track at most the
+global and the open session pipe, read-state PUTs are throttled to one per
+session every 5 s, gap resyncs run through a deduplicating queue
+(`GapResyncQueue`, 3 at a time), and window snapshots are written debounced.
+The chat shows an offline banner, a "syncing" pill, upload progress on
+attachment chips, and retries a failed cold open with backoff. Fallback hub
+URLs (`HubEndpointRouter`) are not ported.
+
 ## Build and test
 
 ```bash

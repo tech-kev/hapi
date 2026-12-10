@@ -1109,4 +1109,16 @@
     <string name="files_sort_oldest">更新日時: 古い順</string>
     <string name="files_sort_largest">サイズ: 大きい順</string>
     <string name="files_sort_smallest">サイズ: 小さい順</string>
+
+    <!-- Weak-network UX (SOF-134, upstream #2802). -->
+    <string name="connection_offline">オフライン — ネットワーク接続を待っています</string>
+    <string name="chat_header_offline">オフライン</string>
+    <string name="chat_reconnecting_with_reason">再接続中（%1$s）… タップして再試行</string>
+    <string name="chat_syncing_latest_messages">最新のメッセージを同期中…</string>
+    <string name="chat_warning_sync_timeout">メッセージの同期がタイムアウトしました。接続を確認して再試行してください。</string>
+    <string name="chat_warning_network_error">ネットワークエラーによりメッセージを同期できませんでした。タップして再試行してください。</string>
+    <string name="chat_warning_refresh_tool_failed">一部のツール状態を更新できませんでした。タップして再試行してください。</string>
+    <string name="chat_warning_older_load_failed">過去のメッセージの読み込みに失敗しました。タップして再試行してください。</string>
+    <string name="chat_warning_sync_failed">メッセージの同期に失敗しました。タップして再試行してください。</string>
+    <string name="chat_attachment_uploading_percent">アップロード中 %1$d%%</string>
 </resources>

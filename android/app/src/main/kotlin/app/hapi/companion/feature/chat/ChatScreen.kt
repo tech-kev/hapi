@@ -86,6 +86,10 @@ import app.hapi.companion.feature.chat.quotes.QuoteChipsBar
 import app.hapi.companion.feature.chat.quotes.QuoteSink
 import app.hapi.companion.feature.chat.search.SessionSearchSheet
 import app.hapi.companion.feature.files.FolderGlyph
+import app.hapi.companion.feature.home.GlobalConnectionNotice
+import app.hapi.companion.feature.home.OfflineBanner
+import app.hapi.companion.feature.home.ReconnectingBanner
+import app.hapi.companion.feature.home.connectionFailureReasonText
 import app.hapi.companion.feature.sessions.DeleteSessionDialog
 import app.hapi.companion.feature.sessions.RenameSessionDialog
 import app.hapi.companion.feature.sessions.SessionExportDialog
@@ -98,7 +102,9 @@ import app.hapi.protocol.chat.ConversationOutlineItem
 import app.hapi.protocol.chat.VisibleChatBlock
 import app.hapi.protocol.chat.buildMessageMetadataLabels
 import app.hapi.protocol.chat.messageMetadataForBlock
+import app.hapi.data.sse.ConnectionFailure
 import java.io.File
+import java.util.Locale
 import kotlinx.coroutines.launch
 
 /** Pending camera capture across rotation/process death: uri + scratch path. */
@@ -137,6 +143,9 @@ internal fun ChatScreen(
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
     val foreground = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
     val reconnecting by viewModel.reconnecting.collectAsState()
+    val sessionOutage by viewModel.sessionOutageNotice.collectAsState()
+    val globalConnectionNotice by viewModel.globalConnectionNotice.collectAsState()
+    val isOffline = globalConnectionNotice is GlobalConnectionNotice.Offline
     val historyPaging by viewModel.historyPaging.collectAsState()
     val jumpToken by viewModel.jumpToken.collectAsState()
     val jumpingLatest by viewModel.jumpingLatest.collectAsState()
@@ -307,7 +316,16 @@ internal fun ChatScreen(
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.chat_back))
                     }
                 },
-                title = { ChatTitle(state.header, headerExtras, reconnecting, viewModel::retry) },
+                title = {
+                    ChatTitle(
+                        header = state.header,
+                        extras = headerExtras,
+                        reconnecting = reconnecting && !isOffline,
+                        isOffline = isOffline,
+                        disconnectFailure = sessionOutage?.failure,
+                        retry = viewModel::retry,
+                    )
+                },
                 actions = {
                     // Few icons (device feedback: four icons squeezed the
                     // title out) — search (SOF-68), gear for the frequent
@@ -495,6 +513,13 @@ internal fun ChatScreen(
                     .padding(padding)
                     .onSizeChanged { contentHeightPx = it.height },
             ) {
+                // Global pipe state: offline always shows; a global outage only
+                // while the session pipe is fine (its own state is in the title).
+                when (val notice = globalConnectionNotice) {
+                    GlobalConnectionNotice.Offline -> OfflineBanner()
+                    is GlobalConnectionNotice.Reconnecting -> if (!reconnecting) ReconnectingBanner(notice)
+                    else -> Unit
+                }
                 ScheduledStopChipHost(
                     controller = viewModel.scheduledStop,
                     onOpen = { scheduleStopOpen = true },
@@ -535,6 +560,17 @@ internal fun ChatScreen(
                     if (!state.loadFailed) state.warning?.let { warning ->
                         Box(Modifier.align(Alignment.TopCenter).padding(8.dp)) {
                             DegradedBanner(warning, viewModel::retry)
+                        }
+                    }
+                    if (
+                        !state.isInitialLoading &&
+                        !state.loadFailed &&
+                        state.isSyncingTail &&
+                        state.blocks.isNotEmpty() &&
+                        state.warning == null
+                    ) {
+                        Box(Modifier.align(Alignment.TopCenter).padding(top = 8.dp)) {
+                            SyncingTailPill()
                         }
                     }
                     // SOF-60: what became of the last stop.
@@ -947,7 +983,14 @@ internal fun muteDurationLabel(duration: ChatMute.Duration): Int = when (duratio
 }
 
 @Composable
-private fun ChatTitle(header: ChatHeaderUi, extras: ChatHeaderExtras, reconnecting: Boolean, retry: () -> Unit) {
+private fun ChatTitle(
+    header: ChatHeaderUi,
+    extras: ChatHeaderExtras,
+    reconnecting: Boolean,
+    isOffline: Boolean = false,
+    disconnectFailure: ConnectionFailure? = null,
+    retry: () -> Unit,
+) {
     Column(Modifier.heightIn(min = 48.dp).then(if (reconnecting) Modifier.clickable(onClick = retry) else Modifier),
         verticalArrangement = Arrangement.Center) {
         Text(header.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -968,16 +1011,72 @@ private fun ChatTitle(header: ChatHeaderUi, extras: ChatHeaderExtras, reconnecti
         } else {
             header.subtitle
         }
+        val subtitle = when {
+            isOffline -> stringResource(R.string.chat_header_offline)
+            reconnecting && disconnectFailure != null ->
+                stringResource(R.string.chat_reconnecting_with_reason, connectionFailureReasonText(disconnectFailure))
+            reconnecting -> stringResource(R.string.chat_reconnecting_retry)
+            else -> listOfNotNull(working, meta).joinToString(" · ")
+        }
         Text(
-            if (reconnecting) {
-                stringResource(R.string.chat_reconnecting_retry)
-            } else {
-                listOfNotNull(working, meta).joinToString(" · ")
-            },
+            subtitle,
             style = app.hapi.companion.ui.theme.HapiTypography.caption,
-            color = if (reconnecting) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            color = if (isOffline || reconnecting) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+/** Small pill over the transcript while the tail catches up (rows already shown). */
+@Composable
+private fun SyncingTailPill() {
+    Surface(
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(999.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        tonalElevation = 2.dp,
+        shadowElevation = 2.dp,
+        modifier = Modifier.testTag("chat-syncing-tail-pill"),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+        ) {
+            CircularProgressIndicator(
+                strokeWidth = 1.5.dp,
+                modifier = Modifier.size(12.dp),
+            )
+            Text(
+                text = stringResource(R.string.chat_syncing_latest_messages),
+                style = MaterialTheme.typography.labelSmall,
+            )
+        }
+    }
+}
+
+/**
+ * Maps raw English exception messages from `MessageWindowStore` into localized
+ * string resource ids so `DegradedBanner` never leaks raw socket exceptions.
+ */
+internal fun localizedWindowWarningRes(rawWarning: String): Int {
+    val lower = rawWarning.lowercase(Locale.ROOT)
+    return when {
+        "merged tool call" in lower -> R.string.chat_warning_refresh_tool_failed
+        "older messages" in lower || "history cursor" in lower -> R.string.chat_warning_older_load_failed
+        "timed out" in lower || "timeout" in lower || "no answer from the hub" in lower -> R.string.chat_warning_sync_timeout
+        "unable to resolve" in lower ||
+            "connection abort" in lower ||
+            "connection reset" in lower ||
+            "connection refused" in lower ||
+            "failed to connect" in lower ||
+            "network is unreachable" in lower ||
+            "unexpected end of stream" in lower ||
+            "broken pipe" in lower ||
+            "offline" in lower ||
+            "econn" in lower ||
+            "socket" in lower -> R.string.chat_warning_network_error
+        else -> R.string.chat_warning_sync_failed
     }
 }
 
@@ -990,7 +1089,7 @@ private fun DegradedBanner(warning: String, onRetry: () -> Unit) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = warning,
+                text = stringResource(localizedWindowWarningRes(warning)),
                 style = MaterialTheme.typography.labelMedium,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,

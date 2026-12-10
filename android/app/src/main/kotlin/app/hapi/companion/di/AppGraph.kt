@@ -183,6 +183,10 @@ class AppGraph(context: Context) {
      * there are no (or no longer) credentials.
      */
     private val pairingHttpClient: OkHttpClient = OkHttpClient.Builder()
+        .dns(app.hapi.data.net.Ipv4PreferredDns.INSTANCE)
+        // The login body carries the password: never follow a redirect.
+        .followRedirects(false)
+        .followSslRedirects(false)
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .build()
@@ -308,8 +312,16 @@ class AppGraph(context: Context) {
     /** Sequential by construction: only the [start] collector calls this. */
     private suspend fun swapActiveHub(activeHubUrl: String?) {
         val previous = mutableActiveHubGraph.value
+        // Flush debounced snapshots before close() cancels the hub scope. A
+        // failed read-state write stays dirty and close() retries it.
+        try {
+            previous?.lastSeenStore?.flushPersistence()
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+        }
+        previous?.messageWindows?.flush()
         previous?.close()
-        previous?.lastSeenStore?.flushPersistence()
         mutableActiveHubGraph.value = activeHubUrl?.let { hubUrl ->
             HubGraph(
                 hubUrl = hubUrl,
