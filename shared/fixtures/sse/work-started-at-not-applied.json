@@ -1,5 +1,5 @@
 {
-    "description": "Like activeTurnStartedAt, the hub-derived workStartedAt (start of the current work stretch, SOF-82) is list-cache only: applySessionDetailPatch never assigns it, so a patch carrying only it is a no-op and a mixed patch applies the other fields while workStartedAt keeps its cached value.",
+    "description": "Unlike activeTurnStartedAt, the hub-derived workStartedAt (start of the current work stretch, SOF-82) is list-cache only: applySessionDetailPatch never assigns it, so a patch carrying only it is a no-op and a mixed patch applies the other fields while workStartedAt keeps its cached value.",
     "expectedPatchResults": [
         "unchanged",
         "applied"

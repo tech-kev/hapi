@@ -34,7 +34,7 @@ data class VersionedValue<T>(
  *   an explicit wire `null` clears the target field while absence leaves it
  *   untouched.
  *
- * Note `activeTurnStartedAt`, `workStartedAt` and `scratchlistUpdatedAt` are carried but never
+ * Note `workStartedAt` and `scratchlistUpdatedAt` are carried but never
  * assigned by `applySessionDetailPatch` — replicating the reference client
  * (see `app.hapi.protocol.patch.SessionPatching`).
  */
