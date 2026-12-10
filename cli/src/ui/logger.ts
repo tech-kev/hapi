@@ -91,8 +91,11 @@ export class Logger {
     maxStringLength: number = 100,
     maxArrayLength: number = 10,
   ): void {
+    // Without DEBUG only the message line is logged; the formatted object
+    // (one per Claude message in remote mode) would bloat the log file.
     if (!process.env.DEBUG) {
-      this.debug(`In production, skipping message inspection`)
+      this.debug(message)
+      return
     }
 
     // Some of our messages are huge, but we still want to show them in the logs
@@ -133,7 +136,7 @@ export class Logger {
   
   info(message: string, ...args: unknown[]): void {
     this.logToConsole('info', '', message, ...args)
-    this.debug(message, args)
+    this.debug(message, ...args)
   }
   
   infoDeveloper(message: string, ...args: unknown[]): void {

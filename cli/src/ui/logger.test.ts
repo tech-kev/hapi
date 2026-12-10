@@ -85,3 +85,40 @@ describe('Logger size cap', () => {
         }
     })
 })
+
+// SOF-129 (upstream #2809): without DEBUG, debugLargeJson must not write the
+// formatted object, only the message line.
+describe('Logger debugLargeJson', () => {
+    let scratchDir: string
+    const savedDebug = process.env.DEBUG
+
+    afterEach(() => {
+        if (scratchDir) rmSync(scratchDir, { recursive: true, force: true })
+        if (savedDebug === undefined) delete process.env.DEBUG
+        else process.env.DEBUG = savedDebug
+    })
+
+    it('logs only the message line without DEBUG', () => {
+        delete process.env.DEBUG
+        scratchDir = mkdtempSync(join(tmpdir(), 'hapi-logger-test-'))
+        const logFilePath = join(scratchDir, 'test.log')
+        const logger = new Logger(logFilePath, 100 * 1024 * 1024)
+
+        logger.debugLargeJson('[test] big message', { payload: 'x'.repeat(50), nested: { marker: 'inner-field' } })
+
+        const contents = readFileSync(logFilePath, 'utf8')
+        expect(contents).toContain('[test] big message')
+        expect(contents).not.toContain('inner-field')
+    })
+
+    it('logs the truncated object with DEBUG', () => {
+        process.env.DEBUG = '1'
+        scratchDir = mkdtempSync(join(tmpdir(), 'hapi-logger-test-'))
+        const logFilePath = join(scratchDir, 'test.log')
+        const logger = new Logger(logFilePath, 100 * 1024 * 1024)
+
+        logger.debugLargeJson('[test] big message', { nested: { marker: 'inner-field' } })
+
+        expect(readFileSync(logFilePath, 'utf8')).toContain('inner-field')
+    })
+})
