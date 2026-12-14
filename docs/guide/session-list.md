@@ -138,7 +138,12 @@ matching rows.
 - **Sort and filter** in the list toolbar holds the rarely changed view
   choices: sort by last message (the default) or date created; **Active
   first** (on by default); show all sessions, active only, or archived only;
-  and **Unread only**. The currently open session stays visible. Choices are
+  **Unread only**; and transient lenses (**Needs you**, **Active now**,
+  **Working only**, **With drafts only**). **Needs you** lists every connected
+  session waiting on a permission or question across projects, with the count
+  shown next to the menu entry, and opens a waiting row directly at its pending
+  request (while a message-text search is active, the search match is opened
+  instead). The currently open session stays visible. Saved view choices are
   remembered locally, and a dot on the button marks a non-default view.
 - **Machine** filters can be applied when more than one machine is present:
   chips under the toolbar on wide screens, a filter button in the toolbar on

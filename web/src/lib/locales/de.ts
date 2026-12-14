@@ -212,6 +212,7 @@ export default {
   'sessions.view.unreadOnly': 'Nur ungelesene',
   'sessions.view.activeOnly': 'Gerade aktiv',
   'sessions.view.working': 'Nur arbeitende',
+  'sessions.view.needsYou': 'Wartet auf mich',
   'sessions.view.reset': 'Auf Standard zurücksetzen',
   'sessions.view.fueTitle': 'Neu: Sortieren & Filtern',
   'sessions.view.fueBody': 'Ändere die Sortierung, filtere nach Status oder zeige aktive/ungelesene Sessions zuerst. Deine Auswahl wird gespeichert.',
