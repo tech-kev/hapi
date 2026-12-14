@@ -154,6 +154,7 @@ The hub owner can enable one automatic retry after a transient Cursor model erro
 Typing a trigger character opens a suggestion list.
 
 - **`/` slash commands** — the agent's built-in commands plus user, project, and plugin commands the CLI discovers. Codex built-ins that HAPI cannot run remotely (for example `/review`, `/undo`, `/diff`) show a notice instead; use natural language or run them in the local Codex TUI.
+- **`@` session mentions** — mention another HAPI session. In the web app it becomes a chip linking to that session. On desktop you can also drag a session from the sidebar into the composer; the chip appears at the drop point.
 - **`@` file mentions** — Codex and Copilot sessions also list files from the session's working directory.
 - **`$` skills** — skills available to the session.
 

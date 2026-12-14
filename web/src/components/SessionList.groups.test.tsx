@@ -226,3 +226,22 @@ function openLeaderMenu() {
     fireEvent.mouseUp(row, { button: 2, clientX: 10, clientY: 10 })
     fireEvent.contextMenu(row, { clientX: 10, clientY: 10 })
 }
+
+describe('SessionList session drag', () => {
+    it('lets a session with a conversation be dragged as a mention', () => {
+        renderList([
+            makeSession({ id: 'chat', hasConversationContent: true, metadata: { path: PROJECT_PATH, name: 'Fix login' } }),
+            makeSession({ id: 'empty', active: true, metadata: { path: PROJECT_PATH, name: 'Empty stub' } }),
+        ])
+        expect(screen.getByRole('button', { name: /Empty stub/ })).toHaveAttribute('draggable', 'false')
+
+        const row = screen.getByRole('button', { name: /Fix login/ })
+        expect(row).toHaveAttribute('draggable', 'true')
+        const setData = vi.fn()
+        fireEvent.dragStart(row, { dataTransfer: { setData } })
+        expect(setData).toHaveBeenCalledWith(
+            'application/x-hapi-session-mention',
+            JSON.stringify({ id: 'chat', title: 'Fix login' })
+        )
+    })
+})
