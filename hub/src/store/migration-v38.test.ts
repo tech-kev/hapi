@@ -65,3 +65,60 @@ it('adds preferences_json to fcm_devices when upgrading a v37 database', () => {
         rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
     }
 })
+
+function planUsesUninvokedLocalIndex(db: Database): boolean {
+    const plan = db.prepare(`
+        EXPLAIN QUERY PLAN
+        SELECT * FROM messages
+        WHERE session_id = ? AND invoked_at IS NULL AND local_id IS NOT NULL
+        ORDER BY seq ASC
+    `).all('s') as Array<{ detail: string }>
+    return plan.some((row) => row.detail.includes('idx_messages_uninvoked_local'))
+}
+
+function userVersion(db: Database): number {
+    return (db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version
+}
+
+// Upstream #2342: the partial index is unversioned, so it must appear on a
+// fresh database, after an upgrade, and on a database already at the current
+// schema version that never had it. `null` stands for the current version.
+it.each([
+    ['v26', 26],
+    ['v37', 37],
+    ['v38', 38],
+    ['v40', 40],
+    ['current-version', null],
+] as const)('indexes the uninvoked-local-message lookup on a fresh database and on reopening a %s database without it', (_label, version) => {
+    const dir = mkdtempSync(join(tmpdir(), 'hapi-uninvoked-local-index-'))
+    const log = spyOn(console, 'log').mockImplementation(() => {})
+    try {
+        const path = join(dir, 'hub.db')
+        const fresh = new Store(path)
+        let schemaVersion: number
+        try {
+            const db = (fresh as unknown as { db: Database }).db
+            schemaVersion = userVersion(db)
+            expect(planUsesUninvokedLocalIndex(db)).toBe(true)
+        } finally {
+            fresh.close()
+        }
+
+        const legacy = new Database(path)
+        legacy.exec(`DROP INDEX idx_messages_uninvoked_local; PRAGMA user_version = ${version ?? schemaVersion};`)
+        legacy.close()
+
+        const reopened = new Store(path)
+        try {
+            const db = (reopened as unknown as { db: Database }).db
+            expect(userVersion(db)).toBe(schemaVersion)
+            expect(planUsesUninvokedLocalIndex(db)).toBe(true)
+        } finally {
+            reopened.close()
+        }
+    } finally {
+        log.mockRestore()
+        Bun.gc(true)
+        rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+    }
+})
