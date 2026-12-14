@@ -68,6 +68,8 @@ Upstream: `tiann/hapi`. Basis ist Commit `310bc538` (lokaler Tag `base-upstream`
 - [x] SOF-119 (Senden planen: bei vollem Weekly-Limit dessen Reset als Reset-Zeitpunkt, App und Web); Release `v0.37.1-kev.6` (`a3b9a39c`, Run `release` grün), von Kevin nach Prod promotet (gemeldet 2026-12-10); SOF-119 auf „Done“
 - [x] Upstream-Sichtung 2026-12-10 (tiann/hapi bis `f19bab0f`, 0.37.3, offene Issues/PRs): SOF-128 bis 135 ohne 134-Ersatz-URLs auf Dev, „Bereit zum Testen“ (siehe Abschnitt „Upstream-Sichtung 2026-12-10“)
 - [ ] Release `v0.37.1-kev.7` (`e15615e7`, Run `release` 48645298528 grün, Binary + beide APKs) mit SOF-128 bis 135; auf Dev gebaut, `hapi-promote --dry-run` ok; wartet auf Promote durch Kevin
+- [x] Runde 2026-12-14: SOF-144 bis 150, 152, 154, 156 auf Dev, „Bereit zum Testen“; SOF-143 „Declined“ (schon mit SOF-57 drin); Claude Code 2.1.347 auf Dev (siehe Abschnitt „Runde 2026-12-14“)
+- [ ] Claude Code 2.1.347 nach Prod: `scripts/claude-version.sh promote 2.1.347` (Kevin)
 
 ## Baseline (Stufe 0.1, 2026-12-04)
 
@@ -121,6 +123,7 @@ Baseline-Fehlschläge insgesamt: **hub 1, web 8**. Für G2 zählen nur Fehlschl�
 
 | Stufe | G1 | G2 | G3/G4 | G5 | G6 | G7 |
 |---|---|---|---|---|---|---|
+| Runde 2026-12-14 (SOF-144 bis 156), Claude Code 2.1.347 | grün | hub 0 (1851 ok), cli 0 (2064 ok), shared 0 (423 ok), web 8 Baseline | `0.37.1-kev.7 (3f6860e9029e, clean)` auf Dev, Health ok | 7/7 (vor und nach dem Deploy, beide mit 2.1.347) | n/a (kein Android-Code) | unverändert |
 | Upstream-Sichtung (SOF-128 bis 135) | grün | hub 0 (1846 ok), cli 0 (2060 ok), shared 0 (423 ok), web 8 Baseline | `0.37.1-kev.6 (47be6b982083, clean)` auf Dev, Health ok | 7/7 | `android` (Run 48640258143, nach Fix `47789ac6`: fehlendes `cachedDetailIds`) + `ci` (Run 48640258236) grün | unverändert |
 | Release kev.6 (SOF-119) | grün | web 8 Baseline + 1 Flake (`shiki-loader`); hub/cli/shared unverändert, nicht neu gelaufen | `0.37.1-kev.6 (a3b9a39cc231, clean, tag v0.37.1-kev.6)` auf Dev, Health ok, `hapi-promote --dry-run` ok | 7/7 | `android` (Run 48141623618, 2. Versuch nach Maven-Download-Fehler) + `ci` (Run 48141623578) grün | unverändert |
 | Release kev.5 (SOF-92, 112 bis 114) | grün | hub 0 (1846 ok), cli 0 (2055 ok), shared 0 (423 ok), web 8 Baseline | `0.37.1-kev.5 (5a578226d46c, clean)` auf Dev, Health ok | 7/7 | `android` (Run 47893963301) + `ci` (Run 47896385070) grün | unverändert |
@@ -344,6 +347,19 @@ Umsetzung der ersten zwölf Einträge unter SOF-14 (Workflow siehe `CLAUDE.md`):
 - **SOF-134:** Android-Härtung für schwaches Netz aus `286fc66d` von Hand portiert: HTTP/2-Ping, abgestufte Call-Timeouts (an den Web-Client angelehnt), Pool-Eviction bei Netzwechsel/Hintergrund, VisibilityReporter ohne Leck, gedrosseltes `/read-state`, GapResyncQueue, entprellte Snapshots, Offline-Banner, Upload-Fortschritt, Auto-Retry beim Kaltstart, IPv4 zuerst im DNS. Bewusst weggelassen: Ersatz-URLs pro Hub (`HubEndpointRouter`) und der gemeinsame Terminal-Client. Die Web-/Hub-Gegenstücke (#2758, #2759, #2760, #2804, #2805) sind upstream noch offen.
 - **SOF-135:** CLI-Tests nutzen pro Lauf eine eigene `/tmp/hapi-test-config-<zufall>.json` (`c7a28cc6`).
 - Bewusst nicht übernommen: `agentTitlePolicy` name-once (`f19bab0f`, widerspricht der Titel-Regel), Android-Features für andere Agenten, Peers/Bots/Gruppen, iOS. Kandidaten für später, sobald upstream gemerged: PR #2806 (beantwortete Anfragen nicht bei jedem State-Update mitschicken) und #2782 (weniger Re-Renders im Chat).
+
+**Runde 2026-12-14 (Upstream-Ports, parallel in drei Worktrees):**
+- **Claude Code 2.1.347** auf Dev (Prod bleibt 2.1.283 bis zum Promote). Modellkatalog: neue Zeilen `fable` (Fable 5.2), Sonnet 5.5, Haiku 5.5; ältere Versionen markiert die CLI jetzt mit `overflow: true`. Unsere Familien-Heuristik (Web `getClaudeModelChoices`, App `claudeCatalogModelOptions`) teilt genauso auf, daher keine Code-Änderung. Live über `/api/machines/:id/claude-models` geprüft (der Runner cacht den Katalog 5 Minuten). Changelog 2.1.283→2.1.347 durchgesehen: stream-json schickt zusätzlich `keep_alive`-Zeilen (der SDK-Parser ignoriert unbekannte Typen), `--allowedTools` übergeben wir schon als eine Komma-Liste, Bash-Befehle mit `$`/Klammern fragen im SDK jetzt nach Berechtigung (nur bei nicht-YOLO-Sessions spürbar).
+- **SOF-143:** schon mit SOF-57 (`78e9720f`) drin, „Declined“.
+- **SOF-144:** `childStarted: false` wird bei Spawn-Fehlern weitergereicht; der Hub löscht dann den vorab angelegten Session-Stub (#2781).
+- **SOF-145:** Importliste aus dem Claude-Verlauf liest Transkripte gestreamt, ohne Zod pro Zeile (#2899).
+- **SOF-146:** Teilindex `idx_messages_uninvoked_local` bei jedem Start per `CREATE INDEX IF NOT EXISTS`, ohne neue Schema-Version (#2342).
+- **SOF-147/154:** Scroll-Anker wird innerhalb einer Nachricht wiederverwendet (#2884); Sub-Pixel-Hochscrollen springt nicht mehr ans Ende (PR #2940, upstream noch offen).
+- **SOF-149/150:** FUE-Punkte pulsieren dreimal (#2904); „Als gelesen markieren“-Icon 18 px (#2790).
+- **SOF-148:** Projektvorschau behält die neuesten Sessions, „Einklappen“ bleibt nach teilweisem Aufklappen (#2894).
+- **SOF-156:** Filter „Wartet auf mich“ mit Anzahl (PR #2787 ohne Gruppen-Teil, upstream noch offen). Wie „Gerade aktiv“ nur für die laufende Ansicht, nicht im Einstellungs-Sync. Nur Web.
+- **SOF-152:** Sessions aus der Seitenleiste in den Composer ziehen (Desktop, #1418).
+- Weiter „Warten auf Upstream“ (PRs am 2026-12-14 alle noch offen): SOF-153 (#2913), 155 (#2882), 157 (#2780), 158 (#2782), 159 (#2758, #2759, #2760, #2804, #2805).
 
 **SOF-52 Globale Anweisungen (2026-12-05):** Test auf Dev: Hub-Anweisungen über den Systemprompt erreichen Subagents nicht (die bekommen nur `CLAUDE.md`), und eine geleerte `CLAUDE.md` fehlt laufenden Sessions ab dem nächsten `/compact` oder `/clear`. Entscheidung (Kevin): `~/.claude/CLAUDE.md` bleibt die einzige Quelle der globalen Anweisungen und wird per Chat oder Terminal bearbeitet. Der Hub hängt keinen globalen `systemPrompt` mehr an (ein gespeicherter Wert bleibt in `settings.json`, wird aber ignoriert); Einstellungen → Allgemein → Anweisungen zeigt die Datei nur an, gelesen vom Runner per RPC `read-claude-instructions` (der Prod-Hub läuft als `hapi` und kommt nicht an `/home/kevin`). Anweisungen pro Ordner bleiben.
 
