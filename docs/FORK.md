@@ -71,7 +71,7 @@ Upstream: `tiann/hapi`. Basis ist Commit `310bc538` (lokaler Tag `base-upstream`
 - [x] Runde 2026-12-14: SOF-144 bis 150, 152, 154, 156 auf Dev, „Bereit zum Testen“; SOF-143 „Declined“ (schon mit SOF-57 drin); Claude Code 2.1.347 auf Dev (siehe Abschnitt „Runde 2026-12-14“)
 - [x] Release `v0.37.1-kev.8` (`364dd705`, Run `release` 49424077114 grün, Binary + beide APKs) mit SOF-144 bis 150, 152, 154, 156; auf Dev gebaut, `hapi-promote --dry-run` ok; SOF-152/156 per Playwright gegen Dev geprüft (Drop erzeugt den Chip, Filter im Menü); ersetzt durch kev.9 (nicht promotet)
 - [x] SOF-160 (Chat scrollt nicht zuverlässig mit, Web und App) auf Dev, „Bereit zum Testen“ (siehe Abschnitt „SOF-160“)
-- [ ] Release `v0.37.1-kev.9` (`cfe85400`, Run `release` 50118217219 grün, Binary + beide APKs) mit kev.8-Inhalt plus SOF-160; auf Dev gebaut, `hapi-promote --dry-run` ok; wartet auf Promote durch Kevin
+- [x] Release `v0.37.1-kev.9` (`cfe85400`, Run `release` 50118217219 grün, Binary + beide APKs) mit kev.8-Inhalt plus SOF-160; von Kevin am 2026-12-17 nach Prod promotet und getestet; SOF-144 bis 150, 152, 154, 156, 160 auf „Fertig“
 - [ ] Claude Code 2.1.347 nach Prod: `scripts/claude-version.sh promote 2.1.347` (Kevin)
 
 ## Baseline (Stufe 0.1, 2026-12-04)
