@@ -34,6 +34,10 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
@@ -115,7 +119,12 @@ internal fun ChatTranscript(
     // overwrites a saved history position on navigation/activity recreation.
     var followsTail by readingState::followsTail
     var consumedJumpToken by rememberSaveable(state.sessionId) { mutableLongStateOf(0) }
-    var correctingTail by remember(state.sessionId) { mutableStateOf(false) }
+    // SOF-160: only the reader's own upward drag/fling ends following.
+    val readerScroll = remember(state.sessionId, listState, readingState) {
+        ReaderScrollConnection(listState, readingState)
+    }
+    val currentReaderScroll by rememberUpdatedState(readerScroll)
+    val endTolerance = with(density) { 2.dp.roundToPx() }
     var renderedHistoryVersion by remember(state.sessionId) { mutableLongStateOf(-1) }
     var renderedMessagesVersion by remember(state.sessionId) { mutableLongStateOf(-1) }
     val currentRows by rememberUpdatedState(rows)
@@ -131,7 +140,6 @@ internal fun ChatTranscript(
     LaunchedEffect(state.sessionId, listState) {
         var lastVersion = -1L
         var lastDisplayedRevision: Long? = null
-        var readerWasScrolling = false
         var previousIDs = emptySet<String>()
         var previousVisibleHeight = 0
         var lastReadingDemand: Pair<Boolean, Boolean>? = null
@@ -156,6 +164,15 @@ internal fun ChatTranscript(
                 if (distance > height) break
             }
             val short = !listState.canScrollBackward && !listState.canScrollForward
+            val last = info.visibleItemsInfo.lastOrNull()
+            val toEnd = TranscriptFollow.distanceToEnd(
+                lastIndex = info.totalItemsCount - 1,
+                lastVisibleIndex = last?.index,
+                lastVisibleOffset = last?.offset ?: 0,
+                lastVisibleSize = last?.size ?: 0,
+                viewportEndOffset = info.viewportEndOffset,
+                afterContentPadding = info.afterContentPadding,
+            )
             LayoutReport(
                 version = currentState.historyVersion,
                 readRevision = currentState.readThroughRevision.takeIf { isForeground &&
@@ -166,8 +183,9 @@ internal fun ChatTranscript(
                 short = short,
                 nearTop = !listState.canScrollBackward || distance <= height,
                 atBottom = !listState.canScrollForward,
+                atEnd = TranscriptFollow.isAtEnd(listState.canScrollForward, toEnd, endTolerance),
                 scrolling = listState.isScrollInProgress,
-                ownScroll = correctingTail,
+                readerScrolled = currentReaderScroll.scrolled,
                 following = followsTail,
                 ids = currentIDs,
                 visibleHeight = info.visibleItemsInfo.sumOf { it.size },
@@ -177,12 +195,14 @@ internal fun ChatTranscript(
                 lastDisplayedRevision = null
             }
             if (!report.matches) return@collect
-            if (report.scrolling && !report.ownScroll) {
-                readerWasScrolling = true
-                followsTail = false
-            } else if (!report.scrolling && readerWasScrolling) {
-                followsTail = report.atBottom
-                readerWasScrolling = false
+            // SOF-160: any scroll used to end following here, and only an
+            // exact bottom at gesture end restored it, so a touch while Claude
+            // was writing (the row grows under the finger) lost the tail.
+            // Now ReaderScrollConnection ends it on an upward scroll only;
+            // settling at the end resumes it.
+            if (report.readerScrolled && !report.scrolling) {
+                currentReaderScroll.scrolled = false
+                followsTail = TranscriptFollow.afterReaderSettled(followsTail, report.atEnd)
             }
             val demand = followsTail to (report.short || (!followsTail && report.nearTop))
             if (demand != lastReadingDemand) {
@@ -205,15 +225,10 @@ internal fun ChatTranscript(
         }
     }
 
-    LaunchedEffect(isDragged) {
-        if (isDragged) {
-            followsTail = false
-            // Publish history mode at gesture start, before a live update can
-            // use tail-mode trimming while the reader is moving away.
-            // snapshotFlow observes followsTail and reports actual demand;
-            // do not cancel a valid near-top load on every new finger-down.
-        }
-    }
+    // An upward drag leaves the tail at its first delta (ReaderScrollConnection),
+    // which still publishes history mode at gesture start, before a live update
+    // can use tail-mode trimming while the reader is moving away. A touch, a
+    // tap or a drag toward newer rows no longer leaves the tail (SOF-160).
     LaunchedEffect(state.sessionId, jumpToken) {
         if (jumpToken > 0 && jumpToken != consumedJumpToken) followsTail = true
         // Tokens are scoped to the ViewModel; it may restart at zero after
@@ -243,20 +258,24 @@ internal fun ChatTranscript(
                 )
             }
         }.collectLatest { tail ->
-            if (tail == null || tail.lastIndex == 0 || tail.viewportHeight == 0 ||
-                tail.itemCount != tail.lastIndex + 1 || (!tail.canScrollForward && tail.lastHeight != null)) return@collectLatest
+            if (tail == null || !TranscriptFollow.needsTailCorrection(
+                    following = followsTail,
+                    readerDragging = isDragged,
+                    lastIndex = tail.lastIndex,
+                    itemCount = tail.itemCount,
+                    viewportHeight = tail.viewportHeight,
+                    lastRowLaidOut = tail.lastHeight != null,
+                    canScrollForward = tail.canScrollForward,
+                )) return@collectLatest
             // Geometry notifications can arrive during placement. Queue the
             // correction outside that pass; scrollToItem forces remeasurement.
             withContext(Dispatchers.Main) {
                 if (!followsTail || isDragged) return@withContext
-                correctingTail = true
-                try {
-                    // Includes the fixed history header. The large offset
-                    // clamps to the end even for a multi-screen last message.
-                    listState.scrollToItem(tail.lastIndex, Int.MAX_VALUE)
-                } finally {
-                    correctingTail = false
-                }
+                // Includes the fixed history header. The large offset
+                // clamps to the end even for a multi-screen last message.
+                // scrollToItem bypasses nested scrolling, so it never reads
+                // as the reader's own scroll.
+                listState.scrollToItem(tail.lastIndex, Int.MAX_VALUE)
             }
         }
     }
@@ -276,7 +295,9 @@ internal fun ChatTranscript(
     Box(modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize().testTag("chat-transcript").layout { measurable, constraints ->
+            // Left of the list's own scrollable: a nested-scroll parent that
+            // sees the reader's drags and flings before the list consumes them.
+            modifier = Modifier.fillMaxSize().testTag("chat-transcript").nestedScroll(readerScroll).layout { measurable, constraints ->
                 // A same-key page can still resize rows. Reading the version
                 // here forces a measure/placement pass even for a hidden-only
                 // page; acknowledging composition alone is too early.
@@ -376,12 +397,39 @@ private data class LayoutReport(
     val short: Boolean,
     val nearTop: Boolean,
     val atBottom: Boolean,
+    /** [atBottom] with a small tolerance; decides whether a settled reader scroll resumes following. */
+    val atEnd: Boolean,
     val scrolling: Boolean,
-    val ownScroll: Boolean,
+    val readerScrolled: Boolean,
     val following: Boolean,
     val ids: Set<String>,
     val visibleHeight: Int,
 )
+
+/**
+ * The reader's own drags and flings, observed as nested pre-scroll of the
+ * transcript (SOF-160). scrollToItem, animated jumps and the tail correction
+ * bypass nested scrolling, so programmatic scrolls never end following.
+ */
+private class ReaderScrollConnection(
+    private val listState: LazyListState,
+    private val readingState: TranscriptReadingState,
+) : NestedScrollConnection {
+    /** The reader scrolled since the list last settled. */
+    var scrolled by mutableStateOf(false)
+
+    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+        if (available.y != 0f) {
+            if (!scrolled) scrolled = true
+            readingState.followsTail = TranscriptFollow.afterReaderScroll(
+                following = readingState.followsTail,
+                deltaY = available.y,
+                canScrollBackward = listState.canScrollBackward,
+            )
+        }
+        return Offset.Zero
+    }
+}
 
 private data class TailLayout(
     val lastIndex: Int,

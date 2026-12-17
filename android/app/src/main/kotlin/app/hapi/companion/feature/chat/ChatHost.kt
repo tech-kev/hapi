@@ -108,7 +108,11 @@ internal fun ChatHost(
     }
 
     fun pauseReading() {
-        reading.followsTail = false
+        // The reading intent survives the detour (SOF-160): a reader who left
+        // at the end returns to the end, one who was browsing history returns
+        // to the remembered position. beginInspection keeps the window in
+        // history mode while covered; the returning transcript republishes
+        // its demand and switches back to tail mode when following.
         viewModel.beginInspection()
         latestKeyboard?.hide()
     }

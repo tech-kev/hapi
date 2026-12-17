@@ -21,7 +21,9 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.ui.theme.HapiTheme
@@ -186,6 +188,58 @@ class ChatTranscriptTest {
         assertFollowing()
         compose.runOnIdle { viewportHeight.value = 360.dp }
         assertFollowing()
+    }
+
+    private fun growLastRow(messagesVersion: Long) {
+        compose.runOnIdle {
+            val last = state.value.blocks.last() as AgentTextBlock
+            val text = last.text + "\n\n" + "Claude keeps writing. ".repeat(60)
+            markdown.prepare(setOf(text))
+            state.value = state.value.copy(
+                blocks = state.value.blocks.dropLast(1) + AgentTextBlock(
+                    id = last.id, localId = null, createdAt = last.createdAt, invokedAt = last.invokedAt,
+                    text = text, meta = null,
+                ), messagesVersion = messagesVersion,
+            )
+        }
+        compose.waitForIdle()
+    }
+
+    private fun assertAtLiveEnd() {
+        compose.waitForIdle()
+        compose.runOnIdle { assertTrue("Live tail must remain visible", !list.canScrollForward) }
+        assertEquals(true, viewportReports.get().last())
+    }
+
+    // SOF-160: a finger on the list while Claude writes used to end following,
+    // because the row grew under the finger and the gesture did not end at
+    // the exact bottom.
+    @Test fun touchWhileTheLiveRowGrowsKeepsFollowing() {
+        mount(rows(0..39))
+        assertAtLiveEnd()
+        compose.onNodeWithTag("chat-transcript").performTouchInput {
+            down(center)
+            moveBy(Offset(0f, -300f))
+        }
+        growLastRow(messagesVersion = 1)
+        compose.onNodeWithTag("chat-transcript").performTouchInput { up() }
+        assertAtLiveEnd()
+        growLastRow(messagesVersion = 2)
+        assertAtLiveEnd()
+    }
+
+    @Test fun onlyTheReadersUpwardScrollEndsFollowingAndReachingTheEndResumes() {
+        mount(rows(0..39))
+        browse(20, 0)
+        assertEquals(false, viewportReports.get().last())
+        growLastRow(messagesVersion = 1)
+        compose.runOnIdle { assertTrue("History reader must not be pulled down", list.canScrollForward) }
+        compose.runOnIdle { scope.launch { list.scrollToItem(state.value.blocks.size - 1) } }
+        compose.waitForIdle()
+        compose.onNodeWithTag("chat-transcript").performTouchInput { swipeUp(durationMillis = 200) }
+        assertAtLiveEnd()
+        growLastRow(messagesVersion = 2)
+        assertAtLiveEnd()
     }
 
     private fun mountWithGroupSummary(restoration: StateRestorationTester? = null): ToolGroupBlock {
