@@ -33,7 +33,9 @@ vi.mock('@assistant-ui/react', async (importOriginal) => {
     }
 })
 
-import { HappyThread } from '@/components/AssistantChat/HappyThread'
+import { CHAT_TAKE_VIEWPORT_EVENT, HappyThread } from '@/components/AssistantChat/HappyThread'
+import { peekChatScroll, rememberChatScroll } from '@/components/AssistantChat/chatScrollMemory'
+import { useOptionalHappyChatContext } from '@/components/AssistantChat/context'
 import type { ApiClient } from '@/api/client'
 import type { OlderLoadOutcome } from '@/lib/message-window-store'
 import { queryKeys } from '@/lib/query-keys'
@@ -43,15 +45,28 @@ const originalScrollTo = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 
 const originalScrollIntoView = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView')
 const originalResizeObserver = Object.getOwnPropertyDescriptor(globalThis, 'ResizeObserver')
 let resizeCallbacks: Array<() => void> = []
+let resizeObservers: Array<{ targets: Set<Element>; fire: () => void }> = []
 
 class TestResizeObserver {
+    private readonly entry: { targets: Set<Element>; fire: () => void }
+
     constructor(callback: ResizeObserverCallback) {
-        resizeCallbacks.push(() => callback([], this as unknown as ResizeObserver))
+        this.entry = { targets: new Set(), fire: () => callback([], this as unknown as ResizeObserver) }
+        resizeCallbacks.push(this.entry.fire)
+        resizeObservers.push(this.entry)
     }
 
-    observe() {}
+    observe(target: Element) {
+        this.entry.targets.add(target)
+    }
 
     disconnect() {}
+}
+
+function fireResizeOf(target: Element) {
+    for (const observer of resizeObservers) {
+        if (observer.targets.has(target)) observer.fire()
+    }
 }
 
 function renderThread(
@@ -116,6 +131,7 @@ function renderThread(
 beforeEach(() => {
     vi.useFakeTimers()
     resizeCallbacks = []
+    resizeObservers = []
     Object.defineProperty(globalThis, 'ResizeObserver', {
         configurable: true,
         value: TestResizeObserver
@@ -234,11 +250,14 @@ describe('mobile initial scroll settling', () => {
         fireEvent.scroll(viewport)
         expect(queryByRole('button', { name: /scroll to bottom/i })).toBeNull()
 
+        // A reader's scroll always comes with input; here a touch pan (SOF-160).
+        fireEvent.touchStart(viewport)
         viewport.scrollTop = 600
         fireEvent.scroll(viewport)
         expect(queryByRole('button', { name: /scroll to bottom/i })).not.toBeNull()
         viewport.scrollTop = 400
         fireEvent.scroll(viewport)
+        fireEvent.touchEnd(viewport)
         expect(queryByRole('button', { name: /scroll to bottom/i })).not.toBeNull()
 
         viewport.scrollTop = 702
@@ -568,8 +587,10 @@ describe('explicit tail scrolling', () => {
             vi.advanceTimersByTime(1_800)
         })
 
+        fireEvent.touchStart(viewport)
         viewport.scrollTop = 400
         fireEvent.scroll(viewport)
+        fireEvent.touchEnd(viewport)
         expect(onViewModeChange).toHaveBeenLastCalledWith('history')
 
         Object.defineProperty(viewport, 'scrollTo', {
@@ -619,8 +640,10 @@ describe('width reflow', () => {
         second.getBoundingClientRect = () => rect(firstHeight() - viewport.scrollTop, 400)
 
         // Read in history: message "b" sits 50px below the viewport top.
+        fireEvent.touchStart(viewport)
         viewport.scrollTop = 350
         fireEvent.scroll(viewport)
+        fireEvent.touchEnd(viewport)
         act(() => {
             vi.advanceTimersByTime(20)
             for (const callback of resizeCallbacks) callback()
@@ -662,8 +685,10 @@ describe('width reflow inside a long message', () => {
         second.getBoundingClientRect = () => rect(firstHeight() - viewport.scrollTop, 400)
 
         // 700px into "a" (70% of it).
+        fireEvent.touchStart(viewport)
         viewport.scrollTop = 700
         fireEvent.scroll(viewport)
+        fireEvent.touchEnd(viewport)
         act(() => {
             vi.advanceTimersByTime(20)
             for (const callback of resizeCallbacks) callback()
@@ -701,8 +726,10 @@ describe('width reflow inside a long message', () => {
         first.getBoundingClientRect = () => rect(-viewport.scrollTop, heights[width]!)
         second.getBoundingClientRect = () => rect(heights[width]! - viewport.scrollTop, 400)
 
+        fireEvent.touchStart(viewport)
         viewport.scrollTop = 350
         fireEvent.scroll(viewport)
+        fireEvent.touchEnd(viewport)
         act(() => {
             vi.advanceTimersByTime(20)
             for (const callback of resizeCallbacks) callback()
@@ -1298,6 +1325,154 @@ describe('tail following survives layout-driven movement', () => {
 
         expect(viewport.scrollTop).toBe(832)
         expect(onViewModeChange).not.toHaveBeenCalledWith('history')
+    })
+
+    // SOF-160: the live row gives way to the final message, the chat
+    // shrinks by a whole answer (scrollTop is clamped) and grows back before
+    // the scroll event runs. That upward event is no reader scroll.
+    it('keeps following when a layout jump clamps scrollTop before the scroll event', () => {
+        const { viewport, onViewModeChange, queryByRole } = renderThread()
+        act(() => {
+            vi.advanceTimersByTime(3_000)
+        })
+        expect(viewport.scrollTop).toBe(702)
+
+        viewport.scrollTop = 200
+        Object.defineProperty(viewport, 'scrollHeight', { configurable: true, value: 1_300 })
+        fireEvent.scroll(viewport)
+
+        expect(viewport.scrollTop).toBe(770)
+        expect(onViewModeChange).not.toHaveBeenCalledWith('history')
+        expect(queryByRole('button', { name: /scroll to bottom/i })).toBeNull()
+
+        Object.defineProperty(viewport, 'scrollHeight', { configurable: true, value: 1_500 })
+        act(() => {
+            for (const callback of resizeCallbacks) callback()
+        })
+        expect(viewport.scrollTop).toBe(970)
+    })
+
+    it('does not remember a mid-chat position after such a layout jump', () => {
+        rememberChatScroll('mobile-scroll-session', null)
+        searchTargetTestState.renderMessages = () => <div id="hapi-message-session:a">a</div>
+        const { viewport, container, unmount } = renderThread()
+        act(() => {
+            vi.advanceTimersByTime(3_000)
+        })
+        const message = container.querySelector<HTMLElement>('[id="hapi-message-session:a"]')!
+        viewport.getBoundingClientRect = () => ({ top: 0, bottom: 530 }) as DOMRect
+        message.getBoundingClientRect = () => ({ top: -100, bottom: 400 }) as DOMRect
+
+        viewport.scrollTop = 200
+        Object.defineProperty(viewport, 'scrollHeight', { configurable: true, value: 1_300 })
+        fireEvent.scroll(viewport)
+        act(() => {
+            vi.advanceTimersByTime(200)
+        })
+        unmount()
+
+        expect(peekChatScroll('mobile-scroll-session')).toBeNull()
+    })
+
+    it('still ends tail-follow when the reader scrolls up by touch, wheel or keyboard', () => {
+        for (const gesture of ['touch', 'wheel', 'keyboard'] as const) {
+            const { viewport, onViewModeChange, unmount } = renderThread(vi.fn())
+            act(() => {
+                vi.advanceTimersByTime(3_000)
+            })
+            if (gesture === 'touch') fireEvent.touchStart(viewport)
+            if (gesture === 'wheel') fireEvent.wheel(viewport, { deltaY: -120 })
+            if (gesture === 'keyboard') fireEvent.keyDown(viewport, { key: 'PageUp' })
+            viewport.scrollTop = 300
+            fireEvent.scroll(viewport)
+
+            expect(viewport.scrollTop).toBe(300)
+            expect(onViewModeChange).toHaveBeenLastCalledWith('history')
+            unmount()
+        }
+    })
+
+    it('lets an explicit jump from outside the viewport leave the tail', () => {
+        const { viewport, onViewModeChange } = renderThread()
+        act(() => {
+            vi.advanceTimersByTime(3_000)
+        })
+        viewport.dispatchEvent(new Event(CHAT_TAKE_VIEWPORT_EVENT))
+        viewport.scrollTop = 250
+        fireEvent.scroll(viewport)
+
+        expect(viewport.scrollTop).toBe(250)
+        expect(onViewModeChange).toHaveBeenLastCalledWith('history')
+
+        // Content keeps streaming below; the reader stays at the jump target.
+        Object.defineProperty(viewport, 'scrollHeight', { configurable: true, value: 1_400 })
+        act(() => {
+            for (const callback of resizeCallbacks) callback()
+        })
+        expect(viewport.scrollTop).toBe(250)
+    })
+
+    // A tap on a finished reasoning panel that is not scrolled to its own
+    // end reports "nested panel does not follow" and paused the chat's
+    // tail-follow, although the chat itself never moved.
+    it('keeps following new content after a nested panel paused tail-follow while the chat sat at the end', () => {
+        let setNestedFollow: ((followLatest: boolean) => void) | undefined
+        function NestedPanelProbe() {
+            setNestedFollow = useOptionalHappyChatContext()?.onNestedScrollFollowChange
+            return null
+        }
+        searchTargetTestState.renderMessages = () => <NestedPanelProbe />
+        const { viewport, onViewModeChange } = renderThread()
+        act(() => {
+            vi.advanceTimersByTime(3_000)
+        })
+        expect(viewport.scrollTop).toBe(702)
+
+        act(() => {
+            setNestedFollow?.(false)
+        })
+        Object.defineProperty(viewport, 'scrollHeight', { configurable: true, value: 1_400 })
+        act(() => {
+            for (const callback of resizeCallbacks) callback()
+        })
+
+        expect(viewport.scrollTop).toBe(870)
+        expect(onViewModeChange).not.toHaveBeenCalledWith('history')
+    })
+
+    it('re-pins the tail when the viewport gets shorter without a scroll event', () => {
+        const { viewport, onViewModeChange } = renderThread()
+        act(() => {
+            vi.advanceTimersByTime(3_000)
+        })
+        expect(viewport.scrollTop).toBe(702)
+
+        // The composer grows (or the keyboard opens): scrollTop stays, the
+        // newest lines slide below the visible area, no scroll event fires.
+        Object.defineProperty(viewport, 'clientHeight', { configurable: true, value: 400 })
+        act(() => {
+            fireResizeOf(viewport)
+        })
+
+        expect(viewport.scrollTop).toBe(832)
+        expect(onViewModeChange).not.toHaveBeenCalledWith('history')
+    })
+
+    it('does not pull a reader who scrolled away back to the end when content grows', () => {
+        const { viewport } = renderThread()
+        act(() => {
+            vi.advanceTimersByTime(3_000)
+        })
+        fireEvent.touchStart(viewport)
+        viewport.scrollTop = 300
+        fireEvent.scroll(viewport)
+        fireEvent.touchEnd(viewport)
+
+        Object.defineProperty(viewport, 'scrollHeight', { configurable: true, value: 1_400 })
+        act(() => {
+            for (const callback of resizeCallbacks) callback()
+        })
+        expect(viewport.scrollTop).toBe(300)
     })
 })
 
@@ -1948,6 +2123,7 @@ describe('HappyThread gentle upward scroll', () => {
 
         // Simulate gentle 0.5px-per-frame upward trackpad scroll past MANUAL_SCROLL_EPSILON_PX (1px) and AUTO_SCROLL_RESUME_THRESHOLD_PX (48px)
         for (let step = 0; step < 120; step += 1) {
+            fireEvent.wheel(viewport, { deltaY: -0.5 })
             currentScrollTop -= 0.5
             act(() => {
                 viewport.dispatchEvent(new Event('scroll'))
@@ -2026,6 +2202,7 @@ describe('HappyThread gentle upward scroll', () => {
 
         // Scroll up to 900, then scroll down to 952.5 (47.5px from bottom, within 48px threshold)
         // so tail-follow resumes with baseline 952.5.
+        fireEvent.wheel(viewport, { deltaY: -100 })
         currentScrollTop = 900
         act(() => {
             viewport.dispatchEvent(new Event('scroll'))
@@ -2039,6 +2216,7 @@ describe('HappyThread gentle upward scroll', () => {
         // Reverse upward by two 0.5px steps -> 951.5 (48.5px from bottom, 1.0px accumulated)
         // and then continue upward; must not snap back to 1000.
         for (let step = 0; step < 10; step += 1) {
+            fireEvent.wheel(viewport, { deltaY: -0.5 })
             currentScrollTop -= 0.5
             act(() => {
                 viewport.dispatchEvent(new Event('scroll'))

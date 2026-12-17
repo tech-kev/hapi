@@ -16,6 +16,8 @@ import {
     UriConfirmProvider,
 } from '@/components/assistant-ui/markdown-text'
 
+const STREAM_HANDOFF_MAX_MS = 2000
+
 function StreamingMarkdown(props: { text: string; className?: string }) {
     // The text present at mount (late join, reconnect, reopening the chat)
     // shows at once, like hydrated history. Growth after that uses
@@ -94,9 +96,34 @@ export const AssistantStreamRow = memo(function AssistantStreamRow(props: {
     visible: boolean
     /** Concise view hides reasoning, so the live reasoning stays hidden too. */
     hideReasoning?: boolean
+    /**
+     * SOF-160: messages version the thread has rendered. The snapshot is
+     * dropped when its final message is ingested, but the thread renders
+     * that message only a render (or a long markdown pass) later. Keep the
+     * last snapshot until the rendered version moves on, so the chat never
+     * shrinks by a whole answer and jumps back to where it started.
+     */
+    renderedMessagesVersion?: number
 }) {
     const { t } = useTranslation()
-    const stream = useAssistantStream(props.sessionId)
+    const liveStream = useAssistantStream(props.sessionId)
+    const [previousStream, setPreviousStream] = useState(liveStream)
+    const [handoff, setHandoff] = useState<{ stream: AssistantStream; version: number } | null>(null)
+    if (liveStream !== previousStream) {
+        setPreviousStream(liveStream)
+        setHandoff(!liveStream && previousStream && props.renderedMessagesVersion !== undefined
+            ? { stream: previousStream, version: props.renderedMessagesVersion }
+            : null)
+    }
+    const holding = !liveStream && handoff !== null && handoff.version === props.renderedMessagesVersion
+    useEffect(() => {
+        if (!holding) return
+        // The final row may never come (stream cleared on reconnect or
+        // invalidation): do not keep stale text around.
+        const timer = window.setTimeout(() => setHandoff(null), STREAM_HANDOFF_MAX_MS)
+        return () => window.clearTimeout(timer)
+    }, [holding])
+    const stream = liveStream ?? (holding ? handoff.stream : null)
     if (!props.visible || !stream || !stream.text) return null
     if (stream.kind === 'reasoning' && props.hideReasoning) return null
 

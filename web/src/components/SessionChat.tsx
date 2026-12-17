@@ -41,7 +41,7 @@ import { createSerialAsyncQueue } from '@/lib/serialAsyncQueue'
 import { HappyComposer, type ComposerSendError } from '@/components/AssistantChat/HappyComposer'
 import type { PendingSchedule } from '@/components/AssistantChat/ScheduleTimePicker'
 import { resolvePendingSchedule } from '@/components/AssistantChat/ScheduleTimePicker'
-import { HappyThread } from '@/components/AssistantChat/HappyThread'
+import { HappyThread, scrollChatTargetIntoView } from '@/components/AssistantChat/HappyThread'
 import { QueuedMessagesBar } from '@/components/AssistantChat/QueuedMessagesBar'
 import { SessionTasksBar } from '@/components/AssistantChat/SessionTasksBar'
 import { SessionTaskHistory } from '@/components/AssistantChat/SessionTaskHistory'
@@ -880,7 +880,8 @@ function SessionChatInner(props: SessionChatProps) {
     const [activeQuoteId, setActiveQuoteId] = useState<string | null>(null)
     const handleQuoteJump = useCallback((quote: Quote) => {
         // The source may have been paged out of the message window; then do nothing.
-        document.getElementById(quote.messageId)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+        const target = document.getElementById(quote.messageId)
+        if (target) scrollChatTargetIntoView(target, { block: 'center', behavior: 'smooth' })
     }, [])
     const addQuote = composerQuotes.add
     const clearQuotes = composerQuotes.clear

@@ -207,7 +207,26 @@ const TOP_PULL_TRIGGER_PX = 64
 // run after its bounded retry budget is exhausted.
 const WHEEL_GESTURE_GAP_MS = 250
 const POINTER_CANCEL_INTENT_WINDOW_MS = 750
+// A finger lifted at the end of an upward pan can still be followed by its
+// first scroll events (momentum). Keep the touch counted as reader intent
+// briefly after touchend/touchcancel.
+const TOUCH_END_INTENT_WINDOW_MS = 750
 const UPWARD_SCROLL_KEYS = new Set(['ArrowUp', 'PageUp', 'Home'])
+// Keys that scroll the chat or move focus (which scrolls it into view).
+const READER_SCROLL_KEYS = new Set(['ArrowUp', 'PageUp', 'Home', ' ', 'Tab'])
+const READER_KEY_INTENT_WINDOW_MS = 1000
+
+/**
+ * SOF-160: an explicit jump inside the chat (quote source, …) started from
+ * outside the viewport. Dispatch this on the chat viewport before scrolling so
+ * tail-follow treats the jump as the reader's choice, not as layout churn.
+ */
+export const CHAT_TAKE_VIEWPORT_EVENT = 'hapi:chat-take-viewport'
+
+export function scrollChatTargetIntoView(target: HTMLElement, options: ScrollIntoViewOptions): void {
+    target.closest('.chat-scroll-y')?.dispatchEvent(new Event(CHAT_TAKE_VIEWPORT_EVENT))
+    target.scrollIntoView(options)
+}
 
 export function getPullToLoadState(distancePx: number): PullToLoadState {
     if (distancePx >= TOP_PULL_TRIGGER_PX) {
@@ -980,6 +999,10 @@ export function HappyThread(props: {
     const onViewModeChangeRef = useRef(props.onViewModeChange)
     const forceScrollTokenRef = useRef(props.forceScrollToken)
     const lastScrollTopRef = useRef(0)
+    // SOF-160: distance to the end as of the last scroll event or pin, i.e.
+    // before content that grew since then. Content growth fires no scroll
+    // event, so this tells a resize observer whether the reader sat at the end.
+    const bottomGapRef = useRef(0)
     const sessionIdRef = useRef(props.sessionId)
     const userCancelledInitialTailRef = useRef(false)
     const initialTargetMessageIdRef = useRef(Boolean(props.initialTargetMessageId?.trim()))
@@ -1417,6 +1440,12 @@ export function HappyThread(props: {
         let lastWheelAt = 0
         let wheelIntentUntil = 0
         let wheelLatched = false
+        let readerTouchActive = false
+        let readerPointerActive = false
+        let readerInputUntil = 0
+        const markReaderInput = (windowMs: number) => {
+            readerInputUntil = Math.max(readerInputUntil, Date.now() + windowMs)
+        }
 
         const cancelSearchRecentering = () => {
             for (const timer of searchTargetScrollTimersRef.current) {
@@ -1432,6 +1461,15 @@ export function HappyThread(props: {
                 || keyboardResumeActive
                 || wheelIntentUntil >= Date.now()
             )
+        }
+
+        // SOF-160: any scroll input of the reader inside the chat, including
+        // nested panels whose scrolling chains to the chat. Only used to tell
+        // a reader's upward scroll from layout churn.
+        const hasReaderScrollInput = (): boolean => {
+            return readerTouchActive
+                || readerPointerActive
+                || readerInputUntil >= Date.now()
         }
 
         const consumeExplicitUpwardIntent = (intent: ScrollIntent): boolean => {
@@ -1453,6 +1491,12 @@ export function HappyThread(props: {
             return false
         }
 
+        const pinToTail = () => {
+            viewport.scrollTo({ top: viewport.scrollHeight, behavior: 'instant' })
+            lastScrollTopRef.current = viewport.scrollTop
+            bottomGapRef.current = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight
+        }
+
         const handleScroll = () => {
             if (viewport.scrollTop > lastScrollTopRef.current) {
                 keyboardResumeActive = false
@@ -1463,6 +1507,7 @@ export function HappyThread(props: {
                 clientHeight: viewport.clientHeight,
                 previousScrollTop: lastScrollTopRef.current
             })
+            bottomGapRef.current = intent.distanceFromBottom
             // Keep the high-water mark across sub-epsilon (<=1px) upward steps so
             // gentle 120Hz trackpad or fractional Retina scrolls accumulate until
             // they exceed MANUAL_SCROLL_EPSILON_PX.
@@ -1535,11 +1580,35 @@ export function HappyThread(props: {
                         && !hasBlockingScrollRestore()
                         && !intent.isNearBottom
                     ) {
-                        viewport.scrollTo({ top: viewport.scrollHeight, behavior: 'instant' })
-                        lastScrollTopRef.current = viewport.scrollTop
+                        pinToTail()
                     }
                 }
                 return
+            }
+
+            // SOF-160: only the reader ends tail-follow. An upward scroll
+            // without wheel/touch/keyboard/pointer input is layout churn:
+            // content that shrank and grew again before the scroll event
+            // (the live row giving way to the final message, a collapsing
+            // card) clamps scrollTop and reports a big distance to the end.
+            if (
+                intent.isScrollingUp
+                && !hadExplicitUpwardIntent
+                && !hasReaderScrollInput()
+                && !searchTargetHistoryLockRef.current
+                && !hasBlockingScrollRestore()
+            ) {
+                if (tailScrollInProgressRef.current) {
+                    // The resize observer keeps the smooth jump on target.
+                    return
+                }
+                if (autoScrollEnabledRef.current && atBottomRef.current) {
+                    setShowScrollToBottom(false)
+                    if (!intent.isNearBottom) {
+                        pinToTail()
+                    }
+                    return
+                }
             }
 
             // Scroll position is the source of truth. The loader controller
@@ -1570,8 +1639,7 @@ export function HappyThread(props: {
                 setAutoScrollMode(true)
                 setAtBottomMode(true)
                 if (!intent.isNearBottom) {
-                    viewport.scrollTo({ top: viewport.scrollHeight, behavior: 'instant' })
-                    lastScrollTopRef.current = viewport.scrollTop
+                    pinToTail()
                 }
                 return
             }
@@ -1789,6 +1857,43 @@ export function HappyThread(props: {
             updatePullToLoadState('idle')
         }
 
+        // SOF-160 reader input, nested panels included (their scrolling
+        // chains to the chat once they reach their edge).
+        const handleReaderWheel = (event: WheelEvent) => {
+            if (event.deltaY < 0) markReaderInput(WHEEL_GESTURE_GAP_MS)
+        }
+        const handleReaderTouchStart = () => {
+            readerTouchActive = true
+        }
+        const handleReaderTouchEnd = () => {
+            readerTouchActive = false
+            markReaderInput(TOUCH_END_INTENT_WINDOW_MS)
+        }
+        const handleReaderPointerDown = (event: PointerEvent) => {
+            if (
+                (event.target instanceof Node && viewport.contains(event.target))
+                || isInsideViewport(event.clientX, event.clientY)
+            ) {
+                readerPointerActive = true
+            }
+        }
+        const handleReaderPointerUp = () => {
+            if (!readerPointerActive) return
+            readerPointerActive = false
+            markReaderInput(POINTER_CANCEL_INTENT_WINDOW_MS)
+        }
+        const handleReaderKeyDown = (event: KeyboardEvent) => {
+            const target = event.target
+            if (
+                target instanceof HTMLInputElement
+                || target instanceof HTMLTextAreaElement
+                || (target instanceof HTMLElement && target.isContentEditable)
+            ) {
+                return
+            }
+            if (READER_SCROLL_KEYS.has(event.key)) markReaderInput(READER_KEY_INTENT_WINDOW_MS)
+        }
+
         const clearKeyboardIntent = () => {
             keyboardResumeActive = false
         }
@@ -1818,7 +1923,35 @@ export function HappyThread(props: {
         window.addEventListener('pointercancel', handlePointerCancel, { passive: true })
         window.addEventListener('blur', clearPointerIntent)
         window.addEventListener('blur', clearKeyboardIntent)
+        const handleTakeViewport = () => {
+            initialScrollDeadlineRef.current = 0
+            clearInitialScrollTimers()
+            userCancelledInitialTailRef.current = true
+            autoScrollEnabledRef.current = false
+            // The jump has not moved yet; do not resume at the old end.
+            bottomGapRef.current = Number.POSITIVE_INFINITY
+        }
+        viewport.addEventListener(CHAT_TAKE_VIEWPORT_EVENT, handleTakeViewport)
+        viewport.addEventListener('wheel', handleReaderWheel, { capture: true, passive: true })
+        viewport.addEventListener('touchstart', handleReaderTouchStart, { capture: true, passive: true })
+        viewport.addEventListener('touchend', handleReaderTouchEnd, { capture: true, passive: true })
+        viewport.addEventListener('touchcancel', handleReaderTouchEnd, { capture: true, passive: true })
+        viewport.addEventListener('keydown', handleReaderKeyDown, { capture: true })
+        window.addEventListener('pointerdown', handleReaderPointerDown, { capture: true, passive: true })
+        window.addEventListener('pointerup', handleReaderPointerUp, { passive: true })
+        window.addEventListener('pointercancel', handleReaderPointerUp, { passive: true })
+        window.addEventListener('blur', handleReaderPointerUp)
         return () => {
+            viewport.removeEventListener(CHAT_TAKE_VIEWPORT_EVENT, handleTakeViewport)
+            viewport.removeEventListener('wheel', handleReaderWheel, true)
+            viewport.removeEventListener('touchstart', handleReaderTouchStart, true)
+            viewport.removeEventListener('touchend', handleReaderTouchEnd, true)
+            viewport.removeEventListener('touchcancel', handleReaderTouchEnd, true)
+            viewport.removeEventListener('keydown', handleReaderKeyDown, true)
+            window.removeEventListener('pointerdown', handleReaderPointerDown, true)
+            window.removeEventListener('pointerup', handleReaderPointerUp)
+            window.removeEventListener('pointercancel', handleReaderPointerUp)
+            window.removeEventListener('blur', handleReaderPointerUp)
             viewport.removeEventListener('scroll', handleScroll)
             viewport.removeEventListener('scrollend', handleScrollEnd)
             viewport.removeEventListener('focusout', clearKeyboardIntent)
@@ -1846,6 +1979,7 @@ export function HappyThread(props: {
         if (viewport) {
             viewport.scrollTo({ top: viewport.scrollHeight, behavior: 'instant' })
             lastScrollTopRef.current = viewport.scrollTop
+            bottomGapRef.current = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight
             checkVisibleReceipt()
         }
     }, [checkVisibleReceipt])
@@ -1928,6 +2062,7 @@ export function HappyThread(props: {
         autoScrollEnabledRef.current = true
         tailScrollInProgressRef.current = false
         lastScrollTopRef.current = viewportRef.current?.scrollTop ?? 0
+        bottomGapRef.current = 0
         atBottomRef.current = true
         if (hasInitialSearchTarget) {
             autoScrollEnabledRef.current = false
@@ -2008,6 +2143,7 @@ export function HappyThread(props: {
             onViewModeChangeRef.current('history')
             setShowScrollToBottom(true)
             lastScrollTopRef.current = restoreViewport.scrollTop
+            bottomGapRef.current = restoreViewport.scrollHeight - restoreViewport.scrollTop - restoreViewport.clientHeight
             initialScrollDeadlineRef.current = 0
             clearInitialScrollTimers()
             return
@@ -2668,6 +2804,7 @@ export function HappyThread(props: {
         if (target) {
             target.scrollIntoView({ block: 'start', behavior: 'smooth' })
             autoScrollEnabledRef.current = false
+            bottomGapRef.current = Number.POSITIVE_INFINITY
         }
         props.onOutlineItemClick?.(item)
         props.onOutlineOpenChange(false)
@@ -2682,6 +2819,7 @@ export function HappyThread(props: {
         clearInitialScrollTimers()
         userCancelledInitialTailRef.current = true
         autoScrollEnabledRef.current = false
+        bottomGapRef.current = Number.POSITIVE_INFINITY
     }, [clearInitialScrollTimers])
 
     const findMessageRow = useCallback((elementId: string): HTMLElement | null => {
@@ -2887,6 +3025,24 @@ export function HappyThread(props: {
         }
 
         const observer = new ResizeObserver(() => {
+            // SOF-160: a reader who sat at the very end when the content
+            // changed is at the end, however tail-follow got paused (a tap
+            // on a nested reasoning panel, a scroll event that raced a
+            // content jump). Growth fires no scroll event, so the gap of the
+            // last scroll event or pin still describes the moment before.
+            if (
+                !tailScrollInProgressRef.current
+                && !(autoScrollEnabledRef.current && atBottomRef.current)
+                && bottomGapRef.current <= AUTO_SCROLL_RESUME_THRESHOLD_PX
+                && !searchTargetHistoryLockRef.current
+                && !hasBlockingScrollRestore()
+            ) {
+                autoScrollEnabledRef.current = true
+                if (!atBottomRef.current) {
+                    atBottomRef.current = true
+                    onViewModeChangeRef.current('tail')
+                }
+            }
             // Message DOM can grow after messagesVersion commits (assistant-ui
             // updates its external runtime in an effect, then markdown/tool
             // content may resize). Keep a smooth tail jump aligned with the
@@ -2919,6 +3075,11 @@ export function HappyThread(props: {
             }
         })
         observer.observe(content)
+        // SOF-160: a shorter viewport (composer grows, attachments or queued
+        // messages appear, mobile keyboard) hides the newest lines without
+        // moving scrollTop, so no scroll event re-pins the tail.
+        const viewport = viewportRef.current
+        if (viewport) observer.observe(viewport)
         return () => observer.disconnect()
     }, [
         scrollToBottomInstant,
@@ -3282,6 +3443,7 @@ export function HappyThread(props: {
                                 sessionId={props.sessionId}
                                 visible={props.session.active && !showSkeleton && !props.hasMoreNewerMessages}
                                 hideReasoning={props.conciseView}
+                                renderedMessagesVersion={appliedMessagesVersion}
                             />
                             {props.quotes && props.quotes.length > 0 ? (
                                 // Outside .happy-thread-messages so the markers

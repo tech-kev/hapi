@@ -1,5 +1,5 @@
 import { act, render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { I18nProvider } from '@/lib/i18n-context'
 import { resetAssistantStreamsForTests, setAssistantStream } from '@/lib/assistant-stream-store'
 import { AssistantStreamRow } from './AssistantStreamRow'
@@ -42,6 +42,48 @@ describe('AssistantStreamRow', () => {
 
         act(() => setAssistantStream('s1', null))
         expect(screen.queryByTestId('assistant-stream-row')).toBeNull()
+    })
+
+    // SOF-160: the snapshot is dropped when its final message is ingested,
+    // but the thread renders that message later. Without a hand-off the chat
+    // loses a whole answer's height for that moment and jumps.
+    it('keeps the last snapshot until the thread has rendered the final message', () => {
+        const { rerender } = render(
+            <I18nProvider>
+                <AssistantStreamRow sessionId="s1" visible renderedMessagesVersion={4} />
+            </I18nProvider>
+        )
+        act(() => setAssistantStream('s1', text('Die ganze Antwort')))
+        act(() => setAssistantStream('s1', null))
+        expect(screen.getByTestId('assistant-stream-row').textContent).toContain('Die ganze Antwort')
+
+        rerender(
+            <I18nProvider>
+                <AssistantStreamRow sessionId="s1" visible renderedMessagesVersion={5} />
+            </I18nProvider>
+        )
+        expect(screen.queryByTestId('assistant-stream-row')).toBeNull()
+    })
+
+    it('drops a held snapshot when no final message renders', () => {
+        vi.useFakeTimers()
+        try {
+            render(
+                <I18nProvider>
+                    <AssistantStreamRow sessionId="s1" visible renderedMessagesVersion={4} />
+                </I18nProvider>
+            )
+            act(() => setAssistantStream('s1', text('Abgebrochen')))
+            act(() => setAssistantStream('s1', null))
+            expect(screen.getByTestId('assistant-stream-row')).not.toBeNull()
+
+            act(() => {
+                vi.advanceTimersByTime(2_000)
+            })
+            expect(screen.queryByTestId('assistant-stream-row')).toBeNull()
+        } finally {
+            vi.useRealTimers()
+        }
     })
 
     it('stays hidden while the session is not live', () => {
