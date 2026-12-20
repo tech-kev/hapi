@@ -126,6 +126,7 @@ Baseline-Fehlschläge insgesamt: **hub 1, web 8**. Für G2 zählen nur Fehlschl�
 
 | Stufe | G1 | G2 | G3/G4 | G5 | G6 | G7 |
 |---|---|---|---|---|---|---|
+| SOF-165 (`hapi task`, MCP `session_task`) | grün | hub 0 (1853 ok), cli 0 (2083 ok), parity 50/50 (Goldens: `--allowedTools` um `session_task` ergänzt); shared/web unverändert, nicht neu gelaufen | `0.37.1-kev.9 (3b1567bb71f9, clean)` auf Dev, Health ok | 7/7, dazu Erinnerungs-Test auf Dev (MCP-Add, CLI add/list/rm, archivierte Session wird geweckt) | n/a (kein Android-Code) | unverändert |
 | SOF-160 (Mitscrollen Web + App), Release kev.9 | grün | web 8 Baseline (4824 ok); hub/cli/shared unverändert, nicht neu gelaufen | `0.37.1-kev.9 (cfe8540052bd, clean, tag v0.37.1-kev.9)` auf Dev, Health ok, `hapi-promote --dry-run` ok | 7/7 | `android` (Run 50116753168) + `ci` (Run 50116753150) grün, `release` (Run 50118217219) grün | unverändert |
 | Runde 2026-12-14 (SOF-144 bis 156), Claude Code 2.1.347 | grün | hub 0 (1851 ok), cli 0 (2064 ok), shared 0 (423 ok), web 8 Baseline | `0.37.1-kev.7 (3f6860e9029e, clean)` auf Dev, Health ok | 7/7 (vor und nach dem Deploy, beide mit 2.1.347) | n/a (kein Android-Code) | unverändert |
 | Upstream-Sichtung (SOF-128 bis 135) | grün | hub 0 (1846 ok), cli 0 (2060 ok), shared 0 (423 ok), web 8 Baseline | `0.37.1-kev.6 (47be6b982083, clean)` auf Dev, Health ok | 7/7 | `android` (Run 48640258143, nach Fix `47789ac6`: fehlendes `cachedDetailIds`) + `ci` (Run 48640258236) grün | unverändert |
