@@ -28,6 +28,7 @@ import { internalErrorResponse } from '../internalError'
 import type { WebAppEnv } from '../middleware/auth'
 import { registerSessionJobRoutes } from './sessions'
 import { createActivityRoutes } from './activity'
+import { createSessionTaskRoutes } from './sessionTasks'
 
 const bearerSchema = z.string().regex(/^Bearer\s+(.+)$/i)
 
@@ -230,6 +231,8 @@ export function createCliRoutes(getSyncEngine: () => SyncEngine | null, store?: 
     })
     const bridge = new Hono<WebAppEnv>()
     registerSessionJobRoutes(bridge, getSyncEngine)
+    // SOF-165: `hapi task` / MCP `session_task` (reminders the agent sets for itself).
+    bridge.route('/', createSessionTaskRoutes(getSyncEngine))
     if (store) {
         bridge.route('/', createActivityRoutes(store))
     }

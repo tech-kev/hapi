@@ -24,6 +24,7 @@ Commands:
   hapi setup                 Create or change the hub admin account
   hapi doctor                Run diagnostics and troubleshooting
   hapi job                   Attach long-running work to a session
+  hapi task                  Durable reminders and scheduled prompts on a session
   hapi link-pr               Link a GitHub pull request to a session
   hapi usage [--json]        When agents were working, across machines
 

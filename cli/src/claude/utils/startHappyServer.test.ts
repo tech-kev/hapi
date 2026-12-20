@@ -130,6 +130,7 @@ describe('startHappyServer skill_lookup', () => {
             'display_media',
             'display_video',
             'session_job',
+            'session_task',
             'session_waiting',
         ])
     })
@@ -299,12 +300,14 @@ describe('startHappyServer skill_lookup', () => {
             'display_media',
             'session_job',
             'session_waiting',
+            'session_task',
         ])
         expect(tools.tools.map((tool) => tool.name).sort()).toEqual([
             'display_image',
             'display_media',
             'display_video',
             'session_job',
+            'session_task',
             'session_waiting',
         ])
     })

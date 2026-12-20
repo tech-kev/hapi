@@ -34,6 +34,7 @@ const commandMap = new Map<string, () => Promise<CommandDefinition>>([
     ['setup', async () => (await import('./setup')).setupCommand],
     ['link-pr', async () => (await import('./linkPr')).linkPrCommand],
     ['job', async () => (await import('./job')).jobCommand],
+    ['task', async () => (await import('./task')).taskCommand],
     ['usage', async () => (await import('./usage')).usageCommand]
 ])
 

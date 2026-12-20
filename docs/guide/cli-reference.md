@@ -256,6 +256,29 @@ hapi job list <session>
 fails. See [Session-attached jobs](./session-jobs.md) for when to attach a job,
 which session id to use, and every flag.
 
+### `hapi task`
+
+Sets durable reminders and scheduled prompts on a session. They are the same
+repeat tasks as in the composer's clock panel (see
+[Repeat and queue](./composer.md#repeat-and-queue-session-tasks)): the hub
+stores them, resumes the session when one is due (also an archived one) and
+sends the text as a prompt. Unlike Claude Code's `CronCreate`, they survive
+hub, runner and machine restarts; they go only when the session is deleted.
+
+```bash
+hapi task add <session> --at <time> --text <prompt>                 # one-shot reminder
+hapi task add <session> --every <interval> [--at <time>] [--times N] --text <prompt>
+hapi task list <session>
+hapi task rm <session> <task-id>
+```
+
+`<time>` is a duration from now (`+3d`, `2h`, `90m`), a local timestamp
+(`2026-12-27T09:00`) or epoch ms. `<interval>` runs from `1m` to `30d`. A
+one-shot reminder is a repeat task with a single run and is deleted after it
+went out. Agents use `"$HAPI_SESSION_ID"` for their own session, or the MCP
+tool `session_task` (`add`, `list`, `remove`), which only reaches the own
+session.
+
 ## Setup and diagnostics
 
 ### `hapi auth`

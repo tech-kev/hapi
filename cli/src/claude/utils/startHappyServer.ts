@@ -41,6 +41,13 @@ import {
     sessionWaitingInputSchema,
     type SessionWaitingToolArgs,
 } from "@/modules/sessionWaiting/sessionWaitingMcp";
+import {
+    SESSION_TASK_TOOL_DESCRIPTION,
+    SESSION_TASK_TOOL_NAME,
+    handleSessionTaskTool,
+    sessionTaskInputSchema,
+    type SessionTaskToolArgs,
+} from "@/modules/sessionTask/sessionTaskMcp";
 
 export type HapiMcpToolName =
     | 'change_title'
@@ -50,6 +57,7 @@ export type HapiMcpToolName =
     | 'display_media'
     | 'session_job'
     | 'session_waiting'
+    | 'session_task'
     | 'skill_lookup';
 
 type StartHappyServerOptions = {
@@ -473,6 +481,19 @@ function createHapiMcpServer(
         };
     });
 
+    registerTool(SESSION_TASK_TOOL_NAME, {
+        description: SESSION_TASK_TOOL_DESCRIPTION,
+        title: 'Session Reminder / Scheduled Prompt',
+        inputSchema: sessionTaskInputSchema,
+    }, async (args: SessionTaskToolArgs) => {
+        logger.debug('[hapiMCP] session_task:', args.action);
+        const result = await handleSessionTaskTool(args, client.sessionId);
+        return {
+            content: [{ type: 'text' as const, text: result.text }],
+            isError: result.isError,
+        };
+    });
+
     if (skillLookup) {
         registerTool('skill_lookup', {
             description: 'Load a HAPI skill by exact name. When a user message starts with $name, call this tool with that name before acting.',
@@ -550,6 +571,7 @@ export async function startHappyServer(client: ApiSessionClient, options: StartH
     }
     if (includeTool(SESSION_JOB_TOOL_NAME)) toolNames.push(SESSION_JOB_TOOL_NAME);
     if (includeTool(SESSION_WAITING_TOOL_NAME)) toolNames.push(SESSION_WAITING_TOOL_NAME);
+    if (includeTool(SESSION_TASK_TOOL_NAME)) toolNames.push(SESSION_TASK_TOOL_NAME);
     if (options.skillLookup && includeTool('skill_lookup')) toolNames.push('skill_lookup');
     if (toolNames.length === 0) {
         throw new Error('startHappyServer requires at least one enabled tool');

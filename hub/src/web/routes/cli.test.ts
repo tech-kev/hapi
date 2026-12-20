@@ -507,3 +507,62 @@ describe('cli HTTP gzip compression', () => {
         expect(await refusedRes.json()).toEqual({ messages })
     })
 })
+
+describe('cli session tasks (SOF-165)', () => {
+    function taskEngine() {
+        const created: Array<{ sessionId: string; body: unknown }> = []
+        const deleted: string[] = []
+        const engine: Partial<SyncEngine> = {
+            resolveSessionAccess: ((id: string, namespace: string) => {
+                if (id !== 'session-1') return { ok: false, reason: 'not-found' }
+                if (namespace !== 'default') return { ok: false, reason: 'access-denied' }
+                return { ok: true, sessionId: id, session: { id, namespace } }
+            }) as never,
+            listSessionTasks: (() => []) as never,
+            createSessionTask: ((sessionId: string, body: unknown) => {
+                created.push({ sessionId, body })
+                return { ok: true, task: { id: 'task-1', sessionId } }
+            }) as never,
+            deleteSessionTask: (async (_sessionId: string, taskId: string) => {
+                deleted.push(taskId)
+                return { ok: true, prompt: 'none' }
+            }) as never
+        }
+        return { engine, created, deleted }
+    }
+
+    it('lets the CLI token list, create and delete tasks of its session', async () => {
+        const { engine, created, deleted } = taskEngine()
+        const app = createApp(engine)
+
+        const list = await app.request('/cli/sessions/session-1/tasks', { headers: authHeaders() })
+        expect(list.status).toBe(200)
+        expect(await list.json()).toEqual({ tasks: [] })
+
+        const body = { kind: 'repeat', text: 'Erinnerung', intervalMs: 86_400_000, startAt: Date.now() + 3_600_000, maxRuns: 1 }
+        const create = await app.request('/cli/sessions/session-1/tasks', {
+            method: 'POST',
+            headers: { ...authHeaders(), 'content-type': 'application/json' },
+            body: JSON.stringify(body)
+        })
+        expect(create.status).toBe(201)
+        expect(created).toEqual([{ sessionId: 'session-1', body }])
+
+        const remove = await app.request('/cli/sessions/session-1/tasks/task-1', { method: 'DELETE', headers: authHeaders() })
+        expect(remove.status).toBe(200)
+        expect(deleted).toEqual(['task-1'])
+    })
+
+    it('rejects a missing or wrong token and unknown sessions', async () => {
+        const { engine } = taskEngine()
+        const app = createApp(engine)
+        const noToken = await app.request('/cli/sessions/session-1/tasks')
+        expect(noToken.status).toBe(401)
+        const wrongToken = await app.request('/cli/sessions/session-1/tasks', {
+            headers: { authorization: 'Bearer other-token' }
+        })
+        expect(wrongToken.status).toBe(401)
+        const unknown = await app.request('/cli/sessions/session-2/tasks', { headers: authHeaders() })
+        expect(unknown.status).toBe(404)
+    })
+})

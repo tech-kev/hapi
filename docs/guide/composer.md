@@ -101,6 +101,7 @@ Rules the hub follows:
 - When Claude reported the usage limit, or the last quota check shows a used-up window, runs wait until the reset (plus 2 minutes).
 - Tasks are stored in the hub's database: they survive a hub restart, follow a session that is resumed under a new id, and are deleted with their session.
 - Turns started by a task notify like any other turn; muted sessions and folders stay quiet.
+- The agent can set repeat tasks on its own session too, e.g. a reminder you asked for: CLI [`hapi task`](./cli-reference.md#hapi-task) or MCP tool `session_task`. They show up in the same task bar.
 
 The **task bar** above the queued-message bar lists the session's tasks with schedule, progress, next prompt and status. Per task: **Pause/Resume** (pausing withdraws a prompt that is still waiting, a resumed queue sends it again), **Run now**, **Edit** and **Delete** (asks first). **History** in the clock panel shows what the tasks did: prompts sent and when the agent took them, skipped slots and runs that could not go out. A session holds at most 20 active tasks. The Android app has the same modes in its clock panel (with History), the same task bar above the composer (Edit opens a dialog there) and the same limits.
 
