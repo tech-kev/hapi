@@ -51,23 +51,20 @@ import java.time.ZoneId
  * The schedule panel (B-M16b, web `ScheduleTimePicker.tsx` twin): Relative /
  * Specific tabs; Relative = the exact web preset set (`+5m/+30m/+1h/+4h`,
  * labels unlocalized like the web) in a 2×2 grid with the active preset
- * highlighted; Specific = date + time fields (the web's single
- * `datetime-local` box, minute resolution, split for touch keyboards) with
- * the 30 s-grace / 7-day validation, error shown red and cleared on edit,
- * Submit disabled while empty — the web's exact submit gating.
+ * highlighted; Specific = date + time pickers (the web's single
+ * `datetime-local` box, minute resolution) with the 30 s-grace / 7-day
+ * validation, error shown red and cleared on edit, Submit disabled while
+ * empty — the web's exact submit gating.
  *
  * web 同构/分歧:
  * - 分歧 (placement): the web anchors a fixed panel above the clock button
  *   (bottom sheet on touch viewports); Android renders it above the input
  *   card like the slash/mention dropdowns, the composer's popup precedent.
  * - 分歧 (entry): the web's single `datetime-local` box relies on browser
- *   affordances for the `YYYY-MM-DDTHH:mm` shape; Android splits it into two
- *   digit-keyboard fields (minute resolution) whose separators the masks
- *   insert as digits arrive ([ScheduleSend.maskDateInput] /
- *   [ScheduleSend.maskTimeInput] — a numeric IME has no `-`/`:` keys), with
- *   the 30 s-grace / 7-day validation, error shown red and cleared on edit
- *   (plus an Android-only invalid-shape error, since two text fields can be
- *   submitted half-typed), Submit disabled while either field is empty.
+ *   affordances for the `YYYY-MM-DDTHH:mm` shape; Android uses the M3 date
+ *   picker and time picker ([DateTimePickerFields], SOF-167), with the
+ *   30 s-grace / 7-day validation, error shown red and cleared on edit,
+ *   Submit disabled while either value is missing.
  * - 分歧 (dismiss): the web closes on outside-pointer-down; Android closes on
  *   the clock-button toggle and on selection, matching the dropdown
  *   precedent. Closing without picking never touches the pending value
@@ -271,11 +268,11 @@ internal fun ScheduleTimePicker(
                     timeText = timeText,
                     error = specificError,
                     onDateChange = {
-                        dateText = ScheduleSend.maskDateInput(it)
+                        dateText = it
                         specificError = null
                     },
                     onTimeChange = {
-                        timeText = ScheduleSend.maskTimeInput(it)
+                        timeText = it
                         specificError = null
                     },
                     onSubmit = {
@@ -479,33 +476,15 @@ private fun SpecificPicker(
     onSubmit: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            // Format hints, not prose — kept unlocalized like the web's
-            // datetime-local pattern (YYYY-MM-DDTHH:mm). The keyboard stays
-            // Number: the masks below insert the `-`/`:` separators the
-            // digit IME cannot type (web browsers give datetime-local the
-            // same affordance natively).
-            OutlinedTextField(
-                value = dateText,
-                onValueChange = onDateChange,
-                modifier = Modifier
-                    .weight(1.4f)
-                    .testTag("schedule-date-input"),
-                singleLine = true,
-                placeholder = { Text("YYYY-MM-DD") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            )
-            OutlinedTextField(
-                value = timeText,
-                onValueChange = onTimeChange,
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("schedule-time-input"),
-                singleLine = true,
-                placeholder = { Text("HH:mm") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            )
-        }
+        DateTimePickerFields(
+            dateText = dateText,
+            timeText = timeText,
+            onDateChange = onDateChange,
+            onTimeChange = onTimeChange,
+            dateTag = "schedule-date-input",
+            timeTag = "schedule-time-input",
+            maxDaysAhead = ScheduleSend.MAX_SCHEDULE_DAYS,
+        )
         Text(
             text = when (error) {
                 ScheduleSend.SpecificError.Past -> stringResource(R.string.chat_schedule_error_past)

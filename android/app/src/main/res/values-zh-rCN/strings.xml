@@ -378,6 +378,11 @@
     <string name="chat_schedule_relative_tab">相对时间</string>
     <string name="chat_schedule_specific_tab">指定时间</string>
     <string name="chat_schedule_specific_hint">最多 7 天。需 Hub 运行；CLI 下次连接时会接收消息。</string>
+    <string name="datetime_picker_date">日期</string>
+    <string name="datetime_picker_time">时间</string>
+    <string name="datetime_picker_ok">确定</string>
+    <string name="datetime_picker_cancel">取消</string>
+    <string name="datetime_picker_clear">清除</string>
     <string name="chat_schedule_error_past">发送时间必须在未来。</string>
     <string name="chat_schedule_error_too_far">最多只能定时 7 天。</string>
     <string name="chat_schedule_error_invalid">请输入完整的日期和时间(YYYY-MM-DD、HH:mm)。</string>

@@ -378,6 +378,11 @@
     <string name="chat_schedule_relative_tab">相対</string>
     <string name="chat_schedule_specific_tab">日時指定</string>
     <string name="chat_schedule_specific_hint">最長 7 日間。Hub が稼働している必要があります。CLI はその時刻以降の次回接続時に追いついて送信します。</string>
+    <string name="datetime_picker_date">日付</string>
+    <string name="datetime_picker_time">時刻</string>
+    <string name="datetime_picker_ok">OK</string>
+    <string name="datetime_picker_cancel">キャンセル</string>
+    <string name="datetime_picker_clear">クリア</string>
     <string name="chat_schedule_error_past">予約日時は未来にしてください。</string>
     <string name="chat_schedule_error_too_far">予約できるのは最長 7 日先までです。</string>
     <string name="chat_schedule_error_invalid">日付と時刻をすべて入力してください（YYYY-MM-DD, HH:mm）。</string>

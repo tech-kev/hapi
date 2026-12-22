@@ -57,6 +57,9 @@ object ScheduleSend {
     /** Ceiling for any scheduled fire time (web: "must be within 7 days"). */
     const val MAX_SCHEDULE_MS: Long = 7L * 24 * 60 * 60 * 1000
 
+    /** [MAX_SCHEDULE_MS] in calendar days, for the date picker's range. */
+    const val MAX_SCHEDULE_DAYS: Long = 7
+
     /** Web `parsePreset`: preset key → epoch ms against [now]. */
     fun parsePreset(preset: String, now: Long): Long = when (preset) {
         "+5m" -> now + 5 * 60_000L
@@ -159,42 +162,9 @@ object ScheduleSend {
     fun shouldAutoClearPendingSchedule(pending: PendingSchedule?): Boolean =
         pending is PendingSchedule.Absolute
 
-    private val strictDate = DateTimeFormatter.ofPattern("uuuu-MM-dd").withResolverStyle(ResolverStyle.STRICT)
-    private val clockTime = DateTimeFormatter.ofPattern("HH:mm")
-
-    /**
-     * Auto-format the Specific-tab date field for digit keyboards
-     * (`KeyboardType.Number`): the IME exposes no `-` key, so the field
-     * inserts the `YYYY-MM-DD` separators itself as the digits arrive —
-     * "20261105" renders (and round-trips through the state) as
-     * "2026-11-05". Non-digits are dropped and the shape is capped at 8
-     * digits; already-formatted text round-trips unchanged (pasting
-     * "2026-11-05" stays put). Deleting just re-masks the remaining digits.
-     */
-    fun maskDateInput(input: String): String {
-        val digits = input.filter { it in '0'..'9' }.take(8)
-        return buildString {
-            digits.forEachIndexed { index, digit ->
-                if (index == 4 || index == 6) append('-')
-                append(digit)
-            }
-        }
-    }
-
-    /**
-     * [maskDateInput]'s time twin: the `HH:mm` colon appears after the
-     * second digit — "1430" becomes "14:30" — because common numeric IMEs
-     * (Gboard's number pad) have no `:` key.
-     */
-    fun maskTimeInput(input: String): String {
-        val digits = input.filter { it in '0'..'9' }.take(4)
-        return buildString {
-            digits.forEachIndexed { index, digit ->
-                if (index == 2) append(':')
-                append(digit)
-            }
-        }
-    }
+    /** The machine shape of the specific date and time (`YYYY-MM-DD`, `HH:mm`). */
+    internal val strictDate: DateTimeFormatter = DateTimeFormatter.ofPattern("uuuu-MM-dd").withResolverStyle(ResolverStyle.STRICT)
+    internal val clockTime: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
     /**
      * Parse the two specific-tab fields (`YYYY-MM-DD` + `HH:mm`, the web's

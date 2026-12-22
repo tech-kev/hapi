@@ -371,6 +371,11 @@
     <string name="chat_schedule_relative_tab">Relative</string>
     <string name="chat_schedule_specific_tab">Specific</string>
     <string name="chat_schedule_specific_hint">Max 7 days. Requires the hub running; the CLI catches up the next time it connects after that time.</string>
+    <string name="datetime_picker_date">Date</string>
+    <string name="datetime_picker_time">Time</string>
+    <string name="datetime_picker_ok">OK</string>
+    <string name="datetime_picker_cancel">Cancel</string>
+    <string name="datetime_picker_clear">Clear</string>
     <string name="chat_schedule_error_past">Scheduled time must be in the future.</string>
     <string name="chat_schedule_error_too_far">Maximum schedule time is 7 days.</string>
     <string name="chat_schedule_error_invalid">Enter the full date and time (YYYY-MM-DD, HH:mm).</string>

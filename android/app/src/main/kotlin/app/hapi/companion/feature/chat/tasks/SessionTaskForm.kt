@@ -34,12 +34,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.R
-import app.hapi.companion.feature.chat.composer.ScheduleSend
+import app.hapi.companion.feature.chat.composer.DateTimePickerFields
 import app.hapi.companion.feature.chat.shortErrorMessage
 import app.hapi.companion.ui.theme.hapi
 import app.hapi.protocol.wire.SessionTaskLimits
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.launch
+
+private const val DAY_MS = 86_400_000L
 
 /**
  * Form of a repeat or queue task (SOF-107, web `SessionTaskForm.tsx`), used
@@ -47,8 +49,8 @@ import kotlinx.coroutines.launch
  * limits and checks as the web ([SessionTasks.validateForm]); [onSubmit]
  * throws to keep the form open with "Speichern fehlgeschlagen: …".
  *
- * Android differences: the first run is two masked fields (date + time,
- * like the Specific tab of the schedule picker) instead of a
+ * Android differences: the first run is a date picker and a time picker
+ * (like the Specific tab of the schedule picker) instead of a
  * `datetime-local` box; the unit select is three chips.
  */
 @Composable
@@ -228,29 +230,20 @@ internal fun SessionTaskForm(
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.hapi.hint,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                // Format hints, unlocalized like the schedule picker's Specific tab.
-                OutlinedTextField(
-                    value = firstRunDate,
-                    onValueChange = { firstRunDate = ScheduleSend.maskDateInput(it) },
-                    singleLine = true,
-                    placeholder = { Text("YYYY-MM-DD") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier
-                        .weight(1.4f)
-                        .testTag("session-task-first-run-date"),
-                )
-                OutlinedTextField(
-                    value = firstRunTime,
-                    onValueChange = { firstRunTime = ScheduleSend.maskTimeInput(it) },
-                    singleLine = true,
-                    placeholder = { Text("HH:mm") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("session-task-first-run-time"),
-                )
-            }
+            DateTimePickerFields(
+                dateText = firstRunDate,
+                timeText = firstRunTime,
+                onDateChange = { firstRunDate = it },
+                onTimeChange = { firstRunTime = it },
+                dateTag = "session-task-first-run-date",
+                timeTag = "session-task-first-run-time",
+                maxDaysAhead = SessionTaskLimits.MAX_START_OFFSET_MS / DAY_MS,
+                onClear = {
+                    firstRunDate = ""
+                    firstRunTime = ""
+                },
+                now = now,
+            )
         }
 
         if (kind == TaskKind.Repeat) {

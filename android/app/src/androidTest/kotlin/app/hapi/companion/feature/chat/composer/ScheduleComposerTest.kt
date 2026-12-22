@@ -5,19 +5,16 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextInput
 import app.hapi.companion.feature.chat.ComposerUiState
 import app.hapi.companion.feature.chat.attachments.ComposerAttachmentStatus
 import app.hapi.companion.feature.chat.attachments.ComposerAttachmentUi
 import app.hapi.companion.ui.theme.HapiTheme
 import java.time.LocalDate
-import java.time.LocalTime
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -28,10 +25,7 @@ import org.junit.Test
  * Instrumented state-transition coverage for the schedule picker (B-M16b,
  * PR review asks): the schedule×attachment mutual exclusion at the composer
  * surface (panel dismissed when a chip lands, clock disabled) and the
- * digit-IME entry of the Specific `YYYY-MM-DD` / `HH:mm` fields through the
- * real text-input pipeline ([androidx.compose.ui.test.performTextInput]
- * injects through the IME channel, so the masks are exercised the way the
- * soft keyboard drives them).
+ * Specific tab's date and time pickers (SOF-167).
  *
  * Budget: the composer alone (no transcript) fits the CI AVD's 320×640
  * viewport; each test mounts exactly one [androidx.compose.ui.test.junit4
@@ -112,53 +106,41 @@ class ScheduleComposerTest {
     }
 
     @Test
-    fun specificFieldsFormatTypedDigitsIntoTheRequiredSeparators() {
+    fun specificPickersDeliverTheChosenMoment() {
         val picked = mutableListOf<PendingSchedule>()
         mountComposer(mutableStateOf(emptyList()), onSchedule = { picked += it })
 
         openPicker()
         compose.onNodeWithText("Specific").performClick()
+        compose.onNodeWithTag("schedule-submit").assertIsNotEnabled()
 
-        // A digit-only IME (Gboard's number pad has no `-` or `:` key) types
-        // the raw digits; the masks must grow the separators in live. The
-        // click focuses each field first — real IME injection goes to the
-        // focused editor, exactly like the soft keyboard.
-        val tomorrow = LocalDate.now().plusDays(1)
+        // SOF-167: the date picker opens on today; confirming it opens the
+        // time picker right away, preset to the next full quarter hour.
         compose.onNodeWithTag("schedule-date-input").performClick()
-            .performTextInput(tomorrow.toString().replace("-", ""))
-        compose.onNodeWithTag("schedule-date-input")
-            .assertTextContains(tomorrow.toString(), substring = true)
-        compose.onNodeWithTag("schedule-time-input").performClick().performTextInput("1430")
-        compose.onNodeWithTag("schedule-time-input").assertTextContains("14:30", substring = true)
+        compose.onNodeWithTag("schedule-date-input-ok").performClick()
+        compose.onNodeWithTag("schedule-time-input-ok").performClick()
 
         compose.onNodeWithTag("schedule-submit").performClick()
         compose.waitForIdle()
-        // The pick resolves to the typed wall time in the device zone —
-        // exactly the epoch the parser computed from the masked fields.
         val pick = picked.single()
         assertTrue(pick is PendingSchedule.Absolute)
-        assertEquals(
-            java.time.ZonedDateTime.of(tomorrow, LocalTime.of(14, 30), ZoneId.systemDefault())
-                .toInstant().toEpochMilli(),
-            (pick as PendingSchedule.Absolute).ms,
-        )
+        val local = java.time.Instant.ofEpochMilli((pick as PendingSchedule.Absolute).ms)
+            .atZone(ZoneId.systemDefault())
+        assertEquals(LocalDate.now(), local.toLocalDate())
+        assertEquals(0, local.minute % 15)
     }
 
     @Test
-    fun partialSpecificInputShowsTheInlineErrorOnSubmit() {
+    fun submitStaysDisabledUntilDateAndTimeArePicked() {
         mountComposer(mutableStateOf(emptyList()), onSchedule = {})
 
         openPicker()
         compose.onNodeWithText("Specific").performClick()
 
-        // Half-typed shapes are non-blank, so Submit is tappable — the
-        // unparseable pair must surface the inline invalid error instead of
-        // failing the tap silently.
-        compose.onNodeWithTag("schedule-date-input").performClick().performTextInput("20261")
-        compose.onNodeWithTag("schedule-date-input").assertTextContains("2026-1", substring = true)
-        compose.onNodeWithTag("schedule-time-input").performClick().performTextInput("143")
-        compose.onNodeWithTag("schedule-submit").performClick()
-
-        compose.onNodeWithText("Enter the full date and time (YYYY-MM-DD, HH:mm).").assertIsDisplayed()
+        compose.onNodeWithTag("schedule-date-input").performClick()
+        compose.onNodeWithTag("schedule-date-input-ok").performClick()
+        // Dismiss the time picker without a time.
+        compose.onNodeWithText("Cancel").performClick()
+        compose.onNodeWithTag("schedule-submit").assertIsNotEnabled()
     }
 }

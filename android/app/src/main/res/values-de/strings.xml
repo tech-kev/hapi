@@ -371,6 +371,11 @@
     <string name="chat_schedule_relative_tab">Relativ</string>
     <string name="chat_schedule_specific_tab">Zeitpunkt</string>
     <string name="chat_schedule_specific_hint">Maximal 7 Tage. Der Hub muss laufen; die CLI holt die Nachricht nach, sobald sie sich nach diesem Zeitpunkt wieder verbindet.</string>
+    <string name="datetime_picker_date">Datum</string>
+    <string name="datetime_picker_time">Uhrzeit</string>
+    <string name="datetime_picker_ok">OK</string>
+    <string name="datetime_picker_cancel">Abbrechen</string>
+    <string name="datetime_picker_clear">Zurücksetzen</string>
     <string name="chat_schedule_error_past">Der geplante Zeitpunkt muss in der Zukunft liegen.</string>
     <string name="chat_schedule_error_too_far">Maximal 7 Tage im Voraus planbar.</string>
     <string name="chat_schedule_error_invalid">Gib Datum und Uhrzeit vollständig ein (JJJJ-MM-TT, HH:mm).</string>

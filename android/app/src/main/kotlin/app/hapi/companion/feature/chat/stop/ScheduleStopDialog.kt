@@ -35,6 +35,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.R
+import app.hapi.companion.feature.chat.composer.DateTimePickerFields
 import app.hapi.companion.feature.chat.composer.ScheduleSend
 import app.hapi.companion.feature.chat.shortErrorMessage
 import app.hapi.companion.ui.theme.hapi
@@ -194,25 +195,17 @@ internal fun ScheduleStopDialog(
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.hapi.hint,
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        // Format hints, unlocalized like the schedule picker's Specific tab.
-                        OutlinedTextField(
-                            value = dateText,
-                            onValueChange = { dateText = ScheduleSend.maskDateInput(it); error = null },
-                            singleLine = true,
-                            placeholder = { Text("YYYY-MM-DD") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.weight(1.4f).testTag("schedule-stop-date"),
-                        )
-                        OutlinedTextField(
-                            value = timeText,
-                            onValueChange = { timeText = ScheduleSend.maskTimeInput(it); error = null },
-                            singleLine = true,
-                            placeholder = { Text("HH:mm") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.weight(1f).testTag("schedule-stop-time"),
-                        )
-                    }
+                    DateTimePickerFields(
+                        dateText = dateText,
+                        timeText = timeText,
+                        onDateChange = { dateText = it; error = null },
+                        onTimeChange = { timeText = it; error = null },
+                        dateTag = "schedule-stop-date",
+                        timeTag = "schedule-stop-time",
+                        maxDaysAhead = ScheduleSend.MAX_SCHEDULE_DAYS,
+                        enabled = !pending,
+                        now = now,
+                    )
                     Button(
                         onClick = {
                             val parsed = ScheduleSend.parseSpecificInput(dateText, timeText, ZoneId.systemDefault())
