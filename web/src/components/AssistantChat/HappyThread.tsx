@@ -3154,17 +3154,27 @@ export function HappyThread(props: {
             lastScrollTopRef.current = viewport.scrollTop
             pendingScrollRef.current = null
             clearFailureRetryTimer()
+            // Content that still does not fill the viewport (a long run of
+            // subagent rows whose Agent card is older renders almost
+            // nothing) cannot scroll, so no gesture can ask for the next
+            // page. Keep loading until the viewport is filled.
+            const stillUncovered = hasMoreMessagesRef.current
+                && viewport.scrollHeight <= viewport.clientHeight + 1
             historyLoaderRef.current = {
                 ...loaderState,
                 phase: 'idle',
                 source: null,
                 failureCount: 0,
-                // A completed page always consumes automatic demand. The next
-                // page requires renewed wheel/touch/keyboard/scrollbar intent;
-                // render, resize, and scroll-restoration events cannot chain it.
-                autoPaused: true
+                // Otherwise a completed page consumes automatic demand. The
+                // next page requires renewed wheel/touch/keyboard/scrollbar
+                // intent; render, resize, and scroll-restoration events cannot
+                // chain it.
+                autoPaused: !stillUncovered
             }
             settlePendingLoad('loaded')
+            if (stillUncovered) {
+                scheduleCoverageAfterSettling()
+            }
             return
         }
         if (
@@ -3181,7 +3191,8 @@ export function HappyThread(props: {
         scrollToBottomInstant,
         hasBlockingScrollRestore,
         settlePendingLoad,
-        clearFailureRetryTimer
+        clearFailureRetryTimer,
+        scheduleCoverageAfterSettling
     ])
 
     const showSkeleton = props.isSyncingTail && props.rawMessagesCount === 0

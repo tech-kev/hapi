@@ -1,8 +1,20 @@
-import { expect as baseExpect, test } from '@playwright/test'
+import { expect as baseExpect, test, type Page } from '@playwright/test'
 
 // The capped-window cases render 800 real messages, including on small runners.
 test.setTimeout(90_000)
 const expect = baseExpect.configure({ timeout: 20_000 })
+
+// SOF-160: an upward scroll without reader input is layout churn and re-pins
+// the tail. Scroll like a reader (touch around the move), without the explicit
+// upward intent of a wheel or pointer gesture.
+async function readerScrollTo(page: Page, top: number): Promise<void> {
+    await page.evaluate((nextTop) => {
+        const element = document.querySelector('.app-scroll-y') as HTMLElement
+        element.dispatchEvent(new TouchEvent('touchstart', { bubbles: true }))
+        element.scrollTop = nextTop
+        element.dispatchEvent(new TouchEvent('touchend', { bubbles: true }))
+    }, top)
+}
 
 test('cached re-entry keeps the cache visible while refreshing a small latest tail', async ({ page }) => {
     await page.goto('/e2e-fixtures/history-load-fixture.html?cachedReentry=1&holdLatest=1')
@@ -79,9 +91,7 @@ test('scroll-to-top loads one page per approach with correct scroll restore', as
     // Wait for the initial tail sync plus the initial scroll-settling window.
     await page.waitForTimeout(3500)
 
-    await page.evaluate(() => {
-        (document.querySelector('.app-scroll-y') as HTMLElement).scrollTop = 0
-    })
+    await readerScrollTo(page, 0)
     await page.waitForTimeout(2000)
 
     const afterFirst = await page.evaluate(() => {
@@ -134,9 +144,7 @@ test('scrolling within the preload area rebases the pending anchor', async ({ pa
     await expect(viewport).toBeVisible()
     await page.waitForTimeout(3500)
 
-    await page.evaluate(() => {
-        (document.querySelector('.app-scroll-y') as HTMLElement).scrollTop = 0
-    })
+    await readerScrollTo(page, 0)
     await expect.poll(async () => await page.evaluate(() =>
         window.__probe.requests.filter((request) => request.direction === 'before').length
     )).toBe(1)
@@ -322,9 +330,7 @@ test('ordinary tail synchronization re-arms covered history loading', async ({ p
     await page.waitForTimeout(3500)
 
     await page.evaluate(() => window.__probe.holdBefore())
-    await page.evaluate(() => {
-        (document.querySelector('.app-scroll-y') as HTMLElement).scrollTop = 0
-    })
+    await readerScrollTo(page, 0)
     await expect.poll(async () => await page.evaluate(() =>
         window.__probe.requests.filter((request) => request.direction === 'before').length
     )).toBe(1)
@@ -362,9 +368,7 @@ test('short pages load once per top approach without automatic chaining', async 
     await expect(viewport).toBeVisible()
     await page.waitForTimeout(3500)
 
-    await page.evaluate(() => {
-        (document.querySelector('.app-scroll-y') as HTMLElement).scrollTop = 0
-    })
+    await readerScrollTo(page, 0)
     await page.waitForTimeout(2000)
 
     const afterFirst = await page.evaluate(() => {
@@ -385,9 +389,7 @@ test('short pages load once per top approach without automatic chaining', async 
 
     // Leave the preload area, then make a fresh approach. Exactly one more
     // page is allowed, even if that page is also too short to clear the margin.
-    await page.evaluate(() => {
-        (document.querySelector('.app-scroll-y') as HTMLElement).scrollTop = 500
-    })
+    await readerScrollTo(page, 500)
     await page.waitForTimeout(100)
     await viewport.dispatchEvent('pointerdown', { button: 0, pointerType: 'mouse' })
     await page.evaluate(() => {
@@ -415,9 +417,7 @@ test('a failed older-page load retries automatically while covered', async ({ pa
     await expect(viewport).toBeVisible()
     await page.waitForTimeout(3500)
 
-    await page.evaluate(() => {
-        (document.querySelector('.app-scroll-y') as HTMLElement).scrollTop = 0
-    })
+    await readerScrollTo(page, 0)
     // First attempt fails after ~50ms; backoff retries after 1000ms.
     await page.waitForTimeout(4000)
 
@@ -447,12 +447,10 @@ test('wheel-up at the top loads older after automatic retries are exhausted', as
     const box = await viewport.boundingBox()
     await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2)
 
-    await page.evaluate(() => {
-        // Keep a non-zero position inside the preload margin. Warning
-        // insertion/removal may emit browser scroll-anchoring events here;
-        // those events must share the active backoff run.
-        (document.querySelector('.app-scroll-y') as HTMLElement).scrollTop = 50
-    })
+    // Keep a non-zero position inside the preload margin. Warning
+    // insertion/removal may emit browser scroll-anchoring events here;
+    // those events must share the active backoff run.
+    await readerScrollTo(page, 50)
     // Wait for the initial attempt + 3 retries, not a rendering speed estimate.
     await expect.poll(async () => await page.evaluate(() => ({
         requests: window.__probe.requests.filter((r) => r.direction === 'before').length,
@@ -465,9 +463,7 @@ test('wheel-up at the top loads older after automatic retries are exhausted', as
     expect(stuck.beforeReqs).toBe(4)
     expect(stuck.childCount).toBe(200)
 
-    await page.evaluate(() => {
-        (document.querySelector('.app-scroll-y') as HTMLElement).scrollTop = 0
-    })
+    await readerScrollTo(page, 0)
     await page.mouse.wheel(0, -300)
     await expect.poll(async () => await page.evaluate(() => ({
         requests: window.__probe.requests.filter((r) => r.direction === 'before').length,
@@ -484,6 +480,31 @@ test('wheel-up at the top loads older after automatic retries are exhausted', as
     expect(recovered.scrollTop).toBeGreaterThan(1000)
 })
 
+// Regression: in a long session with parallel subagents the newest pages hold
+// only subagent rows whose Agent card is older, so the tail renders almost
+// nothing. While the content does not fill the viewport, nothing can scroll and
+// no gesture signal follows; automatic loading must continue page by page
+// until the viewport is filled, then stop.
+test('automatic loading continues while the content does not fill the viewport', async ({ page }) => {
+    await page.goto('/e2e-fixtures/history-load-fixture.html?sparseTail=1')
+    const viewport = page.locator('.app-scroll-y')
+    await expect(viewport).toBeVisible()
+
+    await expect(page.getByText('Fixture message 600', { exact: true })).toBeAttached()
+    await expect(page.getByText('Fixture message 1200', { exact: true })).toBeVisible()
+    await page.waitForTimeout(2000)
+    const state = await page.evaluate(() => {
+        const el = document.querySelector('.app-scroll-y') as HTMLElement
+        return {
+            beforeReqs: window.__probe.requests.filter((r) => r.direction === 'before').length,
+            scrollable: el.scrollHeight > el.clientHeight + 1,
+            atBottom: el.scrollHeight - el.scrollTop - el.clientHeight <= 1
+        }
+    })
+    // 801–1000 and 601–800 render nothing, 401–600 fills the viewport.
+    expect(state).toEqual({ beforeReqs: 3, scrollable: true, atBottom: true })
+})
+
 // Regression: a page whose rows are all filtered by normalizeDecryptedMessage
 // renders zero height, so the sentinel cannot move and the restore leaves
 // scrollTop unchanged. Automatic loading must remain paused instead of paging
@@ -495,9 +516,7 @@ test('a fully filtered page keeps automatic history loading paused', async ({ pa
     await expect(viewport).toBeVisible()
     await page.waitForTimeout(3500)
 
-    await page.evaluate(() => {
-        (document.querySelector('.app-scroll-y') as HTMLElement).scrollTop = 0
-    })
+    await readerScrollTo(page, 0)
     await page.waitForTimeout(3000)
 
     const state = await page.evaluate(() => ({
@@ -532,9 +551,7 @@ test('an epoch-reset stop does not auto re-arm older requests', async ({ page })
     await expect(viewport).toBeVisible()
     await page.waitForTimeout(3500)
 
-    await page.evaluate(() => {
-        (document.querySelector('.app-scroll-y') as HTMLElement).scrollTop = 0
-    })
+    await readerScrollTo(page, 0)
     // The stop triggers a tail resync and content resize; without the paused
     // controller state each cycle would fire another older request.
     await page.waitForTimeout(3000)
@@ -549,9 +566,7 @@ test('an epoch-reset stop does not auto re-arm older requests', async ({ page })
     // Scroll events can be browser/programmatic effects of a reset. Moving
     // downward while the sentinel remains covered is not renewed older-history
     // intent and must leave the automatic run paused.
-    await page.evaluate(() => {
-        (document.querySelector('.app-scroll-y') as HTMLElement).scrollTop = 50
-    })
+    await readerScrollTo(page, 50)
     await page.waitForTimeout(1000)
     const afterDownwardScroll = await page.evaluate(() =>
         window.__probe.requests.filter((r) => r.direction === 'before').length
@@ -561,9 +576,7 @@ test('an epoch-reset stop does not auto re-arm older requests', async ({ page })
     // A focused keyboard user can explicitly resume the paused run. Home is
     // captured before the browser-generated scroll event, so that event is
     // classified as user intent rather than reset-driven geometry.
-    await page.evaluate(() => {
-        (document.querySelector('.app-scroll-y') as HTMLElement).scrollTop = 500
-    })
+    await readerScrollTo(page, 500)
     await page.waitForTimeout(100)
     await viewport.focus()
     await viewport.press('Home')
@@ -575,9 +588,7 @@ test('an epoch-reset stop does not auto re-arm older requests', async ({ page })
     // drag to the top is another explicit resume signal, while later
     // programmatic scroll events remain blocked.
     await page.waitForTimeout(1000)
-    await page.evaluate(() => {
-        (document.querySelector('.app-scroll-y') as HTMLElement).scrollTop = 500
-    })
+    await readerScrollTo(page, 500)
     await page.waitForTimeout(100)
     await viewport.dispatchEvent('pointerdown', { button: 0, pointerType: 'mouse' })
     await page.evaluate(() => {
@@ -601,9 +612,7 @@ test('touch pull shows staged feedback and loads older on release', async ({ pag
     await expect(viewport).toBeVisible()
     await page.waitForTimeout(3500)
 
-    await page.evaluate(() => {
-        (document.querySelector('.app-scroll-y') as HTMLElement).scrollTop = 0
-    })
+    await readerScrollTo(page, 0)
     await expect.poll(async () => await page.evaluate(() =>
         window.__probe.requests.filter((request) => request.direction === 'before').length
     )).toBe(1)
@@ -658,8 +667,10 @@ test('scroll events cannot bypass backoff before an epoch-reset stop', async ({ 
 
     await page.evaluate(() => {
         const viewport = document.querySelector('.app-scroll-y') as HTMLElement
+        viewport.dispatchEvent(new TouchEvent('touchstart', { bubbles: true }))
         viewport.scrollTop = 0
         viewport.dispatchEvent(new Event('scroll'))
+        viewport.dispatchEvent(new TouchEvent('touchend', { bubbles: true }))
     })
     await page.clock.runFor(250)
     await expect(page.getByText('fixture: forced before-page failure')).toBeVisible()

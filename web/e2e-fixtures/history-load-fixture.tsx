@@ -101,6 +101,10 @@ window.__probe = {
 // - ?filteredOlder=1 — every row older than the initial tail page is an
 //   agent meta row that normalizeDecryptedMessage filters out, so a loaded
 //   page renders zero height and the sentinel cannot move.
+// - ?sparseTail=1 — the newest 600 rows are filtered agent meta rows except
+//   the very last one, like a long run of subagent messages whose Agent card
+//   is still older. The tail and the next two older pages render (almost)
+//   nothing, so the viewport stays uncovered across several pages.
 // - ?epochBump=1 — `before` responses carry a newer epoch than the tail, so
 //   every older-page request hits the store's deliberate epoch-mismatch stop
 //   (reset + tail resync, typed terminal stop).
@@ -131,6 +135,7 @@ const sessionSwitch = fixtureParams.has('sessionSwitch')
 const shortPages = fixtureParams.has('shortPages')
 const failBeforeCount = Number(fixtureParams.get('failBefore') ?? '0')
 const filteredOlder = fixtureParams.has('filteredOlder')
+const sparseTail = fixtureParams.has('sparseTail')
 const epochBump = fixtureParams.has('epochBump')
 const coldInitial = fixtureParams.has('coldInitial')
 const slowBefore = fixtureParams.has('slowBefore')
@@ -329,7 +334,8 @@ const allMessages: DecryptedMessage[] = Array.from({ length: TOTAL_MESSAGES }, (
             },
         })
     }
-    const filtered = filteredOlder && seq <= TOTAL_MESSAGES - 200
+    const filtered = (filteredOlder && seq <= TOTAL_MESSAGES - 200)
+        || (sparseTail && seq > TOTAL_MESSAGES - 600 && seq < TOTAL_MESSAGES)
     return {
         id: `m-${seq}`,
         seq,
