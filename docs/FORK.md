@@ -75,7 +75,7 @@ Upstream: `tiann/hapi`. Basis ist Commit `310bc538` (lokaler Tag `base-upstream`
 - [x] Release `v0.37.1-kev.10` (`7123b172`, Run `release` 51340114253 grün, Binary + beide APKs) mit SOF-165 bis 167; auf Dev gebaut, `hapi-promote --dry-run` ok; von Kevin am 2026-12-23 nach Prod promotet; SOF-165, 166, 167 auf „Fertig“
 - [x] Claude Code 2.1.347 nach Prod: `scripts/claude-version.sh promote 2.1.347` (Kevin; am 2026-12-23 als erledigt festgestellt)
 - [ ] Claude Code 2.1.357 auf Dev seit 2026-12-23 (E2E 7/7); nach Prod: `scripts/claude-version.sh promote 2.1.357` (Kevin)
-- [x] Live-Streaming der Claude-Antworten (SOF-58/SOF-107) wieder ausgebaut, auf Dev (2026-12-23, siehe Abschnitt „Live-Streaming ausgebaut“)
+- [x] Live-Streaming der Claude-Antworten (SOF-58/SOF-107) wieder ausgebaut, auf Dev (2026-12-23, `428d635f`; Gate grün: typecheck, hub/cli/shared 0, web 8 Baseline, parity 49/49, E2E 7/7, `android` 51403955101 + `ci` 51403954969 grün; siehe Abschnitt „Live-Streaming ausgebaut“)
 
 ## Baseline (Stufe 0.1, 2026-12-04)
 
