@@ -73,7 +73,7 @@ Upstream: `tiann/hapi`. Basis ist Commit `310bc538` (lokaler Tag `base-upstream`
 - [x] SOF-160 (Chat scrollt nicht zuverlässig mit, Web und App) auf Dev, „Bereit zum Testen“ (siehe Abschnitt „SOF-160“)
 - [x] Release `v0.37.1-kev.9` (`cfe85400`, Run `release` 50118217219 grün, Binary + beide APKs) mit kev.8-Inhalt plus SOF-160; von Kevin am 2026-12-17 nach Prod promotet und getestet; SOF-144 bis 150, 152, 154, 156, 160 auf „Fertig“
 - [x] Release `v0.37.1-kev.10` (`7123b172`, Run `release` 51340114253 grün, Binary + beide APKs) mit SOF-165 bis 167; auf Dev gebaut, `hapi-promote --dry-run` ok; von Kevin am 2026-12-23 nach Prod promotet; SOF-165, 166, 167 auf „Fertig“
-- [ ] Claude Code 2.1.347 nach Prod: `scripts/claude-version.sh promote 2.1.347` (Kevin)
+- [x] Claude Code 2.1.347 nach Prod: `scripts/claude-version.sh promote 2.1.347` (Kevin; am 2026-12-23 als erledigt festgestellt)
 
 ## Baseline (Stufe 0.1, 2026-12-04)
 
