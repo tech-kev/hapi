@@ -126,6 +126,7 @@ Baseline-Fehlschläge insgesamt: **hub 1, web 8**. Für G2 zählen nur Fehlschl�
 
 | Stufe | G1 | G2 | G3/G4 | G5 | G6 | G7 |
 |---|---|---|---|---|---|---|
+| Release kev.10 (SOF-165 bis 167) | grün | unverändert seit SOF-166/167, nicht neu gelaufen | `0.37.1-kev.10 (7123b172cdc8, clean, tag v0.37.1-kev.10)` auf Dev, Health ok, `hapi-promote --dry-run` ok | 7/7 | `android` (Run 51340110975) + `ci` (Run 51340110917) grün, `release` (Run 51340114253) grün | unverändert |
 | SOF-167 (App: Datums-/Uhrzeit-Auswahl beim Planen) | n/a (nur Android) | n/a (nur Android) | n/a (nur Android) | n/a | `android` (Run 51147313616, mit neuem `DateTimePickerValuesTest`) + `ci` (Run 51147313804) grün; Instrumented-Test `ScheduleComposerTest` angepasst, läuft in CI nicht mit | unverändert |
 | SOF-166 (Verlauf langer Sessions) | grün | web 8 Baseline (4824 ok); hub/cli/shared unverändert, nicht neu gelaufen. Playwright `history-load` 16/16 (lokal, Chromium 1259) | `0.37.1-kev.9 (b929a796f46a, clean)` auf Dev, Health ok | 7/7 | n/a (kein Android-Code) | unverändert |
 | SOF-165 (`hapi task`, MCP `session_task`) | grün | hub 0 (1853 ok), cli 0 (2083 ok), parity 50/50 (Goldens: `--allowedTools` um `session_task` ergänzt); shared/web unverändert, nicht neu gelaufen | `0.37.1-kev.9 (3b1567bb71f9, clean)` auf Dev, Health ok | 7/7, dazu Erinnerungs-Test auf Dev (MCP-Add, CLI add/list/rm, archivierte Session wird geweckt) | n/a (kein Android-Code) | unverändert |
