@@ -1,13 +1,17 @@
 import { useEffect, useState } from 'react'
 import type { AgentQuotaAccount, AgentQuotaBucket, AgentQuotasResponse } from '@hapi/protocol/apiTypes'
 import * as Popover from '@radix-ui/react-popover'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAppContext } from '@/lib/app-context'
 import { queryKeys } from '@/lib/query-keys'
 import { useTranslation } from '@/lib/use-translation'
 
 const QUOTA_REFRESH_INTERVAL_MS = 120_000
 const COUNTDOWN_TICK_MS = 30_000
+// Grace after a reset before re-reading, so the plan API already reports the new window (SOF-191).
+const RESET_REFRESH_DELAY_MS = 5_000
+// setTimeout overflows above ~24.8 days; later resets are picked up by the regular refetches.
+const MAX_TIMER_MS = 2_147_483_647
 const MINUTE_MS = 60_000
 const HOUR_MS = 60 * MINUTE_MS
 const DAY_MS = 24 * HOUR_MS
@@ -59,6 +63,61 @@ export function selectLimitResetAt(buckets: AgentQuotaBucket[], now: number): nu
     const weeklyReset = weekly && weekly.usedPercent >= 100 ? ahead(weekly) : null
     if (weeklyReset !== null) return Math.max(weeklyReset, ahead(fiveHour) ?? 0)
     return fiveHour?.resetsAt ?? null
+}
+
+/** The earliest reset still ahead among these windows, or null (SOF-191). */
+export function selectNextResetAt(buckets: AgentQuotaBucket[], now: number): number | null {
+    const ahead = buckets.flatMap((bucket) => bucket.resetsAt && bucket.resetsAt > now ? [bucket.resetsAt] : [])
+    return ahead.length > 0 ? Math.min(...ahead) : null
+}
+
+/**
+ * A window whose reset has passed no longer holds its old usage (SOF-191).
+ * Until the re-read arrives it shows as empty instead of, say, a red 100 %.
+ */
+export function clearPassedReset(bucket: AgentQuotaBucket, now: number): AgentQuotaBucket {
+    if (!bucket.resetsAt || bucket.resetsAt > now) return bucket
+    return { ...bucket, usedPercent: 0, remainingPercent: 100, resetsAt: null }
+}
+
+/**
+ * The machine's plan quotas, shared by the status chip and the schedule
+ * picker. Besides the regular refetch it re-reads them, bypassing the
+ * runner's cache, right after the next known window reset (SOF-191), so a
+ * just-reset limit does not linger as full for up to two minutes. Returns
+ * the query and the moment that reset passed (0 before), so callers can
+ * re-render at the reset itself.
+ */
+function useAgentQuotasQuery(machineId: string, agentFlavor: string | null | undefined) {
+    const { api } = useAppContext()
+    const queryClient = useQueryClient()
+    const query = useQuery({
+        queryKey: queryKeys.machineAgentQuotas(machineId),
+        queryFn: async () => await api.getMachineAgentQuotas(machineId),
+        staleTime: 60_000,
+        refetchInterval: QUOTA_REFRESH_INTERVAL_MS,
+        retry: false
+    })
+    const [resetPassedAt, setResetPassedAt] = useState(0)
+    // Relative to when the data was read, not to now: a re-render right at the reset must not
+    // drop the reset and with it the pending timer. Data read after the reset no longer arms it.
+    const nextResetAt = selectNextResetAt(selectComposerQuotaBuckets(query.data, agentFlavor), query.dataUpdatedAt)
+    useEffect(() => {
+        if (nextResetAt === null) return
+        const delay = Math.min(nextResetAt - Date.now() + RESET_REFRESH_DELAY_MS, MAX_TIMER_MS)
+        const timer = setTimeout(() => {
+            setResetPassedAt(Date.now())
+            // fetchQuery joins a fetch already in flight, so the chip and the probe read only once.
+            void queryClient.fetchQuery({
+                queryKey: queryKeys.machineAgentQuotas(machineId),
+                queryFn: async () => await api.getMachineAgentQuotas(machineId, true),
+                staleTime: 0,
+                retry: false
+            }).catch(() => { /* the query's error state covers it */ })
+        }, Math.max(0, delay))
+        return () => clearTimeout(timer)
+    }, [nextResetAt, machineId, api, queryClient])
+    return { query, resetPassedAt }
 }
 
 /** The two most significant units of a duration: days+hours, hours+minutes, or minutes. */
@@ -121,18 +180,13 @@ function useNow(intervalMs: number): number {
 
 /** Compact plan-quota readout (5h / 7d used + reset countdown) shown next to the context meter. */
 export function AgentQuotaStatus(props: { machineId: string; agentFlavor: string | null | undefined }) {
-    const { api } = useAppContext()
     const { t, locale } = useTranslation()
-    const now = useNow(COUNTDOWN_TICK_MS)
-    const query = useQuery({
-        queryKey: queryKeys.machineAgentQuotas(props.machineId),
-        queryFn: async () => await api.getMachineAgentQuotas(props.machineId),
-        staleTime: 60_000,
-        refetchInterval: QUOTA_REFRESH_INTERVAL_MS,
-        retry: false
-    })
+    const { query, resetPassedAt } = useAgentQuotasQuery(props.machineId, props.agentFlavor)
+    const now = Math.max(useNow(COUNTDOWN_TICK_MS), resetPassedAt)
     // A failed refetch keeps the previous data; hide it rather than show stale numbers.
-    const buckets = query.isError ? [] : selectComposerQuotaBuckets(query.data, props.agentFlavor)
+    const buckets = query.isError
+        ? []
+        : selectComposerQuotaBuckets(query.data, props.agentFlavor).map((bucket) => clearPassedReset(bucket, now))
     if (buckets.length === 0) return null
     const account = selectQuotaAccount(query.data, props.agentFlavor)
     const staleSince = account?.stale ? account.bucketsUpdatedAt ?? null : null
@@ -230,14 +284,7 @@ export function QuotaResetProbe(props: {
     agentFlavor: string | null | undefined
     onChange: (resetsAt: number | null) => void
 }) {
-    const { api } = useAppContext()
-    const query = useQuery({
-        queryKey: queryKeys.machineAgentQuotas(props.machineId),
-        queryFn: async () => await api.getMachineAgentQuotas(props.machineId),
-        staleTime: 60_000,
-        refetchInterval: QUOTA_REFRESH_INTERVAL_MS,
-        retry: false
-    })
+    const { query } = useAgentQuotasQuery(props.machineId, props.agentFlavor)
     // A failed refetch keeps the last data: a window's reset time does not move,
     // and the picker drops it once it has passed (SOF-95).
     const resetsAt = selectLimitResetAt(selectComposerQuotaBuckets(query.data, props.agentFlavor), Date.now())

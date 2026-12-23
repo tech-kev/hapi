@@ -5,18 +5,22 @@ import type { AgentQuotaBucket, AgentQuotasResponse } from '@hapi/protocol/apiTy
 import { I18nProvider } from '@/lib/i18n-context'
 import {
     AgentQuotaStatus,
+    clearPassedReset,
     formatCompactCountdown,
     formatLongCountdown,
     QuotaResetProbe,
     selectComposerQuotaBuckets,
-    selectLimitResetAt
+    selectLimitResetAt,
+    selectNextResetAt
 } from './AgentQuotaStatus'
 
-const getMachineAgentQuotasMock = vi.fn<(machineId: string) => Promise<AgentQuotasResponse>>()
+const getMachineAgentQuotasMock = vi.fn<(machineId: string, refresh?: boolean) => Promise<AgentQuotasResponse>>()
+// Stable like the app's ApiClient instance, so effects depending on it do not re-run on every render.
+const apiMock = { getMachineAgentQuotas: getMachineAgentQuotasMock }
 
 vi.mock('@/lib/app-context', () => ({
     useAppContext: () => ({
-        api: { getMachineAgentQuotas: getMachineAgentQuotasMock },
+        api: apiMock,
         token: 't',
         baseUrl: 'http://localhost'
     })
@@ -126,6 +130,22 @@ describe('selectLimitResetAt (SOF-119)', () => {
     it('keeps the 5h reset while the weekly window has room or its reset has passed', () => {
         expect(selectLimitResetAt([fiveHour(40, 9_000), weekly(99, 50_000)], 1_000)).toBe(9_000)
         expect(selectLimitResetAt([fiveHour(0, null), weekly(100, 500)], 1_000)).toBeNull()
+    })
+})
+
+describe('window resets (SOF-191)', () => {
+    const fiveHour = (usedPercent: number, resetsAt: number | null) =>
+        bucket({ id: '5h', window: '5h', usedPercent, remainingPercent: 100 - usedPercent, resetsAt })
+
+    it('picks the earliest reset still ahead', () => {
+        expect(selectNextResetAt([fiveHour(100, 9_000), fiveHour(40, 5_000), fiveHour(0, null)], 1_000)).toBe(5_000)
+        expect(selectNextResetAt([fiveHour(100, 500), fiveHour(0, null)], 1_000)).toBeNull()
+    })
+
+    it('empties a window whose reset has passed and keeps the others', () => {
+        expect(clearPassedReset(fiveHour(100, 500), 1_000)).toMatchObject({ usedPercent: 0, remainingPercent: 100, resetsAt: null })
+        const ahead = fiveHour(100, 5_000)
+        expect(clearPassedReset(ahead, 1_000)).toBe(ahead)
     })
 })
 
@@ -260,6 +280,58 @@ describe('AgentQuotaStatus', () => {
         await queryClient.refetchQueries()
 
         await vi.waitFor(() => expect(screen.queryByRole('button')).toBeNull())
+    })
+
+    it('re-reads the quotas bypassing the cache right after a reset (SOF-191)', async () => {
+        vi.useFakeTimers({ shouldAdvanceTime: true })
+        try {
+            const now = Date.now()
+            const full: AgentQuotasResponse = {
+                fetchedAt: now,
+                accounts: [{
+                    agent: 'claude',
+                    available: true,
+                    status: 'ok',
+                    buckets: [bucket({ id: 'claude-five_hour', label: '5h window', window: '5h', usedPercent: 100, remainingPercent: 0, resetsAt: now + 60_000 })],
+                    updatedAt: now
+                }]
+            }
+            const fresh: AgentQuotasResponse = {
+                ...full,
+                accounts: [{ ...full.accounts[0], buckets: [bucket({ id: 'claude-five_hour', label: '5h window', window: '5h', usedPercent: 3, remainingPercent: 97, resetsAt: now + 60_000 + 5 * 3_600_000 })] }]
+            }
+            getMachineAgentQuotasMock.mockImplementation(async (_machineId, refresh) => refresh ? fresh : full)
+            renderStatus('claude')
+            expect(await screen.findByRole('button', { name: '5h 100% (1m)' })).toBeTruthy()
+            expect(getMachineAgentQuotasMock).not.toHaveBeenCalledWith('machine-1', true)
+
+            // Re-renders around the reset (the chip's 30 s countdown tick) must not drop the pending re-read.
+            await vi.advanceTimersByTimeAsync(66_000)
+
+            await vi.waitFor(() => expect(getMachineAgentQuotasMock).toHaveBeenCalledWith('machine-1', true))
+            expect(await screen.findByRole('button', { name: '5h 3% (5h)' })).toBeTruthy()
+        } finally {
+            vi.useRealTimers()
+        }
+    })
+
+    it('does not show a window as full once its reset has passed (SOF-191)', async () => {
+        const now = Date.now()
+        getMachineAgentQuotasMock.mockResolvedValue({
+            fetchedAt: now,
+            accounts: [{
+                agent: 'claude',
+                available: true,
+                status: 'ok',
+                buckets: [
+                    bucket({ id: 'claude-five_hour', label: '5h window', window: '5h', usedPercent: 100, remainingPercent: 0, resetsAt: now - 1_000 }),
+                    bucket({ id: 'claude-seven_day', label: 'Weekly (7d)', window: 'weekly', usedPercent: 40, remainingPercent: 60 })
+                ],
+                updatedAt: now
+            }]
+        })
+        renderStatus('claude')
+        expect(await screen.findByRole('button', { name: '5h 0% · 7d 40%' })).toBeTruthy()
     })
 
     it('renders nothing when the runner cannot report quotas', async () => {
