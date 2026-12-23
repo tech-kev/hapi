@@ -21,7 +21,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,18 +55,12 @@ import app.hapi.protocol.chat.ToolCallBlock
 import app.hapi.protocol.chat.ToolGroupBlock
 import app.hapi.protocol.chat.UserTextBlock
 import app.hapi.protocol.chat.VisibleChatBlock
-import app.hapi.protocol.wire.AssistantStreamSnapshot
 import app.hapi.protocol.wire.SessionReadState
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withContext
 
 private const val HISTORY_KEY = "chat-history-control"
-private const val STREAM_KEY = "chat-assistant-stream"
 
 private data class TranscriptItem(val block: VisibleChatBlock) {
     val id: String get() = block.stableId
@@ -93,14 +86,8 @@ internal fun ChatTranscript(
     messageAggregates: Map<String, AggregatedAssistantMeta> = emptyMap(),
     onShowMessageInfo: (VisibleChatBlock) -> Unit = {},
     onHistoryAction: (HistoryAction) -> Unit = {},
-    /** SOF-58: the live block below the last row; only its own row collects the snapshots. */
-    assistantStream: StateFlow<AssistantStreamSnapshot?>? = null,
 ) {
     val rowState = rememberSaveableStateHolder()
-    // Presence only: the list changes when the live row comes or goes, never per snapshot.
-    val streamShown by remember(assistantStream) {
-        assistantStream?.map { it.isShowable() }?.distinctUntilChanged() ?: flowOf(false)
-    }.collectAsState(initial = false)
     val stateKeys = remember(state.sessionId) { mutableSetOf<String>() }
     val rows = remember(state.blocks) { state.blocks.map(::TranscriptItem) }
     val heights = remember(state.sessionId) { mutableMapOf<String, Int>() }
@@ -149,11 +136,9 @@ internal fun ChatTranscript(
             val height = info.viewportEndOffset - info.viewportStartOffset
             // Wait until visible keys occupy their NEW indices. A same-size
             // bounded-window replacement is not identified by count alone.
-            val streamItem = if (streamShown) 1 else 0
-            val matches = info.totalItemsCount == current.size + 1 + streamItem &&
+            val matches = info.totalItemsCount == current.size + 1 &&
                 info.visibleItemsInfo.all { item ->
                     if (item.index == 0) item.key == HISTORY_KEY
-                    else if (item.index == current.size + 1) item.key == STREAM_KEY
                     else current.getOrNull(item.index - 1)?.id == item.key
                 }
             var distance = listState.firstVisibleItemScrollOffset
@@ -245,8 +230,7 @@ internal fun ChatTranscript(
         snapshotFlow {
             if (!followsTail || isDragged) null else {
                 val info = listState.layoutInfo
-                // The live row, while shown, is the tail the reader follows.
-                val lastIndex = currentRows.size + if (streamShown) 1 else 0
+                val lastIndex = currentRows.size
                 TailLayout(
                     lastIndex = lastIndex,
                     itemCount = info.totalItemsCount,
@@ -360,14 +344,6 @@ internal fun ChatTranscript(
                                 )
                             }
                         } }
-                    }
-                }
-            }
-            if (assistantStream != null && streamShown) {
-                item(key = STREAM_KEY, contentType = STREAM_KEY) {
-                    val gap = if (rows.lastOrNull()?.block is UserTextBlock) 16.dp else 12.dp
-                    app.hapi.companion.ui.theme.ReadingColumn(modifier = Modifier.padding(top = gap)) {
-                        AssistantStreamRow(assistantStream)
                     }
                 }
             }

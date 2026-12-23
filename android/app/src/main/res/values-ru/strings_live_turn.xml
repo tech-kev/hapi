@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- SOF-107: live streaming (SOF-58) and the stop notice (SOF-60). -->
+<!-- SOF-107: the stop notice (SOF-60). -->
 <resources>
-    <string name="chat_streaming_label">Claude пишет…</string>
     <string name="chat_stop_stopping">Остановка</string>
     <string name="chat_stop_stopping_body">Обычно это занимает меньше секунды. Если сессия всё ещё работает через 5 секунд, она будет остановлена принудительно.</string>
     <string name="chat_stop_force">Остановить принудительно</string>

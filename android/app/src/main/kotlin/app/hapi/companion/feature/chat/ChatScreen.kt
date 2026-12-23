@@ -554,7 +554,6 @@ internal fun ChatScreen(
                             messageAggregates = state.messageAggregates,
                             onShowMessageInfo = { messageInfoBlock = it },
                             onHistoryAction = viewModel::onHistoryAction,
-                            assistantStream = viewModel.assistantStream,
                         )
                     }
                     if (!state.loadFailed) state.warning?.let { warning ->

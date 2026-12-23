@@ -73,7 +73,6 @@ import app.hapi.protocol.window.OlderLoadOutcome
 import app.hapi.protocol.window.WindowMessage
 import app.hapi.protocol.window.asWindowMessage
 import app.hapi.protocol.wire.AgentState
-import app.hapi.protocol.wire.AssistantStreamSnapshot
 import app.hapi.protocol.wire.ApprovePermissionRequest
 import app.hapi.protocol.wire.AttachmentMetadata
 import app.hapi.protocol.wire.BackgroundTask
@@ -893,18 +892,7 @@ class ChatViewModel(
         .flowOn(pipelineDispatcher)
         .stateIn(scope, SharingStarted.Eagerly, initialState())
 
-    // ------------------------------------------ SOF-58 / SOF-60 live turn --
-
-    /** Live text/thinking block from the session pipe; handed over once its final row rendered. */
-    private val assistantStreams = AssistantStreamTracker(
-        sessionId = sessionId,
-        scope = scope,
-        revision = { uiState.value.tailRevision },
-        awaitRevisionAfter = { since -> uiState.first { it.tailRevision != since } },
-    )
-
-    /** The block Claude is writing right now; only the streaming row collects it. */
-    val assistantStream: StateFlow<AssistantStreamSnapshot?> = assistantStreams.stream
+    // ------------------------------------------------- SOF-60 live turn --
 
     private val stopController = StopSessionController(
         scope = scope,
@@ -1220,7 +1208,6 @@ class ChatViewModel(
                 sseEngine.events(subscriptionKey)
                     .onSubscription { sseEngine.subscribe(subscriptionKey) }
                     .collect {
-                        assistantStreams.onEngineEvent(it)
                         router.route(subscriptionKey, it)
                         routeSessionAutomationEvent(it)
                     }
@@ -1262,8 +1249,6 @@ class ChatViewModel(
         coldRetryAttempt = 0
         sseJob?.cancel()
         sseJob = null
-        // The next subscription's handshake brings the current snapshot again.
-        assistantStreams.clear()
         initJob?.cancel()
         cancelHistory()
         jumpJob?.cancel()

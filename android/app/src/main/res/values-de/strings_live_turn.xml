@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- SOF-107: Live-Streaming (SOF-58) und der Hinweis zum Stoppen (SOF-60). -->
+<!-- SOF-107: der Hinweis zum Stoppen (SOF-60). -->
 <resources>
-    <string name="chat_streaming_label">Claude schreibt…</string>
     <string name="chat_stop_stopping">Wird gestoppt</string>
     <string name="chat_stop_stopping_body">Meist dauert das unter einer Sekunde. Läuft die Session nach 5 Sekunden noch, wird der Stopp erzwungen.</string>
     <string name="chat_stop_force">Stopp erzwingen</string>

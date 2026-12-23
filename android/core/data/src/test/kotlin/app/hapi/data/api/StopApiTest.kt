@@ -4,19 +4,12 @@ import app.hapi.data.HubSession
 import app.hapi.data.auth.HubCredentials
 import app.hapi.data.auth.InMemoryCredentialStore
 import app.hapi.data.fakeJwt
-import app.hapi.data.sse.EngineEvent
-import app.hapi.data.sse.SseSubscriptionKey
-import app.hapi.data.sse.SyncEventRouter
-import app.hapi.data.sse.SyncTargets
 import app.hapi.protocol.wire.ForceStopOutcome
-import app.hapi.protocol.wire.SyncEvent
-import app.hapi.protocol.wire.SyncEvents
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -24,7 +17,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 
-/** SOF-60: abort errors and `force-stop` against MockWebServer; SOF-58 router pass-through. */
+/** SOF-60: abort errors and `force-stop` against MockWebServer. */
 class StopApiTest {
 
     private lateinit var server: MockWebServer
@@ -91,22 +84,5 @@ class StopApiTest {
         assertEquals("engine_unresponsive", unresponsive.code)
         val missing = assertFailsWith<ApiError> { runBlocking { session.api.abortSession("s1") } }
         assertEquals("rpc_target_missing", missing.code)
-    }
-
-    @Test
-    fun `router leaves assistant-stream to the session pipe owner`() {
-        val seen = mutableListOf<String>()
-        val router = SyncEventRouter(object : SyncTargets {
-            override fun onSessionEvent(scope: SseSubscriptionKey, event: SyncEvent) { seen += "session" }
-            override fun onMachineEvent(scope: SseSubscriptionKey, event: SyncEvent.MachineUpdated) { seen += "machine" }
-            override fun onMessageEvent(scope: SseSubscriptionKey, event: SyncEvent) { seen += "message" }
-            override fun onToast(event: SyncEvent.Toast) { seen += "toast" }
-            override fun requestFullResync(scope: SseSubscriptionKey) { seen += "resync" }
-        })
-        val event = SyncEvents.parse(
-            """{"type":"assistant-stream","sessionId":"s1","stream":{"id":"m:0","messageId":"m","kind":"text","text":"Hi"}}"""
-        )
-        router.route(SseSubscriptionKey.Session("s1"), EngineEvent.Sync(event))
-        assertTrue(seen.isEmpty())
     }
 }

@@ -211,31 +211,6 @@ private class LiveHarness(testScope: TestScope, thinking: Boolean = true) {
 class ChatViewModelLiveTurnTest {
 
     @Test
-    fun `session pipe snapshots reach the stream row and a new handshake drops them`() = runTest {
-        val h = LiveHarness(this)
-        h.viewModel.start()
-        h.transport.handshake()
-        h.transport.frames.trySend(
-            """{"type":"assistant-stream","sessionId":"$LIVE_SESSION",""" +
-                """"stream":{"id":"msg_1:0","messageId":"msg_1","kind":"text","text":"Hello"}}"""
-        )
-        val stream = h.viewModel.assistantStream.first { it != null }
-        assertEquals("Hello", stream?.text)
-
-        h.transport.handshake("sub-2")
-        h.viewModel.assistantStream.first { it == null }
-
-        h.transport.frames.trySend(
-            """{"type":"assistant-stream","sessionId":"$LIVE_SESSION",""" +
-                """"stream":{"id":"msg_1:1","messageId":"msg_1","kind":"reasoning","text":"Hmm"}}"""
-        )
-        h.viewModel.assistantStream.first { it?.isReasoning == true }
-        h.transport.frames.trySend("""{"type":"session-ended","sessionId":"$LIVE_SESSION","reason":"completed"}""")
-        h.viewModel.assistantStream.first { it == null }
-        h.viewModel.stop()
-    }
-
-    @Test
     fun `stop forces at once when the agent cannot be reached`() = runTest {
         val h = LiveHarness(this)
         h.api.abortError = ApiError(503, "rpc_target_missing", """{"error":"No CLI","code":"rpc_target_missing"}""")

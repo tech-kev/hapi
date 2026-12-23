@@ -3,7 +3,6 @@ package app.hapi.protocol.wire
 import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 
 /**
@@ -128,18 +127,6 @@ sealed interface SyncEvent {
         val localId: String? = null,
     ) : SyncEvent
 
-    /**
-     * SOF-58: the block Claude is writing right now, or `null` to clear it.
-     * Session subscriptions only; carries no SSE `id` and is never replayed
-     * (`sse.md`). Decoded by hand in [SyncEvents.parse]: a snapshot outside
-     * the schema (empty ids, unknown kind) degrades to [Unknown].
-     */
-    data class AssistantStream(
-        override val namespace: String? = null,
-        val sessionId: String,
-        val stream: AssistantStreamSnapshot?,
-    ) : SyncEvent
-
     /** The session's repeat/queue tasks or their run history changed (SOF-65): refetch them. */
     @Serializable
     data class SessionTasksChanged(
@@ -227,7 +214,6 @@ object SyncEvents {
             "scheduled-matured" -> SyncEvent.ScheduledMatured.serializer()
             "session-ended" -> SyncEvent.SessionEnded.serializer()
             "machine-updated" -> return parseMachineUpdated(obj)
-            "assistant-stream" -> return parseAssistantStream(obj)
             "toast" -> SyncEvent.Toast.serializer()
             "messages-consumed" -> SyncEvent.MessagesConsumed.serializer()
             "messages-indeterminate" -> SyncEvent.MessagesIndeterminate.serializer()
@@ -244,26 +230,6 @@ object SyncEvents {
         } catch (_: Exception) {
             SyncEvent.Unknown(type = type, raw = obj)
         }
-    }
-
-    private fun parseAssistantStream(obj: JsonObject): SyncEvent {
-        val unknown = SyncEvent.Unknown(type = "assistant-stream", raw = obj)
-        val sessionId = obj["sessionId"].stringOrNull ?: return unknown
-        val raw = obj["stream"]
-        val stream = if (raw == null || raw is JsonNull) {
-            null
-        } else {
-            try {
-                HapiJson.decodeFromJsonElement(AssistantStreamSnapshot.serializer(), raw)
-            } catch (_: Exception) {
-                return unknown
-            }.takeIf(AssistantStreamSnapshot::isValid) ?: return unknown
-        }
-        return SyncEvent.AssistantStream(
-            namespace = obj["namespace"].stringOrNull,
-            sessionId = sessionId,
-            stream = stream,
-        )
     }
 
     private fun parseMachineUpdated(obj: JsonObject): SyncEvent {

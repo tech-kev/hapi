@@ -1,6 +1,5 @@
 export type {
     AgentState,
-    AssistantStream,
     AgentStateCompletedRequest,
     AgentStateRequest,
     AttachedJob,

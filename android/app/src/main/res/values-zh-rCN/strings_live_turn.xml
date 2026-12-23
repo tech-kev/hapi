@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- SOF-107: live streaming (SOF-58) and the stop notice (SOF-60). -->
+<!-- SOF-107: the stop notice (SOF-60). -->
 <resources>
-    <string name="chat_streaming_label">Claude 正在输入…</string>
     <string name="chat_stop_stopping">正在停止</string>
     <string name="chat_stop_stopping_body">通常一秒内即可停止。如果 5 秒后仍在运行，将强制停止。</string>
     <string name="chat_stop_force">强制停止</string>
