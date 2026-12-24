@@ -3,7 +3,10 @@ package app.hapi.protocol.window
 import app.hapi.protocol.wire.MessagesPage
 import app.hapi.protocol.wire.hasExplicitNullInvokedAt
 import app.hapi.protocol.wire.stringOrNull
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 
 /**
  * Pure state transitions of the message window — a function-for-function port
@@ -58,6 +61,9 @@ object MessageWindowLogic {
     fun derivePosition(messages: List<WindowMessage>, end: PositionEnd): MessagePosition? {
         var selected: MessagePosition? = null
         for (message in messages) {
+            // Pages are main-thread only (SOF-210); subagent rows arrive live or
+            // per agent and must not move the paging cursors past main rows.
+            if (sidechainParent(message) != null) continue
             val candidate = messagePosition(message) ?: continue
             val current = selected
             if (current == null) {
@@ -85,7 +91,16 @@ object MessageWindowLogic {
 
     // ---------------------------------------------------------------- trims --
 
-    private data class Trim(val kept: List<WindowMessage>, val dropped: List<WindowMessage>)
+    /**
+     * [oldest] is the oldest main-thread row of the contiguous window, without
+     * pinned Agent calls: paging older must resume from the window edge, not
+     * from a pinned parent, or the gap between them is skipped.
+     */
+    private data class Trim(
+        val kept: List<WindowMessage>,
+        val dropped: List<WindowMessage>,
+        val oldest: MessagePosition? = null,
+    )
 
     private fun sliceForTrim(items: List<WindowMessage>, limit: Int, mode: TrimMode): Trim {
         if (items.size <= limit) return Trim(items, emptyList())
@@ -111,6 +126,77 @@ object MessageWindowLogic {
         val data = content["data"] as? JsonObject ?: return false
         val type = data["type"].stringOrNull
         return type == "agent-run-start" || type == "agent-run-update" || type == "agent-run-trace"
+    }
+
+    // ------------------------------------------------------- subagent rows --
+
+    /** The `data` record of a Claude passthrough row (`{ role: 'agent', content: { type: 'output', data } }`). */
+    private fun claudeOutputData(message: WindowMessage): JsonObject? {
+        val record = MessageRetention.unwrapRoleWrappedRecordEnvelope(message.wire.content) ?: return null
+        if (record.role != "agent") return null
+        val content = record.content as? JsonObject ?: return null
+        if (content["type"].stringOrNull != "output") return null
+        return content["data"] as? JsonObject
+    }
+
+    /**
+     * The Agent/Task tool_use id a Claude subagent ("sidechain") row belongs
+     * to: "" for a sidechain row without a recorded parent, null for
+     * main-thread rows (SOF-210, web `getSidechainParent`, hub column
+     * `sidechain_parent`).
+     */
+    fun sidechainParent(message: WindowMessage): String? {
+        val data = claudeOutputData(message) ?: return null
+        if ((data["isSidechain"] as? JsonPrimitive)?.booleanOrNull != true) return null
+        return data["parentToolUseId"].stringOrNull ?: ""
+    }
+
+    /** tool_use ids a main-thread Claude assistant row starts (Agent/Task calls among them). */
+    private fun claudeToolUseIds(message: WindowMessage): List<String> {
+        val inner = claudeOutputData(message)?.get("message") as? JsonObject ?: return emptyList()
+        val blocks = inner["content"] as? JsonArray ?: return emptyList()
+        return blocks.mapNotNull { block ->
+            val obj = block as? JsonObject ?: return@mapNotNull null
+            if (obj["type"].stringOrNull == "tool_use") obj["id"].stringOrNull else null
+        }
+    }
+
+    /**
+     * Subagent rows have their own budget (SOF-210, web `trimSidechainRows`).
+     * With many parallel subagents they arrive far faster than the main
+     * thread; sharing the regular budget pushed every main-thread message out
+     * of the window within minutes. Rows are kept per agent (newest first) and
+     * only while their parent Agent call is in the window.
+     */
+    private fun trimSidechainRows(sidechain: List<WindowMessage>, mainRows: List<WindowMessage>): List<WindowMessage> {
+        if (sidechain.isEmpty()) return emptyList()
+        val parentsInWindow = HashSet<String>()
+        for (message in mainRows) parentsInWindow.addAll(claudeToolUseIds(message))
+        val keptIds = HashSet<String>()
+        val perAgent = HashMap<String, Int>()
+        for (index in sidechain.indices.reversed()) {
+            if (keptIds.size >= SIDECHAIN_WINDOW_SIZE) break
+            val message = sidechain[index]
+            val parent = sidechainParent(message)
+            if (parent.isNullOrEmpty() || parent !in parentsInWindow) continue
+            val count = perAgent[parent] ?: 0
+            if (count >= SIDECHAIN_ROWS_PER_AGENT) continue
+            perAgent[parent] = count + 1
+            keptIds.add(message.id)
+        }
+        return sidechain.filter { it.id in keptIds }
+    }
+
+    /**
+     * The dropped Agent/Task calls that spawned subagent rows still in the
+     * window (web `findDroppedSubagentParents`): the tracer can only attach
+     * subagent rows to their parent card, so trimming the parent away would
+     * hide a running agent's steps.
+     */
+    private fun findDroppedSubagentParents(keptSidechain: List<WindowMessage>, dropped: List<WindowMessage>): List<WindowMessage> {
+        if (dropped.isEmpty() || keptSidechain.isEmpty()) return emptyList()
+        val parents = keptSidechain.mapNotNullTo(HashSet()) { sidechainParent(it)?.takeIf { id -> id.isNotEmpty() } }
+        return dropped.filter { message -> claudeToolUseIds(message).any { it in parents } }
     }
 
     /**
@@ -176,12 +262,20 @@ object MessageWindowLogic {
         val queuedIds = queued.mapTo(HashSet()) { it.id }
         val nonQueued = messages.filter { it.id !in queuedIds }
         val agentRuns = nonQueued.filter { isCodexAgentRunMessage(it) }
-        val regular = nonQueued.filter { !isCodexAgentRunMessage(it) }
+        val sidechain = nonQueued.filter { !isCodexAgentRunMessage(it) && sidechainParent(it) != null }
+        val regular = nonQueued.filter { !isCodexAgentRunMessage(it) && sidechainParent(it) == null }
         val regularTrim = sliceForTrim(regular, maxOf(0, regularLimit - queued.size), mode)
         val agentRunTrim = sliceForTrim(agentRuns, AGENT_RUN_WINDOW_SIZE, mode)
+        val sidechainKept = trimSidechainRows(sidechain, regular)
+        val kept = MessageMerge.mergeMessages(regularTrim.kept + agentRunTrim.kept + sidechainKept, queued)
+        val parents = findDroppedSubagentParents(sidechainKept, regularTrim.dropped)
+        val parentIds = parents.mapTo(HashSet()) { it.id }
         return Trim(
-            kept = MessageMerge.mergeMessages(regularTrim.kept + agentRunTrim.kept, queued),
-            dropped = regularTrim.dropped + agentRunTrim.dropped,
+            kept = if (parents.isEmpty()) kept else MessageMerge.mergeMessages(kept, parents),
+            // Subagent rows leave without moving cursors or hasMore: pages never
+            // carry them, so dropping one says nothing about the main thread.
+            dropped = regularTrim.dropped.filter { it.id !in parentIds } + agentRunTrim.dropped,
+            oldest = derivePosition(kept, PositionEnd.Oldest),
         )
     }
 
@@ -237,7 +331,8 @@ object MessageWindowLogic {
         val effectiveLimit = regularLimit
             ?: if (previous.viewMode == MessageViewMode.History) previous.historyRetentionLimit else VISIBLE_WINDOW_SIZE
         val merged = MessageMerge.mergeMessages(previous.messages, retainedIncoming)
-        val (kept, dropped) = trimPreservingQueued(merged, effectiveLimit, effectiveMode).let { it.kept to it.dropped }
+        val trim = trimPreservingQueued(merged, effectiveLimit, effectiveMode)
+        val (kept, dropped) = trim.kept to trim.dropped
         var next = previous.withMessages(kept)
         if (advanceTailRevision) {
             next = next.copy(tailRevision = previous.tailRevision + 1)
@@ -246,7 +341,7 @@ object MessageWindowLogic {
             return next
         }
         if (effectiveMode == TrimMode.Append) {
-            val oldest = derivePosition(kept, PositionEnd.Oldest)
+            val oldest = trim.oldest
             return next.copy(
                 hasMore = true,
                 oldestPosition = oldest ?: next.oldestPosition,
@@ -290,15 +385,15 @@ object MessageWindowLogic {
         }
         val authoritative = MessageMerge.mergeMessages(preserved, retainedResponseMessages)
         val incoming = MessageMerge.mergeMessages(authoritative, concurrentServerRows)
-        val (kept, dropped) = trimPreservingQueued(incoming, trimLimit, TrimMode.Append)
-            .let { it.kept to it.dropped }
+        val trim = trimPreservingQueued(incoming, trimLimit, TrimMode.Append)
+        val (kept, dropped) = trim.kept to trim.dropped
         val snapshotHead = pagePosition(page.snapshotHeadAt, page.snapshotHeadSeq)
             ?: derivePosition(responseMessages, PositionEnd.Newest)
         val newestKept = derivePosition(kept, PositionEnd.Newest)
         val newest = maxPosition(snapshotHead, newestKept)
         val responseOldest = pagePosition(page.nextBeforeAt, page.nextBeforeSeq)
         val oldest = when {
-            dropped.isNotEmpty() -> derivePosition(kept, PositionEnd.Oldest)
+            dropped.isNotEmpty() -> trim.oldest
             replaceServerRows -> responseOldest
             responseOldest == null -> previous.oldestPosition
             previous.oldestPosition == null -> responseOldest
@@ -381,7 +476,7 @@ object MessageWindowLogic {
         val trim = trimPreservingQueued(previous.messages, VISIBLE_WINDOW_SIZE, TrimMode.Append)
         val forceLatest = previous.requiresLatestReset
         val oldest = if (trim.dropped.isNotEmpty()) {
-            derivePosition(trim.kept, PositionEnd.Oldest)
+            trim.oldest
         } else {
             previous.oldestPosition
         }
@@ -699,7 +794,8 @@ object MessageWindowLogic {
             || state.newestPosition != null
 
     fun toPersisted(state: MessageWindowState): PersistedMessageWindow = PersistedMessageWindow(
-        messages = state.messages,
+        // Subagent rows are reloaded per agent on demand (SOF-210).
+        messages = state.messages.filter { sidechainParent(it) == null },
         hasMore = state.hasMore,
         oldestPositionAt = state.oldestPosition?.at,
         oldestPositionSeq = state.oldestPosition?.seq,

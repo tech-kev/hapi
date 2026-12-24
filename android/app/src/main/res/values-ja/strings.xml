@@ -744,6 +744,9 @@
     <string name="chat_view_full_input">入力全文を表示</string>
     <string name="chat_view_process">プロセスを表示 · %1$d ステップ</string>
     <string name="chat_agent_process">エージェントのプロセス</string>
+    <string name="chat_agent_steps_loading">ステップを読み込み中…</string>
+    <string name="chat_agent_steps_failed">ステップを読み込めませんでした。</string>
+    <string name="chat_agent_steps_retry">再試行</string>
     <string name="chat_show_image">画像を表示</string>
     <string name="media_displayed_image">表示された画像</string>
     <string name="media_displayed_video">表示された動画</string>

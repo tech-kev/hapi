@@ -3266,6 +3266,16 @@ class ChatViewModel(
         )
     }
 
+    /**
+     * History pages carry the main thread only (SOF-210), so an Agent card
+     * scrolled in from history has no steps. Opening its process fetches the
+     * agent's newest steps; once merged, the block gains its children.
+     */
+    suspend fun loadSubagentMessages(parentToolUseId: String) {
+        val store = awaitWindowStore()
+        withContext(workerContext) { store.loadSubagentMessages(parentToolUseId) }
+    }
+
     // ------------------------------------------------------------- internals --
 
     private suspend fun awaitWindowStore(): MessageWindowStore =

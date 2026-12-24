@@ -85,6 +85,16 @@ The chat shows an offline banner, a "syncing" pill, upload progress on
 attachment chips, and retries a failed cold open with backoff. Fallback hub
 URLs (`HubEndpointRouter`) are not ported.
 
+## Subagent rows
+
+Like the web (SOF-210), the window pages the main thread only (`thread=main`
+on `/messages` and `/context`). Subagent rows (`isSidechain` with
+`parentToolUseId`) arrive live over SSE and get their own budget in
+`MessageWindowLogic` (100 per agent, at most 3000, only while the Agent call
+is in the window); they never move cursors or `hasMore` and are not written
+to snapshots. Opening the process of an Agent card without steps fetches that
+agent's newest rows (`MessagesQuery.Subagent`, `MessageWindowStore.loadSubagentMessages`).
+
 ## Build and test
 
 ```bash

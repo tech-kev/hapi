@@ -315,5 +315,9 @@ internal class ScriptedMessagesApi : MessagesApi {
             put("untilAt", untilAt?.let(::JsonPrimitive) ?: JsonNull)
             put("untilSeq", untilSeq?.let(::JsonPrimitive) ?: JsonNull)
         }
+        is MessagesQuery.Subagent -> buildJsonObject {
+            put("parentToolUseId", parentToolUseId)
+            put("limit", limit)
+        }
     }
 }

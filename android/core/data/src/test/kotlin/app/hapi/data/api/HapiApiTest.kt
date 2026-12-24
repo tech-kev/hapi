@@ -177,8 +177,24 @@ class HapiApiTest {
         assertEquals("200", url.queryParameter("limit"))
         assertNull(url.queryParameter("afterSeq"))
         assertNull(url.queryParameter("untilSeq"))
+        assertEquals("main", url.queryParameter("thread"))
+        assertNull(url.queryParameter("parentToolUseId"))
         assertEquals(3L, response.page.epoch)
         assertEquals(false, response.page.reset)
+    }
+
+    @Test
+    fun `subagent query asks for one agent instead of the main thread`() {
+        server.enqueue(
+            ok("""{"messages":[],"page":{"direction":"latest","limit":100,"epoch":0,"reset":false,"hasMore":false}}""")
+        )
+
+        runBlocking { session.api.getMessages("s1", MessagesQuery.Subagent(parentToolUseId = "toolu_1", limit = 100)) }
+
+        val url = requireNotNull(server.takeRequest().requestUrl)
+        assertEquals("toolu_1", url.queryParameter("parentToolUseId"))
+        assertNull(url.queryParameter("thread"))
+        assertEquals("100", url.queryParameter("limit"))
     }
 
     @Test

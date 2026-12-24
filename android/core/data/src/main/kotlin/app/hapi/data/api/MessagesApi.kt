@@ -5,8 +5,9 @@ import app.hapi.protocol.wire.MessagesResponse
 import app.hapi.protocol.wire.QueuedStateResponse
 
 /**
- * One `GET /api/sessions/:id/messages` request. The three variants are the
- * only shapes the reference client ever issues
+ * One `GET /api/sessions/:id/messages` request. Every variant pages the main
+ * thread (`thread=main`) except [Subagent] (SOF-210). The first three variants
+ * are the only shapes the reference client's paging issues
  * (`docs/api/client-contract/pagination.md`): the store cannot produce an
  * invalid parameter combination by construction, and the pagination fixture
  * harness asserts these against the recorded `expectedRequests` — `After`
@@ -33,6 +34,16 @@ sealed interface MessagesQuery {
         val untilAt: Long?,
         val untilSeq: Long?,
         val epoch: Long,
+        override val limit: Int,
+    ) : MessagesQuery
+
+    /**
+     * One subagent's newest rows (`parentToolUseId`, SOF-210): history pages
+     * carry the main thread only, so an Agent card from history loads its
+     * steps through this on demand.
+     */
+    data class Subagent(
+        val parentToolUseId: String,
         override val limit: Int,
     ) : MessagesQuery
 }

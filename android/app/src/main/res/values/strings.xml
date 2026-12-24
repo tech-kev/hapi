@@ -744,6 +744,9 @@
     <string name="chat_view_full_input">View full input</string>
     <string name="chat_view_process">View process · %1$d steps</string>
     <string name="chat_agent_process">Agent process</string>
+    <string name="chat_agent_steps_loading">Loading steps …</string>
+    <string name="chat_agent_steps_failed">Could not load the steps.</string>
+    <string name="chat_agent_steps_retry">Retry</string>
     <string name="chat_show_image">Show image</string>
     <string name="media_displayed_image">Displayed image</string>
     <string name="media_displayed_video">Displayed video</string>

@@ -14,6 +14,7 @@ import app.hapi.protocol.window.OlderLoadOutcome
 import app.hapi.protocol.window.INITIAL_PAGE_SIZE
 import app.hapi.protocol.window.OLDER_LOAD_WINDOW_SIZE
 import app.hapi.protocol.window.PAGE_SIZE
+import app.hapi.protocol.window.SIDECHAIN_ROWS_PER_AGENT
 import app.hapi.protocol.window.VISIBLE_WINDOW_SIZE
 import app.hapi.protocol.window.WindowMessage
 import app.hapi.protocol.window.asWindowMessage
@@ -600,6 +601,22 @@ class MessageWindowStore(
         if (messages.isEmpty()) return
         update { MessageWindowLogic.ingestIncoming(it, messages) }
         persist()
+    }
+
+    /**
+     * Loads one subagent's newest rows so its Agent card can show the trace
+     * (SOF-210, web `loadSubagentMessages`). History pages carry the main
+     * thread only; without this a card scrolled in from history has no steps.
+     * Kept only while the card's Agent call is in the window, like live
+     * subagent rows. Throws on transport errors so the card can offer a retry.
+     */
+    suspend fun loadSubagentMessages(parentToolUseId: String) {
+        val response = api.getMessages(
+            sessionId,
+            MessagesQuery.Subagent(parentToolUseId = parentToolUseId, limit = SIDECHAIN_ROWS_PER_AGENT),
+        )
+        if (response.messages.isEmpty()) return
+        update { MessageWindowLogic.mergeIntoWindow(it, response.windowMessages()) }
     }
 
     /** SSE `messages-consumed` (web `markMessagesConsumed`). */

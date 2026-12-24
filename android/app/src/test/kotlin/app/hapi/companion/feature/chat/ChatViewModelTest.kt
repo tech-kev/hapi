@@ -166,6 +166,7 @@ private open class FakeMessagesApi : ChatSessionApi {
             // window and wipe rows — real hubs answer after-queries "after".
             is MessagesQuery.After -> tailResponses.removeFirstOrNull() ?: emptyLatest(direction = "after")
             is MessagesQuery.Latest -> tailResponses.removeFirstOrNull() ?: emptyLatest(direction = "latest")
+            is MessagesQuery.Subagent -> emptyLatest(direction = "before")
         }
     }
 

@@ -758,6 +758,9 @@
     <string name="chat_view_full_input">Показать полный ввод</string>
     <string name="chat_view_process">Показать процесс · шагов: %1$d</string>
     <string name="chat_agent_process">Процесс агента</string>
+    <string name="chat_agent_steps_loading">Загрузка шагов…</string>
+    <string name="chat_agent_steps_failed">Не удалось загрузить шаги.</string>
+    <string name="chat_agent_steps_retry">Повторить</string>
     <string name="chat_show_image">Показать изображение</string>
     <string name="media_displayed_image">Показано изображение</string>
     <string name="media_displayed_video">Показано видео</string>

@@ -744,6 +744,9 @@
     <string name="chat_view_full_input">Ganze Eingabe anzeigen</string>
     <string name="chat_view_process">Ablauf anzeigen · %1$d Schritte</string>
     <string name="chat_agent_process">Agent-Ablauf</string>
+    <string name="chat_agent_steps_loading">Ablauf wird geladen …</string>
+    <string name="chat_agent_steps_failed">Ablauf konnte nicht geladen werden.</string>
+    <string name="chat_agent_steps_retry">Erneut versuchen</string>
     <string name="chat_show_image">Bild anzeigen</string>
     <string name="media_displayed_image">Angezeigtes Bild</string>
     <string name="media_displayed_video">Angezeigtes Video</string>

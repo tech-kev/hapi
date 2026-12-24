@@ -744,6 +744,9 @@
     <string name="chat_view_full_input">查看完整输入</string>
     <string name="chat_view_process">查看过程 · %1$d 步</string>
     <string name="chat_agent_process">子任务过程</string>
+    <string name="chat_agent_steps_loading">正在加载步骤…</string>
+    <string name="chat_agent_steps_failed">无法加载步骤。</string>
+    <string name="chat_agent_steps_retry">重试</string>
     <string name="chat_show_image">查看图片</string>
     <string name="media_displayed_image">展示图片</string>
     <string name="media_displayed_video">展示视频</string>

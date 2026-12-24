@@ -254,6 +254,57 @@ class MessageWindowStoreTest {
     }
 
     @Test
+    fun `loading one agent asks for its rows and merges them into the window`() = runTest {
+        fun output(id: String, seq: Long, data: kotlinx.serialization.json.JsonObject) = DecryptedMessage(
+            id = id, seq = seq, createdAt = seq, invokedAt = OptionalField.Present(seq),
+            content = buildJsonObject {
+                put("role", "agent")
+                put("content", buildJsonObject { put("type", "output"); put("data", data) })
+            },
+        )
+        val call = output("agent-call", 1, buildJsonObject {
+            put("type", "assistant")
+            put("message", buildJsonObject {
+                put("role", "assistant")
+                put("content", kotlinx.serialization.json.buildJsonArray {
+                    add(buildJsonObject { put("type", "tool_use"); put("id", "toolu_agent"); put("name", "Agent") })
+                })
+            })
+        })
+        fun step(id: String, seq: Long) = output(id, seq, buildJsonObject {
+            put("type", "assistant")
+            put("isSidechain", true)
+            put("parentToolUseId", "toolu_agent")
+            put("message", buildJsonObject {
+                put("role", "assistant")
+                put("content", kotlinx.serialization.json.buildJsonArray {
+                    add(buildJsonObject { put("type", "text"); put("text", id) })
+                })
+            })
+        })
+        val api = GatedMessagesApi()
+        val initial = MessageWindowLogic.mergeIntoWindow(MessageWindowLogic.createState("s"), listOf(call.asWindowMessage()))
+        val store = MessageWindowStore("s", api, backgroundScope, initialState = initial)
+
+        val load = launch { store.loadSubagentMessages("toolu_agent") }
+        runCurrent()
+        val query = api.requests.single() as MessagesQuery.Subagent
+        assertEquals("toolu_agent", query.parentToolUseId)
+        assertEquals(app.hapi.protocol.window.SIDECHAIN_ROWS_PER_AGENT, query.limit)
+
+        api.release(MessagesResponse(
+            messages = listOf(step("side-1", 2), step("side-2", 3)),
+            page = MessagesPage(
+                direction = "before", limit = 100, epoch = 0, reset = false,
+                nextBeforeSeq = null, nextBeforeAt = null, nextAfterSeq = null, nextAfterAt = null,
+                snapshotHeadSeq = null, snapshotHeadAt = null, hasMore = false,
+            ),
+        ))
+        load.join()
+        assertEquals(listOf("agent-call", "side-1", "side-2"), store.state.value.messages.map { it.id })
+    }
+
+    @Test
     fun `cold sync requests the initial page size`() = runTest {
         val api = GatedMessagesApi()
         val store = MessageWindowStore("s", api, backgroundScope)

@@ -433,8 +433,16 @@ class HapiApi internal constructor(
         untilSeq: Long? = null,
         untilAt: Long? = null,
         epoch: Long? = null,
+        parentToolUseId: String? = null,
     ): MessagesResponse {
         val target = url("api", "sessions", sessionId, "messages").apply {
+            // The chat pages the main thread; subagent rows come live or per
+            // Agent card (SOF-210). The hub answers either filter alone.
+            if (parentToolUseId != null) {
+                addQueryParameter("parentToolUseId", parentToolUseId)
+            } else {
+                addQueryParameter("thread", "main")
+            }
             beforeAt?.let { addQueryParameter("beforeAt", it.toString()) }
             beforeSeq?.let { addQueryParameter("beforeSeq", it.toString()) }
             afterAt?.let { addQueryParameter("afterAt", it.toString()) }
@@ -465,6 +473,11 @@ class HapiApi internal constructor(
             untilAt = query.untilAt,
             epoch = query.epoch,
         )
+        is MessagesQuery.Subagent -> getMessages(
+            sessionId,
+            limit = query.limit,
+            parentToolUseId = query.parentToolUseId,
+        )
     }
 
     /**
@@ -474,7 +487,12 @@ class HapiApi internal constructor(
      * transport).
      */
     override suspend fun getMessageContext(sessionId: String, messageId: String): MessageContextResponse? =
-        request("GET", url("api", "sessions", sessionId, "messages", messageId, "context").build(), tier = CallTimeoutTier.MESSAGES)
+        request(
+            "GET",
+            // Main thread around the hit; the hit itself comes back even if it is a subagent row (SOF-210).
+            url("api", "sessions", sessionId, "messages", messageId, "context").addQueryParameter("thread", "main").build(),
+            tier = CallTimeoutTier.MESSAGES,
+        )
 
     /**
      * `POST /api/sessions/:id/messages` — responds `{ok: true}` only; the

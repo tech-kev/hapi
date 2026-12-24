@@ -120,6 +120,7 @@ private class LiveTurnApi : ChatSessionApi {
                 is MessagesQuery.After -> "after"
                 is MessagesQuery.Before -> "before"
                 is MessagesQuery.Latest -> "latest"
+                is MessagesQuery.Subagent -> "before"
             },
             limit = 200,
             epoch = 1,

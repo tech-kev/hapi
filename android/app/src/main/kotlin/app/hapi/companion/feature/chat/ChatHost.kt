@@ -197,7 +197,7 @@ internal fun ChatHost(
                                 else -> {
                                     val tool = remember(id, revision) { viewModel.inspection.tool(id) }
                                     if (tool == null) MissingInspection(back, close)
-                                    else ToolReader(tool, kind == "process", state.basePath, openFile, back, close)
+                                    else ToolReader(tool, kind == "process", state.basePath, openFile, back, close, viewModel::loadSubagentMessages)
                                 }
                             }
                         }
@@ -344,6 +344,7 @@ internal fun MessageReader(text: String, stale: Boolean, back: () -> Unit, close
 private fun ToolReader(
     inspected: Inspected<ToolCallBlock>, process: Boolean, basePath: String?,
     openFile: (String, Int?) -> Unit, back: () -> Unit, close: () -> Unit,
+    loadSubagent: suspend (String) -> Unit,
 ) {
     val block = inspected.value
     val tool = block.tool
@@ -383,6 +384,9 @@ private fun ToolReader(
                         }
                     }
                 }
+                if (process && block.children.isEmpty() && !inspected.stale && isSubagentToolName(tool.name)) {
+                    item("subagent-loader") { SubagentStepsLoader(tool.id, loadSubagent) }
+                }
                 if (process) items(block.children, key = { it.id }, contentType = { it.kind }) { child ->
                     CompositionLocalProvider(LocalChatInteractions provides interactions.takeUnless { inspected.stale }) {
                         ChatBlockCard(child, basePath)
@@ -392,6 +396,46 @@ private fun ToolReader(
         }
     }
 }
+
+/**
+ * Agent steps outside the window (SOF-210): history pages carry the main
+ * thread only, so an Agent opened from history fetches its newest steps.
+ * Once they merge, the block gains children and this item disappears; an
+ * agent without steps simply shows nothing after loading.
+ */
+@Composable
+private fun SubagentStepsLoader(toolUseId: String, load: suspend (String) -> Unit) {
+    var status by remember(toolUseId) { mutableStateOf(SubagentLoad.Loading) }
+    var attempt by remember(toolUseId) { mutableIntStateOf(0) }
+    LaunchedEffect(toolUseId, attempt) {
+        status = SubagentLoad.Loading
+        status = try {
+            load(toolUseId)
+            SubagentLoad.Done
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            SubagentLoad.Failed
+        }
+    }
+    val secondary = MaterialTheme.hapi.textSecondary
+    when (status) {
+        SubagentLoad.Done -> Unit
+        SubagentLoad.Loading -> Text(
+            stringResource(R.string.chat_agent_steps_loading),
+            style = HapiTypography.caption, color = secondary,
+            modifier = Modifier.testTag("subagent-loading"),
+        )
+        SubagentLoad.Failed -> Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.chat_agent_steps_failed), style = HapiTypography.caption, color = secondary)
+            TextButton(onClick = { attempt++ }, modifier = Modifier.testTag("subagent-retry")) {
+                Text(stringResource(R.string.chat_agent_steps_retry))
+            }
+        }
+    }
+}
+
+private enum class SubagentLoad { Loading, Failed, Done }
 
 /**
  * Inspector header (iOS `ToolDetailView`): symbol + friendly title with the
