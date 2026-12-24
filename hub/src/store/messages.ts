@@ -80,14 +80,15 @@ export function addImportedMessage(
         const canonicalContent = truncateOversizedMessageContent(content)
         prepareCached(db, `
             INSERT INTO messages (
-                id, session_id, content, created_at, seq, local_id, invoked_at, scheduled_at
+                id, session_id, content, created_at, seq, local_id, invoked_at, scheduled_at, sidechain_parent
             ) VALUES (
-                @id, @session_id, @content, @created_at, @seq, @local_id, @invoked_at, NULL
+                @id, @session_id, @content, @created_at, @seq, @local_id, @invoked_at, NULL, @sidechain_parent
             )
         `).run({
             id,
             session_id: sessionId,
             content: encodeMessageContent(canonicalContent),
+            sidechain_parent: sidechainParentOf(canonicalContent),
             created_at: stampedAt,
             seq: msgSeqRow.nextSeq,
             local_id: localId,
@@ -185,14 +186,15 @@ export function addMessage(
         const previousHead = getNewestMessagePosition(db, sessionId)
         prepareCached(db, `
             INSERT INTO messages (
-                id, session_id, content, created_at, seq, local_id, invoked_at, scheduled_at
+                id, session_id, content, created_at, seq, local_id, invoked_at, scheduled_at, sidechain_parent
             ) VALUES (
-                @id, @session_id, @content, @created_at, @seq, @local_id, @invoked_at, @scheduled_at
+                @id, @session_id, @content, @created_at, @seq, @local_id, @invoked_at, @scheduled_at, @sidechain_parent
             )
         `).run({
             id,
             session_id: sessionId,
             content: encoded,
+            sidechain_parent: sidechainParentOf(canonicalContent),
             created_at: stampedAt,
             seq: msgSeq,
             local_id: localId ?? null,
@@ -522,6 +524,18 @@ function isHiddenClaudeOutput(data: Record<string, unknown>): boolean {
     return data.isMeta === true || data.isCompactSummary === true || data.isSidechain === true
 }
 
+/** Value of the `messages.sidechain_parent` column for one decoded content
+ *  (SOF-210): `null` for every main-thread row, the parent Agent/Task
+ *  `tool_use` id for a Claude subagent ("sidechain") row, or `''` for a legacy
+ *  sidechain row without `parentToolUseId`. Content is usually stored
+ *  zstd-compressed, so SQLite cannot derive this itself; every write path that
+ *  sets `content` must set this column from the same value. */
+export function sidechainParentOf(content: unknown): string | null {
+    const data = claudeOutputData(content)
+    if (!data || data.isSidechain !== true) return null
+    return typeof data.parentToolUseId === 'string' ? data.parentToolUseId : ''
+}
+
 /** The `message.content` block array of a Claude passthrough row, or null. */
 function claudeMessageBlocks(data: Record<string, unknown>): unknown[] | null {
     const message = isRecord(data.message) ? data.message : null
@@ -649,7 +663,7 @@ function mergeIntoToolCallRow(db: Database, existing: DbMessageRow, content: unk
     const encoded = encodeMessageContent(mergedContent)
     // Same in-place content swap as the queued-message edit path
     // (syncNativeQueuedMessage): no new seq, no content_revision bump.
-    prepareCached(db, 'UPDATE messages SET content = ? WHERE id = ?').run(encoded, existing.id)
+    prepareCached(db, 'UPDATE messages SET content = ?, sidechain_parent = ? WHERE id = ?').run(encoded, sidechainParentOf(mergedContent), existing.id)
     const row = prepareCached(db, 'SELECT * FROM messages WHERE id = ?').get(existing.id) as DbMessageRow | undefined
     if (!row) throw new Error('Failed to update tool-call message')
     return { message: toStoredMessage(row), updated: true }
@@ -686,7 +700,7 @@ export function upsertToolCallMessage(
         const encoded = encodeMessageContent(mergedContent)
         // Same in-place content swap as the queued-message edit path
         // (syncNativeQueuedMessage): no new seq, no content_revision bump.
-        prepareCached(db, 'UPDATE messages SET content = ? WHERE id = ?').run(encoded, existing.id)
+        prepareCached(db, 'UPDATE messages SET content = ?, sidechain_parent = ? WHERE id = ?').run(encoded, sidechainParentOf(mergedContent), existing.id)
         const row = prepareCached(db, 'SELECT * FROM messages WHERE id = ?').get(existing.id) as DbMessageRow | undefined
         if (!row) throw new Error('Failed to update tool-call message')
         return { message: toStoredMessage(row), updated: true }
@@ -703,8 +717,8 @@ export function syncNativeQueuedMessage(db: Database, sessionId: string, localId
         const prior = z.object({ role: z.literal('user'), content: z.object({ type: z.literal('text') }).passthrough() }).passthrough().safeParse(message.content)
         const content = prior.success ? { ...prior.data, content: { ...prior.data.content, text } } : initial
         const encoded = encodeMessageContent(truncateOversizedMessageContent(content))
-        prepareCached(db, 'UPDATE messages SET content = ? WHERE session_id = ? AND local_id = ? AND invoked_at IS NULL')
-            .run(encoded, sessionId, localId)
+        prepareCached(db, 'UPDATE messages SET content = ?, sidechain_parent = ? WHERE session_id = ? AND local_id = ? AND invoked_at IS NULL')
+            .run(encoded, sidechainParentOf(content), sessionId, localId)
         return { ...message, content }
     })()
 }
@@ -738,9 +752,9 @@ export function copyMessageToSession(
         const id = randomUUID()
         prepareCached(db, `
             INSERT INTO messages (
-                id, session_id, content, created_at, seq, local_id, invoked_at, scheduled_at, delivery_state
+                id, session_id, content, created_at, seq, local_id, invoked_at, scheduled_at, delivery_state, sidechain_parent
             ) VALUES (
-                @id, @session_id, @content, @created_at, @seq, @local_id, @invoked_at, @scheduled_at, @delivery_state
+                @id, @session_id, @content, @created_at, @seq, @local_id, @invoked_at, @scheduled_at, @delivery_state, @sidechain_parent
             )
         `).run({
             id,
@@ -753,7 +767,8 @@ export function copyMessageToSession(
             local_id: localId ?? null,
             invoked_at: invokedAt ?? null,
             scheduled_at: message.scheduledAt ?? null,
-            delivery_state: message.deliveryState ?? 'queued'
+            delivery_state: message.deliveryState ?? 'queued',
+            sidechain_parent: sidechainParentOf(message.content)
         })
         indexMessageContent(db, {
             id,
@@ -792,9 +807,9 @@ export function copyMessagesToSession(
         let nextSeq = getMaxSeq(db, sessionId) + 1
         const insert = prepareCached(db, `
             INSERT INTO messages (
-                id, session_id, content, created_at, seq, local_id, invoked_at, scheduled_at, delivery_state
+                id, session_id, content, created_at, seq, local_id, invoked_at, scheduled_at, delivery_state, sidechain_parent
             ) VALUES (
-                @id, @session_id, @content, @created_at, @seq, @local_id, @invoked_at, @scheduled_at, @delivery_state
+                @id, @session_id, @content, @created_at, @seq, @local_id, @invoked_at, @scheduled_at, @delivery_state, @sidechain_parent
             )
         `)
         const collisionCheck = prepareCached(db,
@@ -824,7 +839,8 @@ export function copyMessagesToSession(
                 local_id: localId ?? null,
                 invoked_at: invokedAt ?? null,
                 scheduled_at: message.scheduledAt ?? null,
-                delivery_state: message.deliveryState ?? 'queued'
+                delivery_state: message.deliveryState ?? 'queued',
+                sidechain_parent: sidechainParentOf(message.content)
             })
             indexMessageContent(db, {
                 id,
@@ -1143,13 +1159,39 @@ export function addMessageSweepingLiveSnapshots(
     })()
 }
 
+/** Optional thread filter for position paging (SOF-210).
+ *  - `thread: 'main'`: only main-thread rows (`sidechain_parent IS NULL`).
+ *  - `parentToolUseId`: only the subagent rows of that Agent/Task tool_use
+ *    (`''` selects legacy sidechain rows without a parent id).
+ *  - omitted / `thread: 'all'`: every row, exactly as without a filter.
+ *  The two filters are mutually exclusive. */
+export type MessageThreadFilter = {
+    thread?: 'main' | 'all'
+    parentToolUseId?: string
+}
+
+export function isThreadFilterActive(filter: MessageThreadFilter | undefined): boolean {
+    return filter?.parentToolUseId !== undefined || filter?.thread === 'main'
+}
+
+function threadFilterClause(filter: MessageThreadFilter | undefined): string {
+    if (filter?.parentToolUseId !== undefined) {
+        if (filter.thread !== undefined) {
+            throw new Error('thread and parentToolUseId are mutually exclusive')
+        }
+        return 'AND sidechain_parent = @parentToolUseId'
+    }
+    return filter?.thread === 'main' ? 'AND sidechain_parent IS NULL' : ''
+}
+
 /** Paginate messages by COALESCE(invoked_at, created_at) DESC, seq DESC.
  *  Results are returned in ascending display order. */
 export function getMessagesByPosition(
     db: Database,
     sessionId: string,
     limit: number,
-    before?: MessagePosition
+    before?: MessagePosition,
+    filter?: MessageThreadFilter
 ): StoredMessage[] {
     const safeLimit = Number.isFinite(limit) ? Math.max(1, Math.min(200, limit)) : 200
     const beforeClause = before
@@ -1159,6 +1201,7 @@ export function getMessagesByPosition(
         SELECT *, COALESCE(invoked_at, created_at) AS position_at
         FROM messages
         WHERE session_id = @sessionId
+          ${threadFilterClause(filter)}
           ${beforeClause}
         ORDER BY position_at DESC, seq DESC
         LIMIT @limit
@@ -1166,6 +1209,7 @@ export function getMessagesByPosition(
         sessionId,
         beforeAt: before?.at ?? null,
         beforeSeq: before?.seq ?? null,
+        parentToolUseId: filter?.parentToolUseId ?? null,
         limit: safeLimit
     }) as DbMessageRow[]
     // Reverse so results are in ascending display order (oldest first)
@@ -1180,7 +1224,8 @@ export function getMessagesAfterPosition(
     sessionId: string,
     limit: number,
     after: MessagePosition,
-    until?: MessagePosition
+    until?: MessagePosition,
+    filter?: MessageThreadFilter
 ): StoredMessage[] {
     const safeLimit = Number.isFinite(limit) ? Math.max(1, Math.min(200, limit)) : 200
     const untilClause = until
@@ -1193,6 +1238,7 @@ export function getMessagesAfterPosition(
         SELECT *, COALESCE(invoked_at, created_at) AS position_at
         FROM messages
         WHERE session_id = @sessionId
+          ${threadFilterClause(filter)}
           AND (
             COALESCE(invoked_at, created_at) > @afterAt
             OR (COALESCE(invoked_at, created_at) = @afterAt AND seq > @afterSeq)
@@ -1206,6 +1252,7 @@ export function getMessagesAfterPosition(
         afterSeq: after.seq,
         untilAt: until?.at ?? null,
         untilSeq: until?.seq ?? null,
+        parentToolUseId: filter?.parentToolUseId ?? null,
         limit: safeLimit
     }) as DbMessageRow[]
     return rows.map(toStoredMessage)
@@ -2013,8 +2060,8 @@ export function truncateMessagesFromLocalId(
             const invokedAt = message.invokedAt === undefined ? createdAt : message.invokedAt
             const rowLocalId = message.localId ?? null
             prepareCached(db, `
-                INSERT INTO messages (id, session_id, content, created_at, seq, local_id, invoked_at, scheduled_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, NULL)
+                INSERT INTO messages (id, session_id, content, created_at, seq, local_id, invoked_at, scheduled_at, sidechain_parent)
+                VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?)
             `).run(
                 id,
                 sessionId,
@@ -2022,7 +2069,8 @@ export function truncateMessagesFromLocalId(
                 createdAt,
                 msgSeqRow.nextSeq,
                 rowLocalId,
-                invokedAt
+                invokedAt,
+                sidechainParentOf(message.content)
             )
             indexMessageContent(db, {
                 id,

@@ -162,7 +162,8 @@ for request/response shapes and error semantics, and `src/web/routes/` for all e
 
 ### Messages (`src/web/routes/messages.ts`)
 
-- `GET /api/sessions/:id/messages` - Get messages (paginated).
+- `GET /api/sessions/:id/messages` - Get messages (paginated by position cursor). Optional `thread=main` pages the Claude main thread without subagent (sidechain) rows; optional `parentToolUseId=<tool_use id>` returns only that subagent's rows (`''` = legacy sidechain rows without a parent id). The two are mutually exclusive (400). Both rely on the `messages.sidechain_parent` column, which the write paths fill; `Store.ensureSidechainParentColumn` adds it on startup and older rows are classified afterwards by a chunked, resumable background backfill (`src/store/sidechainBackfill.ts`). Until that finishes, old subagent rows still appear in `thread=main` pages. Details: [pagination contract](../docs/api/client-contract/pagination.md#thread-filter-thread-parenttooluseid).
+- `GET /api/sessions/:id/messages/:messageId/context` - Window around one message (search jump); accepts `thread=main`.
 - `POST /api/sessions/:id/messages` - Send message.
 - `POST /api/sessions/:id/messages/queued-state` - Reconcile queued, indeterminate, and invoked local IDs.
 - `DELETE /api/sessions/:id/messages/:messageId` - Cancel a queued message.

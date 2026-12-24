@@ -198,9 +198,68 @@ describe('GET /api/sessions/:id/messages', () => {
         expect(await response.json()).toMatchObject({ error: 'Invalid query' })
         expect(called).toBe(false)
     })
+
+    it('forwards thread=main and parentToolUseId (SOF-210)', async () => {
+        const calls: Array<Parameters<GetMessagesPage>[1]> = []
+        const { app } = createApp({
+            getMessagesPage: (_sessionId, options) => {
+                calls.push(options)
+                return {
+                    messages: [],
+                    page: {
+                        direction: 'latest', limit: options.limit, epoch: 0, reset: false,
+                        nextBeforeSeq: null, nextBeforeAt: null, nextAfterSeq: null, nextAfterAt: null,
+                        snapshotHeadSeq: null, snapshotHeadAt: null, hasMore: false
+                    }
+                }
+            }
+        })
+
+        expect((await app.request('/api/sessions/session-1/messages?thread=main&limit=200')).status).toBe(200)
+        expect((await app.request('/api/sessions/session-1/messages?parentToolUseId=toolu_abc&beforeAt=5&beforeSeq=3')).status).toBe(200)
+        expect(calls).toEqual([
+            { limit: 200, before: null, after: null, until: null, epoch: null, thread: 'main' },
+            { limit: 50, before: { at: 5, seq: 3 }, after: null, until: null, epoch: null, parentToolUseId: 'toolu_abc' }
+        ])
+    })
+
+    it('rejects thread together with parentToolUseId, unknown threads and oversized parent ids', async () => {
+        let called = false
+        const { app } = createApp({
+            getMessagesPage: () => {
+                called = true
+                throw new Error('must not be called')
+            }
+        })
+
+        for (const query of [
+            'thread=main&parentToolUseId=toolu_abc',
+            'thread=sidechain',
+            `parentToolUseId=${'x'.repeat(201)}`
+        ]) {
+            const response = await app.request(`/api/sessions/session-1/messages?${query}`)
+            expect(response.status).toBe(400)
+            expect(await response.json()).toMatchObject({ error: 'Invalid query' })
+        }
+        expect(called).toBe(false)
+    })
 })
 
 describe('GET /api/sessions/:id/messages/:messageId/context', () => {
+    it('forwards thread=main and rejects an unknown thread value', async () => {
+        const calls: unknown[] = []
+        const { app } = createApp({
+            getMessageContext: (sessionId, messageId, options) => {
+                calls.push({ sessionId, messageId, options })
+                return null
+            }
+        })
+
+        expect((await app.request('/api/sessions/session-1/messages/m-1/context?thread=main')).status).toBe(200)
+        expect((await app.request('/api/sessions/session-1/messages/m-1/context?thread=bogus')).status).toBe(400)
+        expect(calls).toEqual([{ sessionId: 'session-1', messageId: 'm-1', options: { thread: 'main' } }])
+    })
+
     it('returns a bounded message context for an authorized session', async () => {
         const context = {
             messages: [],

@@ -784,8 +784,23 @@ describe('ApiClient session content search', () => {
             const api = new ApiClient('test-token')
             await expect(api.getMessageContext('session /?#', 'message /?#')).resolves.toBeNull()
             expect(fetchMock.mock.calls[0]?.[0]).toBe(
-                '/api/sessions/session%20%2F%3F%23/messages/message%20%2F%3F%23/context'
+                '/api/sessions/session%20%2F%3F%23/messages/message%20%2F%3F%23/context?thread=main'
             )
+        } finally {
+            fetchMock.mockRestore()
+        }
+    })
+
+    it('pages the main thread unless one subagent is asked for (SOF-210)', async () => {
+        const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => (
+            new Response(JSON.stringify({ messages: [], page: null }), { status: 200 })
+        ))
+        try {
+            const api = new ApiClient('test-token')
+            await api.getMessages('s1', { limit: 20 })
+            await api.getMessages('s1', { parentToolUseId: 'toolu_1', limit: 100 })
+            expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/sessions/s1/messages?thread=main&limit=20')
+            expect(fetchMock.mock.calls[1]?.[0]).toBe('/api/sessions/s1/messages?parentToolUseId=toolu_1&limit=100')
         } finally {
             fetchMock.mockRestore()
         }

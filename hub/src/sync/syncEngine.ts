@@ -771,13 +771,19 @@ export class SyncEngine {
             after?: { at: number; seq: number } | null
             until?: { at: number; seq: number } | null
             epoch?: number | null
+            thread?: 'main' | 'all'
+            parentToolUseId?: string
         }
     ): MessagesResponse {
         return this.messageService.getMessagesPage(sessionId, options)
     }
 
-    getMessageContext(sessionId: string, messageId: string): MessageContextResponse | null {
-        return this.messageService.getMessageContext(sessionId, messageId)
+    getMessageContext(
+        sessionId: string,
+        messageId: string,
+        options?: { thread?: 'main' | 'all' }
+    ): MessageContextResponse | null {
+        return this.messageService.getMessageContext(sessionId, messageId, options)
     }
 
     getQueuedState(sessionId: string, localIds: string[]): QueuedStateResponse {

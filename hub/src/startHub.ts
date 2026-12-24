@@ -178,8 +178,13 @@ export async function startHub(): Promise<HubInstance> {
     console.log('')
     console.log('HAPI Hub is ready!')
 
+    // SOF-210: classify pre-existing subagent rows in the background, after
+    // the hub answers /health (chunked, resumable, stopped on shutdown).
+    const sidechainBackfill = store.startSidechainBackfill()
+
     return {
         stop: async () => {
+            sidechainBackfill.stop()
             notificationHub?.stop()
             syncEngine?.stop()
             sseManager?.stop()

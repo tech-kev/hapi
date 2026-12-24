@@ -41,6 +41,18 @@ vi.mock('@hapi/protocol', async (importOriginal) => {
     }
 })
 
+// Outside a chat by default; the SOF-210 tests provide one.
+const chat = vi.hoisted(() => ({
+    context: null as null | { api: unknown; sessionId: string },
+    loadSubagentMessages: vi.fn(async () => {})
+}))
+vi.mock('@/components/AssistantChat/context', () => ({
+    useOptionalHappyChatContext: () => chat.context
+}))
+vi.mock('@/lib/message-window-store', () => ({
+    loadSubagentMessages: chat.loadSubagentMessages
+}))
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
@@ -247,6 +259,35 @@ describe('TraceSection', () => {
             <TraceSection block={block} metadata={null} />
         )
         expect(container.firstChild).toBeNull()
+    })
+
+    it('loads the steps of an Agent card from history (SOF-210)', async () => {
+        const api = {}
+        chat.context = { api, sessionId: 'session-1' }
+        try {
+            const block = makeTaskBlock([])
+            render(<TraceSection block={block} metadata={null} />)
+            expect(screen.getByText('tool.trace.loading')).toBeInTheDocument()
+            expect(chat.loadSubagentMessages).toHaveBeenCalledWith(api, 'session-1', block.tool.id)
+            // Still no steps after loading: the agent made no calls, nothing to show.
+            await vi.waitFor(() => expect(screen.queryByText('tool.trace.loading')).toBeNull())
+        } finally {
+            chat.context = null
+        }
+    })
+
+    it('offers a retry when loading the steps fails (SOF-210)', async () => {
+        chat.context = { api: {}, sessionId: 'session-1' }
+        chat.loadSubagentMessages.mockClear()
+        chat.loadSubagentMessages.mockRejectedValueOnce(new Error('offline'))
+        try {
+            render(<TraceSection block={makeTaskBlock([])} metadata={null} />)
+            fireEvent.click(await screen.findByText('tool.trace.retry'))
+            expect(chat.loadSubagentMessages).toHaveBeenCalledTimes(2)
+        } finally {
+            chat.context = null
+            chat.loadSubagentMessages.mockClear()
+        }
     })
 
     it('renders Trace header when children exist', () => {

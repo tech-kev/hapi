@@ -20,6 +20,7 @@ import {
     getQueuedReconcileCandidateLocalIds,
     ingestIncomingMessages,
     invalidateMessageWindow,
+    loadSubagentMessages,
     fetchNewerMessages,
     loadMessageContext,
     markMessagesConsumed,
@@ -1873,8 +1874,7 @@ describe('history view and older pagination', () => {
         expect(getMessageWindowState(id).messages.some((message) => message.id === 'root')).toBe(true)
     })
 
-    it('keeps the Agent tool call whose sidechain rows survive the trim', async () => {
-        const id = sessionId('subagent-parent')
+    describe('subagent rows (SOF-210)', () => {
         const claudeOutput = (msgId: string, seq: number, data: Record<string, unknown>) => ({
             id: msgId,
             seq,
@@ -1883,50 +1883,89 @@ describe('history view and older pagination', () => {
             createdAt: seq,
             invokedAt: seq
         } as DecryptedMessage)
-        const parent = claudeOutput('agent-call', 1, {
+        const agentCall = (msgId: string, seq: number, toolUseId: string) => claudeOutput(msgId, seq, {
             type: 'assistant',
-            uuid: 'agent-call',
-            message: { role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_agent', name: 'Agent', input: { prompt: 'work' } }] }
+            uuid: msgId,
+            message: { role: 'assistant', content: [{ type: 'tool_use', id: toolUseId, name: 'Agent', input: { prompt: 'work' } }] }
         })
-        const sidechain = Array.from({ length: VISIBLE_WINDOW_SIZE + 5 }, (_, index) => claudeOutput(`side-${index}`, index + 2, {
+        const step = (msgId: string, seq: number, parentToolUseId: string) => claudeOutput(msgId, seq, {
             type: 'assistant',
-            uuid: `side-${index}`,
+            uuid: msgId,
             isSidechain: true,
-            parentToolUseId: 'toolu_agent',
-            message: { role: 'assistant', content: [{ type: 'text', text: `step ${index}` }] }
-        }))
-        ingestIncomingMessages(id, [parent, ...sidechain])
+            parentToolUseId,
+            message: { role: 'assistant', content: [{ type: 'text', text: msgId }] }
+        })
+        const ids = (id: string) => getMessageWindowState(id).messages.map((message) => message.id)
 
-        const state = getMessageWindowState(id)
-        expect(state.messages[0]?.id).toBe('agent-call')
-        expect(state.messages).toHaveLength(VISIBLE_WINDOW_SIZE + 1)
+        it('keeps main-thread rows when parallel subagents flood the window', () => {
+            const id = sessionId('subagent-flood')
+            const main = Array.from({ length: VISIBLE_WINDOW_SIZE }, (_, index) => (
+                index === 0 ? agentCall('agent-call', 1, 'toolu_agent') : makeAgentMessage({ id: `main-${index}`, seq: index + 1, at: index + 1 })
+            ))
+            const steps = Array.from({ length: 500 }, (_, index) => step(`side-${index}`, VISIBLE_WINDOW_SIZE + index + 1, 'toolu_agent'))
+            ingestIncomingMessages(id, [...main, ...steps])
 
-        // Paging older resumes at the window edge, not at the pinned parent.
-        setMessageViewMode(id, 'history')
-        const getMessages = vi.fn().mockResolvedValue(beforeResponse(
-            [parent, ...sidechain.slice(0, 5)],
-            { nextBeforeAt: null, nextBeforeSeq: null }
-        ))
-        await fetchOlderMessages(createApi(getMessages), id)
-        expect(getMessages.mock.calls[0]?.[1]).toMatchObject({ beforeSeq: 7 })
-        expect(getMessageWindowState(id).messages).toHaveLength(VISIBLE_WINDOW_SIZE + 6)
+            const state = getMessageWindowState(id)
+            expect(state.messages.filter((message) => message.id === 'agent-call' || message.id.startsWith('main-'))).toHaveLength(VISIBLE_WINDOW_SIZE)
+            // Each agent keeps its newest steps.
+            const kept = state.messages.filter((message) => message.id.startsWith('side-')).map((message) => message.id)
+            expect(kept).toHaveLength(100)
+            expect(kept.at(-1)).toBe('side-499')
+            expect(kept[0]).toBe('side-400')
+            // Dropping subagent rows says nothing about older main-thread history.
+            expect(state.hasMore).toBe(false)
+        })
 
-        // Compacting back to the tail and trimming again keeps both invariants.
-        setMessageViewMode(id, 'tail')
-        ingestIncomingMessages(id, [claudeOutput('side-next', VISIBLE_WINDOW_SIZE + 7, {
-            type: 'assistant',
-            uuid: 'side-next',
-            isSidechain: true,
-            parentToolUseId: 'toolu_agent',
-            message: { role: 'assistant', content: [{ type: 'text', text: 'next step' }] }
-        })])
-        const compacted = getMessageWindowState(id)
-        expect(compacted.messages[0]?.id).toBe('agent-call')
-        expect(compacted.messages[1]?.seq).toBe(8)
-        expect(compacted.messages).toHaveLength(VISIBLE_WINDOW_SIZE + 1)
+        it('drops subagent rows whose Agent call is not in the window', () => {
+            const id = sessionId('subagent-orphans')
+            ingestIncomingMessages(id, [
+                agentCall('agent-call', 1, 'toolu_agent'),
+                step('side-kept', 2, 'toolu_agent'),
+                step('side-orphan', 3, 'toolu_gone'),
+                step('side-no-parent', 4, '')
+            ])
+            expect(ids(id)).toEqual(['agent-call', 'side-kept'])
+        })
 
-        await fetchOlderMessages(createApi(getMessages), id)
-        expect(getMessages.mock.calls[1]?.[1]).toMatchObject({ beforeSeq: 8 })
+        it('pins the Agent call of a running subagent and pages older from the main-thread edge', async () => {
+            const id = sessionId('subagent-parent')
+            const parent = agentCall('agent-call', 1, 'toolu_agent')
+            const main = Array.from({ length: VISIBLE_WINDOW_SIZE + 5 }, (_, index) => makeAgentMessage({ id: `main-${index}`, seq: index + 2, at: index + 2 }))
+            ingestIncomingMessages(id, [parent, ...main, step('side-live', VISIBLE_WINDOW_SIZE + 10, 'toolu_agent')])
+
+            const state = getMessageWindowState(id)
+            expect(state.messages[0]?.id).toBe('agent-call')
+            expect(state.messages.at(-1)?.id).toBe('side-live')
+            expect(state.messages).toHaveLength(VISIBLE_WINDOW_SIZE + 2)
+
+            setMessageViewMode(id, 'history')
+            const getMessages = vi.fn().mockResolvedValue(beforeResponse([], { nextBeforeAt: null, nextBeforeSeq: null }))
+            await fetchOlderMessages(createApi(getMessages), id)
+            // main-0..main-4 were trimmed: the cursor is the oldest retained main row, not the pinned parent.
+            expect(getMessages.mock.calls[0]?.[1]).toMatchObject({ beforeSeq: 7 })
+        })
+
+        it('ignores subagent rows for the newest cursor', async () => {
+            const id = sessionId('subagent-newest-cursor')
+            const getMessages = vi.fn()
+                .mockResolvedValueOnce(latestResponse([agentCall('agent-call', 1, 'toolu_agent')], { epoch: 1 }))
+                .mockResolvedValue(afterResponse([], { epoch: 1, nextAfterAt: 1, nextAfterSeq: 1, snapshotHeadAt: 1, snapshotHeadSeq: 1 }))
+            const api = createApi(getMessages)
+            await syncTailMessages(api, id)
+            ingestIncomingMessages(id, [step('side-1', 50, 'toolu_agent')])
+            await syncTailMessages(api, id)
+            expect(getMessages.mock.calls.at(-1)?.[1]).toMatchObject({ afterSeq: 1 })
+        })
+
+        it('loads the steps of one agent on demand', async () => {
+            const id = sessionId('subagent-on-demand')
+            ingestIncomingMessages(id, [agentCall('agent-call', 1, 'toolu_agent')])
+            const getMessages = vi.fn().mockResolvedValue(beforeResponse([step('side-1', 2, 'toolu_agent'), step('side-2', 3, 'toolu_agent')], { nextBeforeAt: null, nextBeforeSeq: null }))
+            await loadSubagentMessages(createApi(getMessages), id, 'toolu_agent')
+
+            expect(getMessages).toHaveBeenCalledWith(id, { parentToolUseId: 'toolu_agent', limit: 100 })
+            expect(ids(id)).toEqual(['agent-call', 'side-1', 'side-2'])
+        })
     })
 })
 

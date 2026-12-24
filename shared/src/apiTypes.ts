@@ -829,7 +829,15 @@ export const MessagesQuerySchema = z.object({
     untilSeq: z.coerce.number().int().min(1).optional(),
     untilAt: z.coerce.number().int().min(0).optional(),
     epoch: z.coerce.number().int().min(0).optional(),
+    /** `main`: Claude main thread only, subagent (sidechain) rows skipped. `all`: default. */
+    thread: z.enum(['main', 'all']).optional(),
+    /** Only the subagent rows of this Agent/Task tool_use id ('' = legacy rows without one). */
+    parentToolUseId: z.string().max(200).optional(),
 })
+    .refine((data) => data.thread === undefined || data.parentToolUseId === undefined, {
+        message: 'thread and parentToolUseId are mutually exclusive',
+        path: ['parentToolUseId'],
+    })
     .refine((data) => (data.beforeAt === undefined) === (data.beforeSeq === undefined), {
         message: 'beforeAt and beforeSeq must be provided together',
         path: ['beforeAt'],
@@ -856,6 +864,11 @@ export const MessagesQuerySchema = z.object({
     })
 
 export type MessagesQuery = z.infer<typeof MessagesQuerySchema>
+
+export const MessageContextQuerySchema = z.object({
+    /** `main`: the context window skips subagent rows; the target is always included. */
+    thread: z.enum(['main', 'all']).optional(),
+})
 
 
 export const SendMessageRequestSchema = z.object({

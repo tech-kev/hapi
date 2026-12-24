@@ -237,7 +237,9 @@ function persistState(sessionId: string, state: InternalState): void {
             return
         }
         const persisted: PersistedMessageWindowState = {
-            messages: state.messages,
+            // Subagent rows are reloaded per agent on demand (SOF-210); they would
+            // only bloat sessionStorage.
+            messages: state.messages.filter((message) => !isSidechainMessage(message)),
             hasMore: state.hasMore,
             oldestPositionAt: state.oldestPositionAt,
             oldestPositionSeq: state.oldestPositionSeq,
@@ -598,6 +600,9 @@ function derivePosition(
 ): MessagePosition | null {
     let selected: MessagePosition | null = null
     for (const message of messages) {
+        // Pages are main-thread only (SOF-210); subagent rows arrive live or per
+        // agent and must not move the paging cursors past main rows.
+        if (isSidechainMessage(message)) continue
         const candidate = messagePosition(message)
         if (!candidate) continue
         if (!selected) {
@@ -671,6 +676,94 @@ function sliceForTrim<T>(
     return mode === 'prepend'
         ? { kept: items.slice(0, limit), dropped: items.slice(limit) }
         : { kept: items.slice(items.length - limit), dropped: items.slice(0, items.length - limit) }
+}
+
+/** The `data` record of a Claude passthrough row (`{ role: 'agent', content: { type: 'output', data } }`). */
+function claudeOutputData(message: DecryptedMessage): Record<string, unknown> | null {
+    const outer = unwrapRoleWrappedRecordEnvelope(message.content)
+    if (outer?.role !== 'agent') return null
+    const content = outer.content
+    if (!content || typeof content !== 'object') return null
+    const payload = content as { type?: unknown; data?: unknown }
+    if (payload.type !== 'output' || !payload.data || typeof payload.data !== 'object') return null
+    return payload.data as Record<string, unknown>
+}
+
+const sidechainParentCache = new WeakMap<DecryptedMessage, string | null>()
+
+/**
+ * The Agent/Task tool_use id a Claude subagent ("sidechain") row belongs to:
+ * '' for a sidechain row without a recorded parent, null for main-thread rows
+ * (SOF-210). Mirrors the hub's `sidechain_parent` column.
+ */
+export function getSidechainParent(message: DecryptedMessage): string | null {
+    const cached = sidechainParentCache.get(message)
+    if (cached !== undefined) return cached
+    const data = claudeOutputData(message)
+    const parent = data?.isSidechain === true
+        ? (typeof data.parentToolUseId === 'string' ? data.parentToolUseId : '')
+        : null
+    sidechainParentCache.set(message, parent)
+    return parent
+}
+
+function isSidechainMessage(message: DecryptedMessage): boolean {
+    return getSidechainParent(message) !== null
+}
+
+const toolUseIdCache = new WeakMap<DecryptedMessage, string[]>()
+
+/** tool_use ids a main-thread Claude assistant row starts (Agent/Task calls among them). */
+function claudeToolUseIds(message: DecryptedMessage): string[] {
+    const cached = toolUseIdCache.get(message)
+    if (cached) return cached
+    const data = claudeOutputData(message)
+    const inner = data?.message
+    const blocks = inner && typeof inner === 'object' ? (inner as { content?: unknown }).content : null
+    const ids = Array.isArray(blocks)
+        ? blocks.flatMap((block) => {
+            if (!block || typeof block !== 'object') return []
+            const { type, id } = block as { type?: unknown; id?: unknown }
+            return type === 'tool_use' && typeof id === 'string' ? [id] : []
+        })
+        : []
+    toolUseIdCache.set(message, ids)
+    return ids
+}
+
+/**
+ * Subagent rows have their own budget (SOF-210). With many parallel subagents
+ * they arrive far faster than the main thread; sharing the regular budget
+ * pushed every main-thread message out of the window within minutes, so text
+ * appeared and vanished again. Rows are kept per agent (newest first) and only
+ * while their parent Agent call is in the window: without it the tracer has
+ * nowhere to show them.
+ */
+const SIDECHAIN_ROWS_PER_AGENT = 100
+const SIDECHAIN_WINDOW_SIZE = 3000
+
+function trimSidechainRows(
+    sidechain: DecryptedMessage[],
+    mainRows: DecryptedMessage[]
+): { kept: DecryptedMessage[] } {
+    if (sidechain.length === 0) return { kept: [] }
+    const parentsInWindow = new Set<string>()
+    for (const message of mainRows) {
+        for (const id of claudeToolUseIds(message)) parentsInWindow.add(id)
+    }
+    const keptIds = new Set<string>()
+    const perAgent = new Map<string, number>()
+    // Newest first, so each agent keeps its latest steps.
+    for (let index = sidechain.length - 1; index >= 0 && keptIds.size < SIDECHAIN_WINDOW_SIZE; index -= 1) {
+        const message = sidechain[index]
+        const parent = getSidechainParent(message)
+        if (!parent || !parentsInWindow.has(parent)) continue
+        const count = perAgent.get(parent) ?? 0
+        if (count >= SIDECHAIN_ROWS_PER_AGENT) continue
+        perAgent.set(parent, count + 1)
+        keptIds.add(message.id)
+    }
+    return { kept: sidechain.filter((message) => keptIds.has(message.id)) }
 }
 
 function isCodexAgentRunMessage(message: DecryptedMessage): boolean {
@@ -759,16 +852,20 @@ function trimPreservingQueued(
     const queuedIds = new Set(queued.map((message) => message.id))
     const nonQueued = messages.filter((message) => !queuedIds.has(message.id))
     const agentRuns = nonQueued.filter(isCodexAgentRunMessage)
-    const regular = nonQueued.filter((message) => !isCodexAgentRunMessage(message))
+    const sidechain = nonQueued.filter((message) => !isCodexAgentRunMessage(message) && isSidechainMessage(message))
+    const regular = nonQueued.filter((message) => !isCodexAgentRunMessage(message) && !isSidechainMessage(message))
     const regularTrim = sliceForTrim(regular, Math.max(0, regularLimit - queued.length), mode)
     const agentRunTrim = sliceForTrim(agentRuns, AGENT_RUN_WINDOW_SIZE, mode)
-    const kept = mergeMessages([...regularTrim.kept, ...agentRunTrim.kept], queued)
-    const parents = findDroppedSubagentParents(regularTrim.kept, regularTrim.dropped)
+    const sidechainTrim = trimSidechainRows(sidechain, regular)
+    const kept = mergeMessages([...regularTrim.kept, ...agentRunTrim.kept, ...sidechainTrim.kept], queued)
+    const parents = findDroppedSubagentParents(sidechainTrim.kept, regularTrim.dropped)
     const parentIds = new Set(parents.map((message) => message.id))
     return {
         kept: parents.length > 0 ? mergeMessages(kept, parents) : kept,
         dropped: [
             ...regularTrim.dropped.filter((message) => !parentIds.has(message.id)),
+            // Subagent rows leave without moving cursors or hasMore: pages never
+            // carry them, so dropping one says nothing about the main thread.
             ...agentRunTrim.dropped
         ],
         // Pinned parents sit outside the contiguous window; paging older must
@@ -2011,6 +2108,18 @@ export function ingestIncomingMessages(sessionId: string, incoming: DecryptedMes
         })
         return merged
     })
+}
+
+/**
+ * Loads one subagent's newest rows so its Agent card can show the trace
+ * (SOF-210). History pages carry the main thread only; without this a card
+ * scrolled in from history has no steps. Kept only while the card's Agent
+ * call is in the window, like live subagent rows.
+ */
+export async function loadSubagentMessages(api: ApiClient, sessionId: string, parentToolUseId: string): Promise<void> {
+    const response = await api.getMessages(sessionId, { parentToolUseId, limit: SIDECHAIN_ROWS_PER_AGENT })
+    if (response.messages.length === 0) return
+    updateState(sessionId, (previous) => mergeIntoWindow(previous, response.messages))
 }
 
 export function getMessageWindowState(sessionId: string): MessageWindowState {

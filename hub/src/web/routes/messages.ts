@@ -1,5 +1,5 @@
 import { Hono } from 'hono'
-import { MessagesQuerySchema, QueuedStateRequestSchema, SendMessageRequestSchema } from '@hapi/protocol'
+import { MessageContextQuerySchema, MessagesQuerySchema, QueuedStateRequestSchema, SendMessageRequestSchema } from '@hapi/protocol'
 import type { SyncEngine } from '../../sync/syncEngine'
 import type { WebAppEnv } from '../middleware/auth'
 import { requireSessionFromParam, requireSyncEngine } from './guards'
@@ -39,7 +39,9 @@ export function createMessagesRoutes(getSyncEngine: () => SyncEngine | null): Ho
             before,
             after,
             until,
-            epoch: parsed.data.epoch ?? null
+            epoch: parsed.data.epoch ?? null,
+            ...(parsed.data.thread !== undefined ? { thread: parsed.data.thread } : {}),
+            ...(parsed.data.parentToolUseId !== undefined ? { parentToolUseId: parsed.data.parentToolUseId } : {})
         }))
     })
 
@@ -54,7 +56,16 @@ export function createMessagesRoutes(getSyncEngine: () => SyncEngine | null): Ho
             return sessionResult
         }
 
-        return c.json(engine.getMessageContext(sessionResult.sessionId, c.req.param('messageId')))
+        const parsed = MessageContextQuerySchema.safeParse(c.req.query())
+        if (!parsed.success) {
+            return c.json({ error: 'Invalid query', issues: parsed.error.flatten() }, 400)
+        }
+
+        return c.json(engine.getMessageContext(
+            sessionResult.sessionId,
+            c.req.param('messageId'),
+            parsed.data.thread !== undefined ? { thread: parsed.data.thread } : undefined
+        ))
     })
 
     app.delete('/sessions/:id/messages/:messageId', async (c) => {

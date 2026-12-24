@@ -6,6 +6,16 @@ import { dirname } from 'node:path'
 import { MachineStore } from './machineStore'
 import { MessageStore } from './messageStore'
 import { addMessage } from './messages'
+import {
+    FORK_META_TABLE_SQL,
+    getSidechainBackfillState,
+    initSidechainBackfill,
+    runSidechainBackfillChunk,
+    startSidechainBackfillLoop,
+    type SidechainBackfillChunkResult,
+    type SidechainBackfillHandle,
+    type SidechainBackfillState
+} from './sidechainBackfill'
 import { clearCachedStatements } from './statementCache'
 import { backfillLastUserMessageAt } from './sessionUserActivity'
 import type { StoredMessage } from './types'
@@ -85,6 +95,7 @@ const REQUIRED_TABLES = [
 
 export class Store {
     private db: Database
+    private sidechainBackfill: SidechainBackfillHandle | null = null
     private readonly _dbPath: string
     private closed: boolean = false
 
@@ -343,8 +354,39 @@ export class Store {
         return this.db.transaction(fn)()
     }
 
+    /** Pending SOF-210 backfill range, or null when every row is classified. */
+    getSidechainBackfillState(): SidechainBackfillState | null {
+        return getSidechainBackfillState(this.db)
+    }
+
+    /** Classify one chunk of pre-column rows (tests and the background loop). */
+    runSidechainBackfillChunk(chunkSize?: number): SidechainBackfillChunkResult {
+        return runSidechainBackfillChunk(this.db, chunkSize)
+    }
+
+    /**
+     * Start the background classification of pre-column rows, if any. Call
+     * after the hub is up; returns immediately. Idempotent while running;
+     * close() stops it (the persisted cursor resumes it on the next start).
+     */
+    startSidechainBackfill(options: { chunkSize?: number; pauseMs?: number; log?: (message: string) => void } = {}): SidechainBackfillHandle {
+        if (this.sidechainBackfill) return this.sidechainBackfill
+        const handle = startSidechainBackfillLoop({
+            ...options,
+            getState: () => this.closed ? null : getSidechainBackfillState(this.db),
+            runChunk: (chunkSize) => this.closed ? null : runSidechainBackfillChunk(this.db, chunkSize)
+        })
+        this.sidechainBackfill = handle
+        void handle.finished.then(() => {
+            if (this.sidechainBackfill === handle) this.sidechainBackfill = null
+        })
+        return handle
+    }
+
     close(): void {
         if (this.closed) return
+        this.sidechainBackfill?.stop()
+        this.sidechainBackfill = null
         clearCachedStatements(this.db)
         this.db.close()
         this.closed = true
@@ -365,6 +407,7 @@ export class Store {
             this.assertRequiredTablesPresent()
             this.ensureUsageScanParserVersion()
             this.ensureUninvokedLocalMessageIndex()
+            this.ensureSidechainParentColumn()
             return
         }
 
@@ -372,6 +415,7 @@ export class Store {
             this.createSchema()
             this.ensureUsageScanParserVersion()
             this.ensureUninvokedLocalMessageIndex()
+            this.ensureSidechainParentColumn()
             this.setUserVersion(SCHEMA_VERSION)
             return
         }
@@ -478,6 +522,7 @@ export class Store {
 
         this.ensureUsageScanParserVersion()
         this.ensureUninvokedLocalMessageIndex()
+        this.ensureSidechainParentColumn()
         this.setUserVersion(SCHEMA_VERSION)
         console.log(`[Store] Database schema migration complete (${versions}).`)
     }
@@ -1486,6 +1531,44 @@ export class Store {
             CREATE INDEX IF NOT EXISTS idx_messages_uninvoked_local
                 ON messages(session_id, seq)
                 WHERE invoked_at IS NULL AND local_id IS NOT NULL
+        `)
+    }
+
+    /**
+     * SOF-210: `messages.sidechain_parent` lets clients page the Claude main
+     * thread without subagent rows and fetch one subagent's rows on demand.
+     * NULL = main thread, otherwise the parent Agent/Task tool_use id ('' for
+     * legacy sidechain rows without one). A plain column filled by the write
+     * paths (messages.ts `sidechainParentOf`), not a generated one: content is
+     * mostly zstd-compressed BLOB, which SQLite's JSON functions cannot read.
+     *
+     * Unversioned and idempotent like ensureUninvokedLocalMessageIndex, so it
+     * does not consume a schema version that upstream may claim. Only adds the
+     * column, the indexes and the backfill range (fast, in one transaction);
+     * existing rows are classified later in the background
+     * (startSidechainBackfill, see sidechainBackfill.ts), so a large database
+     * never delays startup. Until then old subagent rows show up in
+     * `thread=main` pages, which clients tolerate (they drop orphan sidechain
+     * rows themselves).
+     */
+    private ensureSidechainParentColumn(): void {
+        // table_info hides generated/hidden columns; table_xinfo lists all.
+        const columns = this.db.prepare('PRAGMA table_xinfo(messages)').all() as Array<{ name: string }>
+        if (columns.length === 0) return
+        this.db.exec(FORK_META_TABLE_SQL)
+        if (!columns.some((column) => column.name === 'sidechain_parent')) {
+            this.db.transaction(() => {
+                this.db.exec('ALTER TABLE messages ADD COLUMN sidechain_parent TEXT')
+                initSidechainBackfill(this.db)
+            })()
+        }
+        this.db.exec(`
+            CREATE INDEX IF NOT EXISTS idx_messages_main_thread_position
+                ON messages(session_id, COALESCE(invoked_at, created_at) DESC, seq DESC)
+                WHERE sidechain_parent IS NULL;
+            CREATE INDEX IF NOT EXISTS idx_messages_sidechain_parent_position
+                ON messages(session_id, sidechain_parent, COALESCE(invoked_at, created_at), seq)
+                WHERE sidechain_parent IS NOT NULL;
         `)
     }
 

@@ -27,6 +27,15 @@ import type { InputTranslationService } from './inputTranslation'
 
 type StoredMessageForDelivery = ReturnType<Store['messages']['getMessages']>[number]
 type MessagePosition = { at: number; seq: number }
+/** SOF-210 thread filter: `thread: 'main'` pages the main thread only,
+ *  `parentToolUseId` pages one subagent's sidechain rows. Mutually exclusive. */
+export type MessageThreadFilter = { thread?: 'main' | 'all'; parentToolUseId?: string }
+
+/** Normalize to the store filter; `undefined` keeps the unfiltered queries. */
+function storeThreadFilter(filter: MessageThreadFilter | undefined): MessageThreadFilter | undefined {
+    if (filter?.parentToolUseId !== undefined) return { parentToolUseId: filter.parentToolUseId }
+    return filter?.thread === 'main' ? { thread: 'main' } : undefined
+}
 
 /** How long a cancel probe waits for the CLI's answer by default. */
 export const CANCEL_PROBE_DEFAULT_MS = 2_000
@@ -305,7 +314,14 @@ export class MessageService {
         return toVisibleDecryptedMessages(stored)
     }
 
-    getMessageContext(sessionId: string, messageId: string): MessageContextResponse | null {
+    getMessageContext(
+        sessionId: string,
+        messageId: string,
+        options: { thread?: 'main' | 'all' } = {}
+    ): MessageContextResponse | null {
+        // Only `thread=main` applies here: the before/after window and the
+        // hasMore probe skip subagent rows; the target itself is always returned.
+        const filter = storeThreadFilter({ thread: options.thread })
         const toolCallTarget = messageId.startsWith(TOOL_CALL_TARGET_PREFIX)
             ? messageId.slice(TOOL_CALL_TARGET_PREFIX.length).trim()
             : null
@@ -322,14 +338,16 @@ export class MessageService {
         const before = this.store.messages.getMessagesByPosition(
             sessionId,
             MESSAGE_CONTEXT_BEFORE_LIMIT,
-            targetPosition
+            targetPosition,
+            filter
         )
         const snapshotHead = this.store.messages.getNewestMessagePosition(sessionId)
         const after = this.store.messages.getMessagesAfterPosition(
             sessionId,
             MESSAGE_CONTEXT_AFTER_LIMIT,
             targetPosition,
-            snapshotHead ?? undefined
+            snapshotHead ?? undefined,
+            filter
         )
         // Keep pending local prompts visible when a cold client opens a
         // historical result. They are intentionally out-of-band: pending
@@ -350,7 +368,7 @@ export class MessageService {
                 nextBeforeAt: oldestPosition.at,
                 snapshotHeadSeq: snapshotHead?.seq ?? null,
                 snapshotHeadAt: snapshotHead?.at ?? null,
-                hasMore: this.store.messages.getMessagesByPosition(sessionId, 1, oldestPosition).length > 0
+                hasMore: this.store.messages.getMessagesByPosition(sessionId, 1, oldestPosition, filter).length > 0
             }
         }
     }
@@ -440,19 +458,26 @@ export class MessageService {
             after?: MessagePosition | null
             until?: MessagePosition | null
             epoch?: number | null
+            thread?: 'main' | 'all'
+            parentToolUseId?: string
         }
     ): MessagesResponse {
+        if (options.thread !== undefined && options.parentToolUseId !== undefined) {
+            throw new Error('thread and parentToolUseId are mutually exclusive')
+        }
+        const filter = storeThreadFilter(options)
         const epoch = this.store.messages.getMessageEpoch(sessionId)
         if (options.after) {
             if (options.epoch !== undefined && options.epoch !== null && options.epoch !== epoch) {
-                return this.getLatestOrBeforeMessagesPage(sessionId, options.limit, null, epoch, true)
+                return this.getLatestOrBeforeMessagesPage(sessionId, options.limit, null, epoch, true, filter)
             }
             return this.getAfterMessagesPage(
                 sessionId,
                 options.limit,
                 options.after,
                 options.until ?? null,
-                epoch
+                epoch,
+                filter
             )
         }
         return this.getLatestOrBeforeMessagesPage(
@@ -460,7 +485,8 @@ export class MessageService {
             options.limit,
             options.before ?? null,
             epoch,
-            false
+            false,
+            filter
         )
     }
 
@@ -469,19 +495,22 @@ export class MessageService {
         limit: number,
         requestedBefore: MessagePosition | null,
         epoch: number,
-        reset: boolean
+        reset: boolean,
+        filter?: MessageThreadFilter
     ): MessagesResponse {
         const direction = requestedBefore ? 'before' as const : 'latest' as const
+        const subagentPage = filter?.parentToolUseId !== undefined
         const snapshotHead = this.store.messages.getNewestMessagePosition(sessionId)
         let before = requestedBefore ?? undefined
-        let pageRows = this.store.messages.getMessagesByPosition(sessionId, limit, requestedBefore ?? undefined)
+        let pageRows = this.store.messages.getMessagesByPosition(sessionId, limit, requestedBefore ?? undefined, filter)
 
         // Latest-page request (no cursor): also include uninvoked local user messages
         // out-of-band, so refresh / secondary clients can still see queued rows even
         // when their position key (createdAt) places them outside the latest page.
         // The cursor stays anchored to pageRows so out-of-band rows don't affect
-        // pagination of older pages.
-        let queuedRows = requestedBefore === null
+        // pagination of older pages. A subagent page (parentToolUseId) never pins
+        // them: queued user rows belong to the main thread.
+        let queuedRows = requestedBefore === null && !subagentPage
             ? this.store.messages.getUninvokedLocalMessages(sessionId)
             : []
 
@@ -509,12 +538,13 @@ export class MessageService {
             && this.store.messages.getMessagesByPosition(
                 sessionId,
                 1,
-                { at: oldestPositionAt, seq: oldestSeq }
+                { at: oldestPositionAt, seq: oldestSeq },
+                filter
             ).length > 0
 
         while (messages.length === 0 && hasMore && oldestSeq !== null && oldestPositionAt !== null) {
             before = { at: oldestPositionAt, seq: oldestSeq }
-            pageRows = this.store.messages.getMessagesByPosition(sessionId, limit, before)
+            pageRows = this.store.messages.getMessagesByPosition(sessionId, limit, before, filter)
             queuedRows = []
 
             byId = new Map<string, typeof pageRows[number]>()
@@ -536,14 +566,17 @@ export class MessageService {
                 && this.store.messages.getMessagesByPosition(
                     sessionId,
                     1,
-                    { at: oldestPositionAt, seq: oldestSeq }
+                    { at: oldestPositionAt, seq: oldestSeq },
+                    filter
                 ).length > 0
         }
 
         return {
             messages,
             page: {
-                ...(direction === 'latest' ? { readThroughRevision: this.store.sessions.getSession(sessionId)?.contentRevision ?? 0 } : {}),
+                // A subagent page says nothing about what the user has read in
+                // the main thread, so it never carries a read-through revision.
+                ...(direction === 'latest' && !subagentPage ? { readThroughRevision: this.store.sessions.getSession(sessionId)?.contentRevision ?? 0 } : {}),
                 direction,
                 limit,
                 epoch,
@@ -564,7 +597,8 @@ export class MessageService {
         limit: number,
         after: MessagePosition,
         requestedUntil: MessagePosition | null,
-        epoch: number
+        epoch: number,
+        filter?: MessageThreadFilter
     ): MessagesResponse {
         const currentHead = this.store.messages.getNewestMessagePosition(sessionId)
         const snapshotHead = currentHead && requestedUntil
@@ -572,7 +606,9 @@ export class MessageService {
             : requestedUntil ?? currentHead
 
         const atCurrentHead = !currentHead || (snapshotHead !== null && comparePosition(snapshotHead, currentHead) === 0)
-        const readThroughRevision = atCurrentHead ? this.store.sessions.getSession(sessionId)?.contentRevision ?? 0 : undefined
+        const readThroughRevision = atCurrentHead && filter?.parentToolUseId === undefined
+            ? this.store.sessions.getSession(sessionId)?.contentRevision ?? 0
+            : undefined
         if (!snapshotHead || comparePosition(snapshotHead, after) <= 0) {
             return {
                 messages: [],
@@ -597,11 +633,19 @@ export class MessageService {
             sessionId,
             limit,
             after,
-            snapshotHead
+            snapshotHead,
+            filter
         )
         const last = pageRows[pageRows.length - 1] ?? null
-        const nextAfter = last ? messagePosition(last) : snapshotHead
-        const hasMore = last !== null && comparePosition(nextAfter, snapshotHead) < 0
+        let nextAfter = last ? messagePosition(last) : snapshotHead
+        let hasMore = last !== null && comparePosition(nextAfter, snapshotHead) < 0
+        // Filtered: a short page means no further matching row exists up to
+        // the snapshot head, so jump the cursor over the trailing rows of the
+        // other thread instead of sending the client back for an empty page.
+        if (filter && hasMore && pageRows.length < Math.min(limit, 200)) {
+            nextAfter = snapshotHead
+            hasMore = false
+        }
 
         return {
             messages: toVisibleDecryptedMessages(pageRows),

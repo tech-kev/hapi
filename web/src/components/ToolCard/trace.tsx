@@ -2,7 +2,7 @@
  * TraceSection — shows child tool calls inside a Task/Agent tool dialog.
  * Placed between Input and Result sections.
  */
-import { useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { isObject, safeStringify } from '@hapi/protocol'
 import type { ChatBlock, ToolCallBlock } from '@/chat/types'
 import type { SessionMetadataSummary } from '@/types/api'
@@ -14,6 +14,8 @@ import { MarkdownRenderer } from '@/components/MarkdownRenderer'
 import { formatDuration, getEventPresentation } from '@/chat/presentation'
 import { useTranslation } from '@/lib/use-translation'
 import { isSubagentToolName } from '@/chat/subagentTool'
+import { useOptionalHappyChatContext } from '@/components/AssistantChat/context'
+import { loadSubagentMessages } from '@/lib/message-window-store'
 
 // ---------------------------------------------------------------------------
 // Result type narrowing (trace.tsx-internal; do NOT move to shared protocol)
@@ -102,7 +104,9 @@ type TraceSectionProps = {
 export function TraceSection({ block, metadata }: TraceSectionProps) {
     const { t } = useTranslation()
     const children = getTraceChildren(block)
-    if (!children) return null
+    if (!children) {
+        return isSubagentToolName(block.tool.name) ? <SubagentTraceLoader toolUseId={block.tool.id} /> : null
+    }
 
     const state = block.tool.state
     const isCodexAgentTrace = block.tool.name === 'CodexAgent'
@@ -125,6 +129,50 @@ export function TraceSection({ block, metadata }: TraceSectionProps) {
             fixedHeight={fixedHeight}
             mode={mode}
         />
+    )
+}
+
+// ---------------------------------------------------------------------------
+// Loader for Agent cards whose steps are not in the window (SOF-210)
+// ---------------------------------------------------------------------------
+
+/**
+ * History pages carry the main thread only, so an Agent card scrolled in from
+ * history has no steps. Opening its dialog fetches the agent's newest steps;
+ * once they arrive the block has children and TraceSection renders them.
+ */
+function SubagentTraceLoader({ toolUseId }: { toolUseId: string }) {
+    const { t } = useTranslation()
+    const ctx = useOptionalHappyChatContext()
+    const api = ctx?.api
+    const sessionId = ctx?.sessionId
+    const [status, setStatus] = useState<'loading' | 'failed' | 'done'>('loading')
+
+    const load = useCallback(() => {
+        if (!api || !sessionId) return () => {}
+        let cancelled = false
+        setStatus('loading')
+        loadSubagentMessages(api, sessionId, toolUseId).then(
+            () => { if (!cancelled) setStatus('done') },
+            () => { if (!cancelled) setStatus('failed') }
+        )
+        return () => { cancelled = true }
+    }, [api, sessionId, toolUseId])
+
+    useEffect(() => load(), [load])
+
+    // Nothing to fetch outside a chat, and an agent without steps shows no trace.
+    if (!api || !sessionId || status === 'done') return null
+    if (status === 'loading') {
+        return <div className="text-xs text-[var(--app-hint)]">{t('tool.trace.loading')}</div>
+    }
+    return (
+        <div className="flex items-center gap-2 text-xs text-[var(--app-hint)]">
+            <span>{t('tool.trace.loadFailed')}</span>
+            <button type="button" className="underline hover:text-[var(--app-fg)]" onClick={() => { load() }}>
+                {t('tool.trace.retry')}
+            </button>
+        </div>
     )
 }
 

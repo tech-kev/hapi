@@ -33,12 +33,15 @@ Query parameters (`MessagesQuerySchema`; all numbers coerced from strings):
 | `afterSeq` + `afterAt` | int + int | Page strictly newer than this position. Pairwise required. |
 | `untilSeq` + `untilAt` | int + int | Inclusive snapshot head for a catch-up loop. Pairwise required; **requires an `after` cursor**. |
 | `epoch` | int ≥ 0 | Client's cached epoch. **Requires an `after` cursor.** |
+| `thread` | `'main'` \| `'all'` | Optional. `main` = Claude main thread only: subagent ("sidechain") rows are skipped by the page query, the `hasMore` probe and the empty-page loop. `all` (or omitted) = every row, unchanged behavior. |
+| `parentToolUseId` | string, ≤ 200 chars | Optional. Only the subagent rows of this Agent/Task `tool_use` id. `''` selects legacy sidechain rows that carry no parent id. |
 
 Validation rules (violations are `400 {"error":"Invalid query","issues":…}`):
 
 - `beforeAt`⇄`beforeSeq`, `afterAt`⇄`afterSeq`, `untilAt`⇄`untilSeq` must each be provided together.
 - `before` and `after` are **mutually exclusive**.
 - `until` and `epoch` are only valid alongside `after`.
+- `thread` and `parentToolUseId` are **mutually exclusive**.
 
 Session errors: `404` not found, `403` foreign namespace (see [errors](./errors.md)).
 
@@ -78,6 +81,16 @@ Rows strictly newer than the cursor, bounded by an **inclusive snapshot head** =
 - Client `epoch` ≠ server epoch ⇒ the server ignores the cursor and returns the **latest page with `reset: true`** (`direction: 'latest'`).
 - Snapshot head ≤ cursor ⇒ empty page, `hasMore: false`, `nextAfter*` echoes the cursor.
 - Otherwise: `nextAfter*` = last row's position, `hasMore` = `nextAfter < snapshotHead`.
+
+### Thread filter (`thread`, `parentToolUseId`)
+
+Long Claude sessions can consist mostly of subagent rows (transcript lines with `isSidechain: true`, linked to their Agent/Task card via `parentToolUseId`). Paged raw, those rows crowd the main conversation out of every page while rendering nothing without their parent card. Clients page the main thread with `thread=main` and fetch one subagent's rows on demand with `parentToolUseId=<tool_use id>` (for example when its Agent card is expanded).
+
+- Classification is done by the hub at write time (`messages.sidechain_parent`): `isSidechain === true` ⇒ subagent row of `parentToolUseId` (`''` without one); everything else, including user and non-Claude rows, belongs to the main thread. After a hub upgrade, rows stored before the classification existed are classified by a background job; until it finishes, such old subagent rows can still appear in `thread=main` pages, so clients must keep tolerating orphan sidechain rows there.
+- Cursors, `epoch` and `reset` work exactly as without a filter. `nextBefore*` / `nextAfter*` are positions of rows **of the filtered page**, so keep separate cursors per filter; do not mix a filtered cursor with an unfiltered window.
+- `snapshotHead*` stays the newest position of the **whole** session. An `after` page whose remaining rows up to the snapshot head belong to the other thread ends with `hasMore: false` and `nextAfter*` = snapshot head, so a tail-sync loop terminates without an extra empty round trip.
+- `parentToolUseId` pages never pin the out-of-band uninvoked local user rows (they belong to the main thread) and never carry `readThroughRevision`. `thread=main` latest pages behave like unfiltered ones in both respects.
+- `GET /api/sessions/:id/messages/:messageId/context` also accepts `thread=main` (only `main`/`all`): the before/after window and its `hasMore` skip subagent rows; the target row itself is always returned, even if it is a subagent row.
 
 ---
 

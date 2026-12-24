@@ -817,9 +817,17 @@ export class ApiClient {
             untilAt?: number | null
             epoch?: number | null
             limit?: number
+            /** Only this subagent's rows; otherwise the main thread only (SOF-210). */
+            parentToolUseId?: string
         }
     ): Promise<MessagesResponse> {
         const params = new URLSearchParams()
+        // The chat pages the main thread; subagent rows come live or per agent card.
+        if (options.parentToolUseId) {
+            params.set('parentToolUseId', options.parentToolUseId)
+        } else {
+            params.set('thread', 'main')
+        }
         if (options.beforeAt !== undefined && options.beforeAt !== null) {
             params.set('beforeAt', `${options.beforeAt}`)
         }
@@ -852,7 +860,8 @@ export class ApiClient {
 
     async getMessageContext(sessionId: string, messageId: string): Promise<MessageContextResponse | null> {
         return await this.request<MessageContextResponse | null>(
-            `/api/sessions/${encodeURIComponent(sessionId)}/messages/${encodeURIComponent(messageId)}/context`
+            // Main thread around the hit; the hit itself comes back even if it is a subagent row (SOF-210).
+            `/api/sessions/${encodeURIComponent(sessionId)}/messages/${encodeURIComponent(messageId)}/context?thread=main`
         )
     }
 

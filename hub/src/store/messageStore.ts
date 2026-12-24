@@ -56,6 +56,7 @@ import {
     type LookupQueuedMessageResult,
     type LocalMessageState,
     type MessagePosition,
+    type MessageThreadFilter,
     type UpsertToolCallResult,
     type AddMessageSweepResult,
 } from './messages'
@@ -169,17 +170,23 @@ export class MessageStore {
         return getDeliverableMessagesAfter(this.db, sessionId, afterSeq, now, limit)
     }
 
-    getMessagesByPosition(sessionId: string, limit: number, before?: { at: number; seq: number }): StoredMessage[] {
-        return getMessagesByPosition(this.db, sessionId, limit, before)
+    getMessagesByPosition(
+        sessionId: string,
+        limit: number,
+        before?: { at: number; seq: number },
+        filter?: MessageThreadFilter
+    ): StoredMessage[] {
+        return getMessagesByPosition(this.db, sessionId, limit, before, filter)
     }
 
     getMessagesAfterPosition(
         sessionId: string,
         limit: number,
         after: MessagePosition,
-        until?: MessagePosition
+        until?: MessagePosition,
+        filter?: MessageThreadFilter
     ): StoredMessage[] {
-        return getMessagesAfterPosition(this.db, sessionId, limit, after, until)
+        return getMessagesAfterPosition(this.db, sessionId, limit, after, until, filter)
     }
 
     getNewestMessagePosition(sessionId: string): MessagePosition | null {
