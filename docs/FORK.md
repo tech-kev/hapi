@@ -73,6 +73,8 @@ Upstream: `tiann/hapi`. Basis ist Commit `310bc538` (lokaler Tag `base-upstream`
 - [x] SOF-160 (Chat scrollt nicht zuverlässig mit, Web und App) auf Dev, „Bereit zum Testen“ (siehe Abschnitt „SOF-160“)
 - [x] Release `v0.37.1-kev.9` (`cfe85400`, Run `release` 50118217219 grün, Binary + beide APKs) mit kev.8-Inhalt plus SOF-160; von Kevin am 2026-12-17 nach Prod promotet und getestet; SOF-144 bis 150, 152, 154, 156, 160 auf „Fertig“
 - [x] Release `v0.37.1-kev.10` (`7123b172`, Run `release` 51340114253 grün, Binary + beide APKs) mit SOF-165 bis 167; auf Dev gebaut, `hapi-promote --dry-run` ok; von Kevin am 2026-12-23 nach Prod promotet; SOF-165, 166, 167 auf „Fertig“
+- [x] Release `v0.37.1-kev.11` (`04af81b8`, Run `release` 51472706958 grün) mit SOF-191; von Kevin am 2026-12-24 nach Prod promotet; SOF-191 auf „Fertig“
+- [ ] Release `v0.37.1-kev.12` (`78bc8265`, Run `release` 51651624677 grün, Binary + beide APKs) mit SOF-210 (Hub, Web, App); auf Dev gebaut, `hapi-promote --dry-run` ok; nach Prod: `sudo hapi-promote v0.37.1-kev.12` (Kevin). Beim ersten Start läuft der Subagent-Nachtrag im Hintergrund
 - [x] Claude Code 2.1.347 nach Prod: `scripts/claude-version.sh promote 2.1.347` (Kevin; am 2026-12-23 als erledigt festgestellt)
 - [ ] Claude Code 2.1.357 auf Dev seit 2026-12-23 (E2E 7/7); nach Prod: `scripts/claude-version.sh promote 2.1.357` (Kevin)
 - [x] Live-Streaming der Claude-Antworten (SOF-58/SOF-107) wieder ausgebaut, auf Dev (2026-12-23, `428d635f`; Gate grün: typecheck, hub/cli/shared 0, web 8 Baseline, parity 49/49, E2E 7/7, `android` 51403955101 + `ci` 51403954969 grün; siehe Abschnitt „Live-Streaming ausgebaut“)
