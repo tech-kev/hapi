@@ -7,6 +7,8 @@ export type ShareTurnMetadataItem = {
     key: ShareTurnMetadataKey
     text: string
     flavor?: string | null
+    /** Hover text, e.g. the absolute date and time behind a relative `lastActive` label. */
+    title?: string
 }
 
 export function getShareTurnReasoningLabel(

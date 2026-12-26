@@ -45,6 +45,42 @@ afterEach(() => {
     vi.unstubAllGlobals()
 })
 
+describe('ShareTurnDialog', () => {
+    it('surfaces a metadata item title as a hover tooltip', () => {
+        render(
+            <I18nProvider>
+                <ShareTurnDialog
+                    isOpen={true}
+                    title="Shared turn"
+                    metadataItems={[{
+                        key: 'lastActive',
+                        text: '2 minutes ago',
+                        title: 'Dec 20, 2026, 10:00 AM',
+                    }]}
+                    sourceSnapshots={[]}
+                    onClose={vi.fn()}
+                />
+            </I18nProvider>
+        )
+
+        expect(screen.getByText('2 minutes ago')).toHaveAttribute('title', 'Dec 20, 2026, 10:00 AM')
+    })
+
+    it('remembers the fullscreen choice across openings', async () => {
+        window.localStorage.removeItem('hapi-share-preview-fullscreen')
+        const first = renderDialog(async () => new Blob())
+        const open = await screen.findByRole('button', { name: 'Open full-screen preview' })
+        await waitFor(() => expect(open).toBeEnabled())
+        fireEvent.click(open)
+        expect(screen.getByRole('button', { name: 'Exit full-screen preview' })).toBeInTheDocument()
+        first.unmount()
+
+        renderDialog(async () => new Blob())
+        expect(screen.getByRole('button', { name: 'Exit full-screen preview' })).toBeInTheDocument()
+        window.localStorage.removeItem('hapi-share-preview-fullscreen')
+    })
+})
+
 describe('ShareTurnDialog generated-file lifecycle', () => {
     it('ignores a generated-file response after the preview closes', async () => {
         let resolveBlob: ((blob: Blob) => void) | undefined

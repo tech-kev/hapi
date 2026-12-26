@@ -51,6 +51,8 @@ export default {
   'message.shareTurn': 'Turn als Bild teilen',
   'shareTurn.title': 'Turn als Bild teilen',
   'shareTurn.badge': 'Geteilter Turn',
+  'shareTurn.fullscreenPreview': 'Vollbild-Vorschau öffnen',
+  'shareTurn.exitFullscreenPreview': 'Vollbild-Vorschau beenden',
   'shareTurn.generated': 'Erstellt mit HAPI',
   'shareTurn.cancel': 'Abbrechen',
   'shareTurn.copy': 'Kopieren',
