@@ -52,7 +52,9 @@ hapi-specific differences:
 
 ## Git
 
-- Push only to `origin` (tech-kev/hapi): branch `main`, tags `v*-kev.*`, `stage-N`.
+- Push only to `origin` (tech-kev/hapi): branch `main`, tags `v<major>.<minor>.<patch>` (optional `-rcN`), `stage-N`.
+  Push tags one by one, never `git push --tags`: the clone also holds upstream's
+  `v0.x` tags, and pushing them would start upstream's release workflow in this repo.
 - No force-push, nothing to `upstream`, no issues/PRs at tiann/hapi.
 - One commit per finished task. No `Co-Authored-By` lines (neither Claude nor HAPI) and no hapi.run links.
 - Global rules for all sessions on this VM (guard hook, ports, no sudo, process hygiene) live in `~/.claude/CLAUDE.md`.

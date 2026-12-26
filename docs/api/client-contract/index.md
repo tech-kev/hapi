@@ -33,7 +33,7 @@ Source of truth: `hub/src/web/server.ts` (`/health` route), `shared/src/version.
 ```json
 {
   "status": "ok",
-  "version": "0.37.1-kev.4",
+  "version": "1.0.0",
   "webBuildId": "3f2a9c0d81be",
   "protocolVersion": 1,
   "capabilities": {

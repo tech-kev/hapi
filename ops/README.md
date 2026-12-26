@@ -18,7 +18,7 @@ This fork runs two instances on one host. Both are built from this repository:
 
 ```
 git push → CI (ci.yml, android.yml) ─┐
-                                      │  tag v*-kev.N → release.yml → GitHub Release (binary, sha256, APKs)
+                                      │  tag v1.x.y   → release.yml → GitHub Release (binary, sha256, APKs)
 scripts/deploy-dev.sh ─► /opt/hapi/dev/releases/<v>-<hash>/{hapi,build-info.json}
                            │  (build-info: version, gitHash, dirty, tag, sha256)
 sudo hapi-promote <v> ────┴─► /opt/hapi/prod/releases/<v>/ ─► current ─► hapi-prod-hub + hapi-prod-runner
@@ -59,9 +59,10 @@ The VM is `192.168.0.221` (hostname `hapi-claude-code`). Both hubs bind to `0.0.
 ## Release and update flow
 
 1. Develop on `main`, push, wait for `ci` (and `android` if `android/` changed), deploy to dev with `scripts/deploy-dev.sh` and test on port 3007.
-2. Release (agent): bump the version to `0.37.1-kev.N` in `cli/package.json`, `bun.lock`, `shared/src/buildInfo.ts` and `android/app/build.gradle.kts`; commit as `release: 0.37.1-kev.N`; tag `v0.37.1-kev.N`; push `main` and the tag. `release.yml` publishes the binary and both APKs.
-3. Build the tagged tree on dev (`scripts/deploy-dev.sh` with HEAD on the tag, clean) so a promotable dev release exists, then check it with `ops/hapi-promote --dry-run v0.37.1-kev.N`.
-4. Promote (Kevin): `sudo hapi-promote v0.37.1-kev.N`. Roll back with `sudo hapi-promote --rollback`.
+2. Release (agent): bump the version to `<version>` in `cli/package.json`, `bun.lock`, `shared/src/buildInfo.ts` and `android/app/build.gradle.kts`; commit as `release: <version>`; tag `v<version>`; push `main` and the tag. `release.yml` publishes the binary and both APKs.
+3. Build the tagged tree on dev (`scripts/deploy-dev.sh` with HEAD on the tag, clean) so a promotable dev release exists, then check it with `ops/hapi-promote --dry-run v<version>`.
+4. Promote (Kevin): `sudo hapi-promote v<version>`. Roll back with `sudo hapi-promote --rollback`.
+   Versions follow plain semver since 1.0.0 (before: `0.37.1-kev.N`): patch for fixes, minor for new features, major for breaking changes (for example a data or setup step Kevin has to do by hand). `-rcN` marks a prerelease. The number is the fork's own and says nothing about the upstream version.
 5. Android: Obtainium picks up `hapi-android.apk` from the GitHub release.
 
 ## Claude Code version
@@ -111,7 +112,7 @@ scripts/deploy-dev.sh build      # build only (cli/dist-exe/<target>/{hapi,build
    - It points `/usr/local/bin/hapi` at `/opt/hapi/prod/current/hapi`. The old file is kept as `hapi.testinstall-<date>`.
    - It enables the units but does **not** start them.
 2. Build a clean, tagged dev release: check out the tag, then run `scripts/deploy-dev.sh`.
-3. Run `sudo hapi-promote v0.37.1-kev.N`. The first promote starts the hub without an account. Health only needs a running hub, not a login.
+3. Run `sudo hapi-promote v<version>`. The first promote starts the hub without an account. Health only needs a running hub, not a login.
 4. Create the admin account (the hub may keep running):
    ```bash
    sudo -u hapi bash -c 'set -a; . /etc/hapi/prod.env; exec /opt/hapi/prod/current/hapi setup'
@@ -130,10 +131,10 @@ scripts/deploy-dev.sh build      # build only (cli/dist-exe/<target>/{hapi,build
 
 ## Promote flow (`hapi-promote <release>`)
 
-1. **Resolve the release.** Either name a dev release dir (`0.37.1-kev.1-<hash>`) or a tag (`v0.37.1-kev.1`). A tag resolves to the newest clean dev build carrying it.
+1. **Resolve the release.** Either name a dev release dir (`1.0.0-<hash>`) or a tag (`v1.0.0`). A tag resolves to the newest clean dev build carrying it.
 2. **Refuse** if any of these hold:
    - `build-info.json` says `dirty`.
-   - It has no `v*-kev.*` tag.
+   - It has no `v<semver>` tag.
    - The binary's sha256 does not match `build-info.json`.
 3. **Confirm.** You must type the release name.
 4. **Copy** to `/opt/hapi/prod/releases/<release>/` (root:root, 755) and check the sha256 again on the copy.

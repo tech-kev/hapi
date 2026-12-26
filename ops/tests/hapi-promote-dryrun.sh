@@ -16,12 +16,15 @@ mk() { # mk <dir> <dirty> <tag-json> [badsha]
     chmod 755 "$d/hapi"
     sha="$(sha256sum "$d/hapi" | cut -d' ' -f1)"
     [[ "${4:-}" == badsha ]] && sha="$(printf '0%.0s' {1..64})"
-    printf '{"version":"0.0.0-kev.1","gitHash":"abc","dirty":%s,"tag":%s,"sha256":"%s"}\n' "$2" "$3" "$sha" >"$d/build-info.json"
+    printf '{"version":"1.2.3","gitHash":"abc","dirty":%s,"tag":%s,"sha256":"%s"}\n' "$2" "$3" "$sha" >"$d/build-info.json"
 }
-mk good false '"v0.0.0-kev.1"'
-mk dirty true '"v0.0.0-kev.1"'
+mk good false '"v1.2.3"'
+mk dirty true '"v1.2.3"'
 mk untagged false null
-mk badsha false '"v0.0.0-kev.2"' badsha
+mk badsha false '"v1.2.4"' badsha
+mk rc false '"v1.2.3-rc1"'
+mk oldscheme false '"v0.37.1-kev.12"'
+mk oddtag false '"stage-7"'
 
 fail=0
 expect() { # expect <0|1> <description> <args...>
@@ -31,12 +34,15 @@ expect() { # expect <0|1> <description> <args...>
     if [[ "$got" == "$want" ]]; then echo "ok   $desc"; else echo "FAIL $desc"; cat "$T/out"; fail=1; fi
 }
 expect 0 "list" --list
-expect 0 "dry-run promote by tag" --dry-run v0.0.0-kev.1
+expect 0 "dry-run promote by tag" --dry-run v1.2.3
 grep -q 'releases/good' "$T/out" || { echo "FAIL tag did not resolve to clean build"; fail=1; }
 expect 0 "dry-run promote by dir" --dry-run good
+expect 0 "accept release candidate tag" --dry-run rc
+expect 0 "accept old kev tag" --dry-run oldscheme
+expect 1 "reject non-version tag" --dry-run oddtag
 expect 1 "reject dirty" --dry-run dirty
 expect 1 "reject untagged" --dry-run untagged
-expect 1 "reject sha mismatch" --dry-run v0.0.0-kev.2
+expect 1 "reject sha mismatch" --dry-run v1.2.4
 expect 1 "reject path traversal" --dry-run ../good
 expect 1 "require root without --dry-run" good
 expect 1 "rollback without previous" --dry-run --rollback

@@ -5,7 +5,7 @@
 # Runs as root (except --dry-run and --list).
 #
 # Usage:
-#   hapi-promote [--dry-run] <release>   promote a dev release (dir name or tag, e.g. v0.37.1-kev.1)
+#   hapi-promote [--dry-run] <release>   promote a dev release (dir name or tag, e.g. v1.0.0)
 #   hapi-promote [--dry-run] --rollback  switch back to the previous prod release + its data backup
 #   hapi-promote --list                  show prod releases, promotable dev releases, backups
 #
@@ -30,7 +30,8 @@ RUNNER_UNIT="${HAPI_PROMOTE_RUNNER_UNIT:-hapi-prod-runner.service}"
 KEEP_RELEASES=3
 KEEP_BACKUPS=10
 HEALTH_TRIES=60
-TAG_PATTERN='^v[0-9]+\.[0-9]+\.[0-9]+-kev\.[0-9A-Za-z.-]+$'
+# v1.2.3, optional suffix for release candidates (-rc1) and the old scheme (-kev.N).
+TAG_PATTERN='^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
 
 PROD_RELEASES="$PROD_ROOT/releases"
 CURRENT_LINK="$PROD_ROOT/current"
@@ -104,7 +105,7 @@ json_field() {
     printf '%s' "$line"
 }
 
-# Validate a release dir: build-info present, not dirty, tagged v*-kev.*, sha256 matches.
+# Validate a release dir: build-info present, not dirty, tagged v<semver>, sha256 matches.
 # Prints the reason and returns 1 when invalid.
 validate_release() {
     local dir="$1" info="$1/build-info.json" dirty tag sha actual
@@ -114,7 +115,7 @@ validate_release() {
     tag="$(json_field "$info" tag)"
     sha="$(json_field "$info" sha256)"
     [[ "$dirty" == "false" ]] || { echo "build is dirty (dirty=$dirty)"; return 1; }
-    [[ "$tag" =~ $TAG_PATTERN ]] || { echo "no v*-kev.* tag (tag='$tag')"; return 1; }
+    [[ "$tag" =~ $TAG_PATTERN ]] || { echo "no v<semver> tag (tag='$tag')"; return 1; }
     [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || { echo "sha256 missing in build-info.json"; return 1; }
     actual="$(sha256sum "$dir/hapi" | cut -d' ' -f1)"
     [[ "$actual" == "$sha" ]] || { echo "sha256 mismatch (expected $sha, got $actual)"; return 1; }

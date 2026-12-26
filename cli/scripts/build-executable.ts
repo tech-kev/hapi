@@ -221,12 +221,12 @@ function git(workspaceRoot: string, args: string[]): string | null {
 }
 
 // Captured before any build step writes generated (ignored) files.
-function readGitBuildState(workspaceRoot: string): GitBuildState {
+function readGitBuildState(workspaceRoot: string, version: string): GitBuildState {
     const gitHash = git(workspaceRoot, ['rev-parse', '--short=12', 'HEAD']) ?? 'unknown';
     const status = git(workspaceRoot, ['status', '--porcelain', '--untracked-files=normal']);
     const dirty = status === null ? true : status.length > 0;
     const tags = git(workspaceRoot, ['tag', '--points-at', 'HEAD', '--list', 'v*'])?.split('\n').filter(Boolean) ?? [];
-    const tag = tags.find((t) => /-kev\./.test(t)) ?? tags[0] ?? null;
+    const tag = tags.find((t) => t === `v${version}`) ?? tags[0] ?? null;
     return { gitHash, dirty, tag };
 }
 
@@ -317,7 +317,8 @@ async function main(): Promise<void> {
     const resolvedTarget = buildAll ? undefined : resolveTarget(target);
     const targets = buildAll ? DEFAULT_TARGETS : [resolvedTarget!];
 
-    const gitState = readGitBuildState(workspaceRoot);
+    const pkg = JSON.parse(readFileSync(join(projectRoot, 'package.json'), 'utf-8')) as { version: string };
+    const gitState = readGitBuildState(workspaceRoot, pkg.version);
     ensureEmbeddedAssetsManifest(workspaceRoot, includeWebAssets);
 
     for (const targetName of targets) {

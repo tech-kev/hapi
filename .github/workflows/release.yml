@@ -1,6 +1,6 @@
 name: release
 
-# Tag v<semver>-kev.<n> → GitHub Release with stable asset names (Obtainium-friendly):
+# Tag v<semver> (e.g. v1.0.0, v1.1.0-rc1) → GitHub Release with stable asset names (Obtainium-friendly):
 #   hapi-linux-x64               Linux x64 binary (hub + CLI + runner, web embedded)
 #   hapi-linux-x64.sha256        sha256sum-compatible checksum
 #   hapi-linux-x64.build-info.json
@@ -9,7 +9,8 @@ name: release
 on:
     push:
         tags:
-            - 'v*-kev.*'
+            - 'v[0-9]+.[0-9]+.[0-9]+'
+            - 'v[0-9]+.[0-9]+.[0-9]+-*'
 
 permissions:
     contents: read
