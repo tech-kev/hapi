@@ -473,6 +473,36 @@ export const permissionCases: FixtureCase[] = [
         }
     },
     {
+        name: 'permission-ask-user-question-compacted',
+        description: 'AskUserQuestion answered, then compacted by the hub: completedRequests carries `arguments: null` because the stored tool_use holds the same input. The card keeps its questions from the transcript and its answers from permission.answers.',
+        messages: [
+            ...localQuestionMessages,
+            wireMessage({ id: 'local-tool-result', seq: 3, createdAt: T0 + 5_000, content: {
+                role: 'agent', content: { type: 'output', data: {
+                    type: 'user', uuid: 'local-tool-result', parentUuid: 'local-tool-call',
+                    message: { role: 'user', content: [{
+                        type: 'tool_result', tool_use_id: 'toolu_local_question', content: 'User selected "SQLite"', is_error: false
+                    }] }
+                } }
+            } })
+        ],
+        agentState: {
+            requests: {},
+            completedRequests: {
+                toolu_local_question: {
+                    tool: 'AskUserQuestion',
+                    arguments: null,
+                    inputInTranscript: true,
+                    createdAt: T0 + 1_100,
+                    completedAt: T0 + 4_800,
+                    status: 'approved',
+                    decision: 'approved',
+                    answers: { '0': ['SQLite'] }
+                }
+            }
+        }
+    },
+    {
         name: 'permission-request-user-input-answered',
         description: 'request_user_input (Pi, codex tool family) completed with NESTED answers (Record<questionId, {answers: string[]}>): the completed request attaches by callId; permission.answers keeps the nested map verbatim and the tool-call-result completes the card.',
         messages: [

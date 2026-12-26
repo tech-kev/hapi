@@ -836,6 +836,7 @@
                     "command": "echo parity"
                   },
                   "createdAt": "<ts>",
+                  "inputInTranscript": true,
                   "tool": "Bash"
                 }
               },
@@ -857,6 +858,7 @@
                     "command": "echo parity"
                   },
                   "createdAt": "<ts>",
+                  "inputInTranscript": true,
                   "tool": "Bash"
                 }
               },
@@ -968,6 +970,7 @@
                   },
                   "completedAt": "<ts>",
                   "createdAt": "<ts>",
+                  "inputInTranscript": true,
                   "status": "denied",
                   "tool": "Bash"
                 }
@@ -992,6 +995,7 @@
                   },
                   "completedAt": "<ts>",
                   "createdAt": "<ts>",
+                  "inputInTranscript": true,
                   "status": "denied",
                   "tool": "Bash"
                 }
@@ -1019,6 +1023,7 @@
                   },
                   "completedAt": "<ts>",
                   "createdAt": "<ts>",
+                  "inputInTranscript": true,
                   "status": "denied",
                   "tool": "Bash"
                 }
@@ -1043,6 +1048,7 @@
                   },
                   "completedAt": "<ts>",
                   "createdAt": "<ts>",
+                  "inputInTranscript": true,
                   "status": "denied",
                   "tool": "Bash"
                 }
@@ -1070,6 +1076,7 @@
                   },
                   "completedAt": "<ts>",
                   "createdAt": "<ts>",
+                  "inputInTranscript": true,
                   "status": "denied",
                   "tool": "Bash"
                 }
@@ -1094,6 +1101,7 @@
                   },
                   "completedAt": "<ts>",
                   "createdAt": "<ts>",
+                  "inputInTranscript": true,
                   "status": "denied",
                   "tool": "Bash"
                 }
@@ -1121,6 +1129,7 @@
                   },
                   "completedAt": "<ts>",
                   "createdAt": "<ts>",
+                  "inputInTranscript": true,
                   "status": "denied",
                   "tool": "Bash"
                 }
@@ -1145,6 +1154,7 @@
                   },
                   "completedAt": "<ts>",
                   "createdAt": "<ts>",
+                  "inputInTranscript": true,
                   "status": "denied",
                   "tool": "Bash"
                 }

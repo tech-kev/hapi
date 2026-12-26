@@ -868,6 +868,7 @@
                     ]
                   },
                   "createdAt": "<ts>",
+                  "inputInTranscript": true,
                   "tool": "AskUserQuestion"
                 }
               },
@@ -905,6 +906,7 @@
                     ]
                   },
                   "createdAt": "<ts>",
+                  "inputInTranscript": true,
                   "tool": "AskUserQuestion"
                 }
               },
@@ -1258,6 +1260,7 @@
                   },
                   "completedAt": "<ts>",
                   "createdAt": "<ts>",
+                  "inputInTranscript": true,
                   "status": "approved",
                   "tool": "AskUserQuestion"
                 }
@@ -1303,6 +1306,7 @@
                   },
                   "completedAt": "<ts>",
                   "createdAt": "<ts>",
+                  "inputInTranscript": true,
                   "status": "approved",
                   "tool": "AskUserQuestion"
                 }
@@ -1351,6 +1355,7 @@
                   },
                   "completedAt": "<ts>",
                   "createdAt": "<ts>",
+                  "inputInTranscript": true,
                   "status": "approved",
                   "tool": "AskUserQuestion"
                 }
@@ -1396,6 +1401,7 @@
                   },
                   "completedAt": "<ts>",
                   "createdAt": "<ts>",
+                  "inputInTranscript": true,
                   "status": "approved",
                   "tool": "AskUserQuestion"
                 }
