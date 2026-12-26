@@ -1,9 +1,9 @@
-import { execFileSync } from 'node:child_process';
 import { realpathSync, statSync } from 'node:fs';
 import { basename, dirname, isAbsolute, resolve } from 'node:path';
 
 import type { WorktreeInfo } from '@/runner/worktree';
 import { logger } from '@/ui/logger';
+import { runGit } from '@/utils/git';
 import { getInvokedCwd } from '@/utils/invokedCwd';
 
 export function readWorktreeEnv(): WorktreeInfo | null {
@@ -82,19 +82,6 @@ function readWorktreeFromGit(): WorktreeInfo | null {
     } finally {
         const elapsedMs = Date.now() - start;
         logger.debug(`[WORKTREE] Git probe ${result ? 'hit' : 'miss'} in ${elapsedMs}ms`);
-    }
-}
-
-function runGit(args: string[], cwd: string): string | null {
-    try {
-        const output = execFileSync('git', args, {
-            cwd,
-            encoding: 'utf8',
-            stdio: ['ignore', 'pipe', 'ignore']
-        }).trim();
-        return output.length > 0 ? output : null;
-    } catch {
-        return null;
     }
 }
 
