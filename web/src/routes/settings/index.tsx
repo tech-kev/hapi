@@ -1,6 +1,6 @@
 import { useTranslation } from '@/lib/use-translation'
 import { SettingsNav } from '@/components/settings/SettingsNav'
-import SettingsDisplayPage from './display'
+import SettingsGeneralPage from './general'
 
 export default function SettingsHubPage() {
     const { t } = useTranslation()
@@ -11,7 +11,7 @@ export default function SettingsHubPage() {
                 <SettingsNav mobile />
             </div>
             <div className="hidden lg:block">
-                <SettingsDisplayPage />
+                <SettingsGeneralPage />
             </div>
         </>
     )

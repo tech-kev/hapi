@@ -41,7 +41,7 @@ export default function SettingsLayout() {
             <div className="min-h-0 flex-1">
                 <div className="mx-auto flex h-full w-full max-w-content min-h-0">
                     <aside className="hidden w-56 shrink-0 border-r border-[var(--app-border)] lg:block">
-                        <SettingsNav activeId={category?.id ?? 'display'} />
+                        <SettingsNav activeId={category?.id ?? 'general'} />
                     </aside>
                     <main className="app-scroll-y min-w-0 flex-1 lg:[scrollbar-gutter:stable_both-edges]">
                         <Outlet />

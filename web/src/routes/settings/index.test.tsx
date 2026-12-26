@@ -373,6 +373,13 @@ describe('responsive settings pages', () => {
         expect(screen.getByRole('button', { name: 'Cycle model · Alt + M' })).toBeInTheDocument()
     })
 
+    it('shows the General page next to the hub on desktop (SOF-231)', () => {
+        const { container } = renderPage(<SettingsHubPage />)
+        const desktop = container.querySelector<HTMLElement>('.hidden.lg\\:block')
+        expect(desktop).not.toBeNull()
+        expect(within(desktop!).getByRole('radio', { name: 'Deutsch' })).toBeInTheDocument()
+    })
+
     it('navigates from the hub to a category route', () => {
         renderPage(<SettingsHubPage />)
         fireEvent.click(screen.getByRole('button', { name: /General/ }))
