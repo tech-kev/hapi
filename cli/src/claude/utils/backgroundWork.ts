@@ -33,6 +33,13 @@ function asRecord(value: unknown): Record<string, unknown> | null {
         : null;
 }
 
+export type BackgroundCompletion = {
+    callId: string;
+    ref: BackgroundWorkRef;
+    failed: boolean;
+    summary: string;
+};
+
 /**
  * Keeps the native background id reported by Bash results next to the call id
  * that started it. Both the completion notice and the task snapshot only carry
@@ -46,11 +53,13 @@ export class ClaudeBackgroundWorkTracker {
     private readonly callIdByNativeId = new Map<string, string>();
     private readonly backgroundCallIds = new Set<string>();
     private readonly bashCallIds = new Set<string>();
+    private readonly completedCallIds = new Set<string>();
 
     reset(): void {
         this.callIdByNativeId.clear();
         this.backgroundCallIds.clear();
         this.bashCallIds.clear();
+        this.completedCallIds.clear();
     }
 
     observeToolUses(message: unknown): void {
@@ -108,18 +117,49 @@ export class ClaudeBackgroundWorkTracker {
         };
     }
 
-    completeFromNotification(content: unknown): {
-        callId: string;
-        ref: BackgroundWorkRef;
-        failed: boolean;
-        summary: string;
-    } | null {
+    /** The notice as a user message: XML tags in the text (older Claude Code versions). */
+    completeFromNotification(content: unknown): BackgroundCompletion | null {
         if (typeof content !== 'string' || !content.trimStart().startsWith('<task-notification>')) return null;
-        const summary = SUMMARY_PATTERN.exec(content)?.[1]?.trim() ?? '';
+        return this.complete({
+            toolUseId: TOOL_USE_ID_PATTERN.exec(content)?.[1]?.trim(),
+            nativeId: TASK_ID_PATTERN.exec(content)?.[1]?.trim(),
+            status: STATUS_PATTERN.exec(content)?.[1]?.trim() ?? '',
+            summary: SUMMARY_PATTERN.exec(content)?.[1]?.trim() ?? ''
+        });
+    }
+
+    /**
+     * The notice as a `system` message with subtype `task_notification`. Claude
+     * Code 2.1.357 sends only this form on the SDK stream (SOF-173).
+     */
+    completeFromSystemMessage(message: unknown): BackgroundCompletion | null {
+        const record = asRecord(message);
+        if (record?.type !== 'system' || record.subtype !== 'task_notification') return null;
+        const text = (value: unknown): string | undefined => typeof value === 'string' ? value.trim() : undefined;
+        return this.complete({
+            toolUseId: text(record.tool_use_id),
+            nativeId: text(record.task_id),
+            status: text(record.status) ?? '',
+            summary: text(record.summary) ?? ''
+        });
+    }
+
+    /** Whether this user-message notice repeats an end that already reached its card. */
+    isRepeatedNotification(content: unknown): boolean {
+        if (typeof content !== 'string' || !content.trimStart().startsWith('<task-notification>')) return false;
+        const toolUseId = TOOL_USE_ID_PATTERN.exec(content)?.[1]?.trim();
+        return toolUseId !== undefined && this.completedCallIds.has(toolUseId);
+    }
+
+    private complete(notice: {
+        toolUseId?: string;
+        nativeId?: string;
+        status: string;
+        summary: string;
+    }): BackgroundCompletion | null {
+        const { toolUseId, nativeId, summary } = notice;
         if (NON_COMMAND_SUMMARY_PATTERN.test(summary)) return null;
 
-        const toolUseId = TOOL_USE_ID_PATTERN.exec(content)?.[1]?.trim();
-        const nativeId = TASK_ID_PATTERN.exec(content)?.[1]?.trim();
         let callId: string | undefined;
         if (toolUseId) {
             if (this.backgroundCallIds.has(toolUseId)) {
@@ -130,6 +170,7 @@ export class ClaudeBackgroundWorkTracker {
         }
         if (!callId) return null;
 
+        this.completedCallIds.add(callId);
         this.backgroundCallIds.delete(callId);
         if (nativeId && this.callIdByNativeId.get(nativeId) === callId) {
             this.callIdByNativeId.delete(nativeId);
@@ -144,7 +185,7 @@ export class ClaudeBackgroundWorkTracker {
         const terminal: BackgroundTerminal = exitCode === null
             ? { status: 'unknown' }
             : { status: 'exited', exitCode };
-        const statusTag = STATUS_PATTERN.exec(content)?.[1]?.trim().toLowerCase() ?? '';
+        const statusTag = notice.status.toLowerCase();
         const failed = (exitCode !== null && exitCode !== 0)
             || FAILED_STATUS_TAGS.has(statusTag)
             || /\bwas stopped\b|didn't finish before the previous session ended/i.test(tail);

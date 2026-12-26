@@ -436,34 +436,39 @@ class ClaudeRemoteLauncher extends RemoteLauncherBase {
                 }
             }
 
-            if (message.type === 'user' && typeof (message as SDKUserMessage).message.content === 'string') {
-                const completed = backgroundWork.completeFromNotification((message as SDKUserMessage).message.content);
-                if (completed) {
-                    const output = completed.summary || (
-                        completed.ref.terminal?.status === 'exited'
-                            ? `Background command exited with code ${completed.ref.terminal.exitCode}`
-                            : completed.failed
-                                ? 'Background command failed'
-                                : 'Background command completed'
-                    );
-                    const completion = convertAgentMessage({
-                        type: 'tool_result',
-                        id: completed.callId,
-                        output,
-                        status: completed.failed ? 'failed' : 'completed',
-                        background: completed.ref
-                    });
-                    if (completion) {
-                        messageQueue.enqueueAction(() => session.client.sendAgentMessage(completion));
-                    }
-                    // The structured completion is the only rendering of this
-                    // notification. Forwarding the raw notice would add a second
-                    // agent event for the same exit. Converting it keeps the uuid
-                    // chain, so Claude's automatic reply can be recognised below.
-                    const notice = sdkToLogConverter.convert(msg);
-                    if (notice?.uuid) handledNoticeUuids.add(notice.uuid);
-                    return;
+            const completed = message.type === 'system'
+                ? backgroundWork.completeFromSystemMessage(message)
+                : message.type === 'user'
+                    ? backgroundWork.completeFromNotification((message as SDKUserMessage).message.content)
+                    : null;
+            if (completed) {
+                const output = completed.summary || (
+                    completed.ref.terminal?.status === 'exited'
+                        ? `Background command exited with code ${completed.ref.terminal.exitCode}`
+                        : completed.failed
+                            ? 'Background command failed'
+                            : 'Background command completed'
+                );
+                const completion = convertAgentMessage({
+                    type: 'tool_result',
+                    id: completed.callId,
+                    output,
+                    status: completed.failed ? 'failed' : 'completed',
+                    background: completed.ref
+                });
+                if (completion) {
+                    messageQueue.enqueueAction(() => session.client.sendAgentMessage(completion));
                 }
+            }
+            if (message.type === 'user'
+                && (completed || backgroundWork.isRepeatedNotification((message as SDKUserMessage).message.content))) {
+                // The structured completion is the only rendering of this
+                // notification. Forwarding the raw notice would add a second
+                // agent event for the same exit. Converting it keeps the uuid
+                // chain, so Claude's automatic reply can be recognised below.
+                const notice = sdkToLogConverter.convert(msg);
+                if (notice?.uuid) handledNoticeUuids.add(notice.uuid);
+                return;
             }
 
             let logMessage = sdkToLogConverter.convert(msg);

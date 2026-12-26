@@ -168,6 +168,44 @@ describe('ClaudeBackgroundWorkTracker', () => {
         });
     });
 
+    it('completes from the system task_notification Claude Code 2.1.357 sends (SOF-173)', () => {
+        const tracker = new ClaudeBackgroundWorkTracker()
+        const start = (id: string, nativeId: string) => {
+            tracker.observeToolUses({
+                type: 'assistant',
+                message: { content: [{ type: 'tool_use', id, name: 'Bash', input: { run_in_background: true } }] }
+            })
+            tracker.annotateLaunch({
+                type: 'user',
+                uuid: `u-${id}`,
+                message: { content: [{ type: 'tool_result', tool_use_id: id, content: `Command running in background with ID: ${nativeId}.` }] }
+            } as any)
+        }
+        const notice = (id: string, nativeId: string, status: string, summary: string) => ({
+            type: 'system', subtype: 'task_notification', task_id: nativeId, run_id: 'r1', tool_use_id: id,
+            status, output_file: '/tmp/x.output', summary, duration_ms: 3026
+        })
+        start('toolu_a', 'bt8eesz3e')
+        start('toolu_b', 'bcjbtrvyv')
+
+        const failed = notice('toolu_a', 'bt8eesz3e', 'failed', 'Background command "sleep 3" failed with exit code 3')
+        expect(tracker.completeFromSystemMessage(failed)).toEqual({
+            callId: 'toolu_a',
+            ref: { moment: 'complete', nativeId: 'bt8eesz3e', terminal: { status: 'exited', exitCode: 3 } },
+            failed: true,
+            summary: 'Background command "sleep 3" failed with exit code 3'
+        })
+        expect(tracker.completeFromSystemMessage(failed)).toBeNull()
+        expect(tracker.completeFromSystemMessage(
+            notice('toolu_b', 'bcjbtrvyv', 'completed', 'Background command "ls" completed (exit code 0)')
+        )).toMatchObject({ callId: 'toolu_b', failed: false, ref: { terminal: { status: 'exited', exitCode: 0 } } })
+
+        expect(tracker.isRepeatedNotification('<task-notification><tool-use-id>toolu_a</tool-use-id></task-notification>')).toBe(true)
+        expect(tracker.isRepeatedNotification('<task-notification><tool-use-id>toolu_z</tool-use-id></task-notification>')).toBe(false)
+        expect(tracker.completeFromSystemMessage(notice('toolu_z', 'x', 'completed', 'Agent "Suche" finished'))).toBeNull()
+        expect(tracker.completeFromSystemMessage({ type: 'system', subtype: 'task_updated', tool_use_id: 'toolu_a' })).toBeNull()
+    })
+
     it('parses exit code and failure only from the summary tail after the quoted command', () => {
         const tracker = new ClaudeBackgroundWorkTracker();
         tracker.observeToolUses(toolUses(

@@ -95,6 +95,47 @@ describe('claudeRemoteLauncher background work', () => {
         harness.runScript = null
     })
 
+    it('sends one completion for a system task_notification, even when the user-message form follows (SOF-173)', async () => {
+        const client = createClientStub()
+        const queue = new MessageQueue2<EnhancedMode>((mode) => JSON.stringify(mode))
+        const session = createSession(client, queue)
+        queue.push('Run background command', DEFAULT_MODE, 'u-1')
+        const summary = 'Background command "sleep 3" failed with exit code 3'
+
+        harness.runScript = async (opts) => {
+            await opts.nextMessage()
+            opts.onSessionFound('sess-1')
+            opts.onMessage({
+                type: 'assistant',
+                message: { role: 'assistant', content: [{ type: 'tool_use', id: 'toolu-sys', name: 'Bash', input: { command: 'sleep 3; exit 3', run_in_background: true } }] }
+            })
+            opts.onMessage({
+                type: 'user',
+                message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu-sys', content: 'Command running in background with ID: bt8eesz3e' }] }
+            })
+            opts.onMessage({
+                type: 'system', subtype: 'task_notification', task_id: 'bt8eesz3e', tool_use_id: 'toolu-sys',
+                status: 'failed', output_file: '/tmp/x.output', summary
+            })
+            opts.onMessage({
+                type: 'user',
+                message: { role: 'user', content: `<task-notification><task-id>bt8eesz3e</task-id><tool-use-id>toolu-sys</tool-use-id><status>failed</status><summary>${summary}</summary></task-notification>` }
+            })
+            await new Promise((resolve) => setTimeout(resolve, 20))
+            client.rpcHandlers.get(RPC_METHODS.Switch)?.()
+        }
+        await claudeRemoteLauncher(session as any)
+
+        expect(client.wireEvents.filter((event) => event.channel === 'agent').map((event) => event.payload)).toEqual([{
+            type: 'tool-call-result',
+            callId: 'toolu-sys',
+            output: summary,
+            is_error: true,
+            background: { moment: 'complete', nativeId: 'bt8eesz3e', terminal: { status: 'exited', exitCode: 3 } }
+        }])
+        expect(JSON.stringify(client.wireEvents)).not.toContain('<task-notification>')
+    })
+
     it('orders completion after queued launch rows, preserves summary and failure status, and leaves Monitor notifications untouched', async () => {
         const client = createClientStub()
         const queue = new MessageQueue2<EnhancedMode>((mode) => JSON.stringify(mode))
