@@ -295,7 +295,7 @@ export async function listRunnerLogFiles(limit: number = 50): Promise<LogFileInf
       const state = await readRunnerState();
 
       if (!state) {
-        return logs;
+        return logs.slice(0, Math.max(0, limit));
       }
 
       if (state.runnerLogPath && existsSync(state.runnerLogPath)) {

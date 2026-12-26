@@ -281,6 +281,7 @@ runner so new values take effect.
 | `HAPI_RUNNER_SUPERVISED` | – | Exactly `1` tells the hub that a supervisor (systemd, launchd, pm2) restarts the runner after it exits, enabling the web **Restart** control. Set only when that is true. |
 | `HAPI_DISABLE_VERSION_HANDOFF` | – | Exactly `1` disables automatic runner replacement when the installed CLI binary changes. Use when a supervisor manages upgrades. |
 | `HAPI_RUNNER_HEARTBEAT_INTERVAL` | `60000` | Heartbeat interval in ms (version checks, dead-session pruning). |
+| `HAPI_LOG_RETENTION_DAYS` | `14` | The runner deletes CLI and runner logs in `$HAPI_HOME/logs` not written to for this many days, at start and once a day. Logs of running processes stay. `0` keeps all logs. |
 | `HAPI_RUNNER_HTTP_TIMEOUT` | `10000` | Timeout in ms for local runner control requests. |
 | `HAPI_RUNNER_WEBHOOK_TIMEOUT_MS` | `15000` (Codex: `30000`) | How long a spawn waits for the new session to report in. Raise for slow agent startup. |
 

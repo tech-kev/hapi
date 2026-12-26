@@ -10,6 +10,7 @@ import { SpawnSessionOptions, SpawnSessionResult } from '@/modules/common/rpcTyp
 import { logger } from '@/ui/logger';
 import { authAndSetupMachineIfNeeded } from '@/ui/auth';
 import { configuration } from '@/configuration';
+import { startLogRetention } from '@/ui/logRetention';
 import packageJson from '../../package.json';
 import { getEnvironmentInfo } from '@/ui/doctor';
 import { spawnHappyCLI } from '@/utils/spawnHappyCLI';
@@ -353,6 +354,9 @@ export async function startRunner(options: { workspaceRoots?: string[] } = {}): 
   // non-null; the heartbeat path's failure branches either reassign to a
   // re-acquired handle or process.exit() before any subsequent release.
   let runnerLockHandle = initialLockHandle;
+
+  // SOF-180: only the runner holding the lock deletes old logs.
+  startLogRetention({ logsDir: configuration.logsDir, log: (message) => logger.debug(message) });
 
   // At this point we should be safe to startup the runner:
   // 1. Not have a stale runner state
