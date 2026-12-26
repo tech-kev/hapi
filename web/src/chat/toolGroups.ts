@@ -382,22 +382,24 @@ function appendToolGroup(
         : null
     const id = createToolGroupId(tools, needsOlderHistory, previousGroups, groupingFamily, groupingMode)
     const defaultOpen = groupingFamily === 'codex-exploration' && options.codexExplorationCollapsed === false
-    const previous = previousGroups.find((group) => group.id === id)
 
-    // Reuse the group object while its tools and options are unchanged, so
-    // an untouched tool-group row keeps its converted result and does not
-    // re-render on every live update (SOF-77).
-    if (
-        previous
-        && previous.tools.length === tools.length
-        && previous.tools.every((tool, index) => tool === tools[index])
-        && previous.needsOlderHistory === needsOlderHistory
-        && previous.historyState === historyState
-        && previous.activityTitle === activityTitle
-        && previous.defaultOpen === defaultOpen
-        && previous.presentationMode === groupingFamily
-        && previous.roundSummary === tools[0].roundSummary
-    ) {
+    // Reuse the group object so an unchanged row keeps its converted result (SOF-77).
+    // A run split by a standalone boundary can leave two groups sharing one
+    // inherited id, so the reusable group is selected by the id together
+    // with its tool references and presentation state instead of by the
+    // first id match alone.
+    const previous = previousGroups.find((group) =>
+        group.id === id
+        && group.tools.length === tools.length
+        && group.tools.every((tool, index) => tool === tools[index])
+        && group.needsOlderHistory === needsOlderHistory
+        && group.historyState === historyState
+        && group.activityTitle === activityTitle
+        && group.defaultOpen === defaultOpen
+        && group.presentationMode === groupingFamily
+        && group.roundSummary === tools[0].roundSummary
+    )
+    if (previous) {
         visibleBlocks.push(previous)
         return
     }

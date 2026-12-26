@@ -239,6 +239,68 @@ describe('buildSourceMessageIdsByBlock', () => {
         expect(sourceIdsByBlock.get(target)).toEqual(['raw-target', 'raw-target-stream-update'])
         expect(sourceIdsByBlock.get(user)).toEqual(['user-1'])
     })
+
+    it('keeps one array instance for an unchanged group across updates', () => {
+        const finishedA = agentText('msg-a:text', { sourceMessageIds: ['msg-a'] })
+        const finishedB = agentText('msg-b:text')
+        const finishedUser = userText('user-1')
+        const cache = new WeakMap<VisibleChatBlock, string[]>()
+
+        const before = buildSourceMessageIdsByBlock(
+            [finishedA, finishedB, finishedUser],
+            cache
+        )
+        // A later turn streams after the finished group: the finished blocks
+        // keep their references while the block list grows.
+        const after = buildSourceMessageIdsByBlock(
+            [finishedA, finishedB, finishedUser, userText('user-2'), agentText('msg-c:text')],
+            cache
+        )
+
+        expect(after.get(finishedA)).toBe(before.get(finishedA))
+        expect(after.get(finishedB)).toBe(before.get(finishedB))
+        expect(after.get(finishedA)).toEqual(['msg-a', 'msg-b'])
+    })
+
+    it('builds a fresh group array when the group grows', () => {
+        const first = agentText('msg-a:text')
+        const cache = new WeakMap<VisibleChatBlock, string[]>()
+
+        const before = buildSourceMessageIdsByBlock([first], cache)
+        const after = buildSourceMessageIdsByBlock([first, agentText('msg-b:text')], cache)
+
+        expect(after.get(first)).not.toBe(before.get(first))
+        expect(after.get(first)).toEqual(['msg-a', 'msg-b'])
+    })
+
+    it('keeps the held array instance when a summary replaces the first block', () => {
+        const user = userText('user-1')
+        const first = agentText('msg-a:text', { sourceMessageIds: ['msg-a'] })
+        const second = agentText('msg-b:text')
+        const cache = new WeakMap<VisibleChatBlock, string[]>()
+
+        const before = buildSourceMessageIdsByBlock([user, first, second], cache)
+
+        // A late round summary replaces the first block while the response's
+        // source ids and the remaining blocks stay unchanged.
+        const summarized = agentText('msg-a:text', {
+            sourceMessageIds: ['msg-a'],
+            roundSummary: { provider: 'codex', modelUsage: {} }
+        })
+        const replaced = buildSourceMessageIdsByBlock([user, summarized, second], cache)
+        expect(replaced.get(summarized)).toBe(before.get(first))
+        expect(replaced.get(second)).toBe(before.get(first))
+
+        // A later turn streams after the replacement: the surviving blocks
+        // must still hold the original instance so their reuse checks stay
+        // identity comparisons.
+        const later = buildSourceMessageIdsByBlock(
+            [user, summarized, second, userText('user-2'), agentText('msg-c:text')],
+            cache
+        )
+        expect(later.get(summarized)).toBe(before.get(first))
+        expect(later.get(second)).toBe(before.get(first))
+    })
 })
 
 describe('findLatestCompletedBoundaryId', () => {
