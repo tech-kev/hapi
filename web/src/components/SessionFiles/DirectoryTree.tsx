@@ -491,7 +491,7 @@ function DirectoryErrorRow(props: { depth: number; message: string }) {
     )
 }
 
-type FileMenuRequestHandler = (path: string, point: AnchoredMenuPoint) => void
+type FileMenuRequestHandler = (path: string, point: AnchoredMenuPoint, kind: 'file' | 'directory') => void
 
 function DirectoryFileRow(props: {
     fileName: string
@@ -574,6 +574,11 @@ function DirectoryNode(props: {
     const toast = useToast()
     const [downloadingPath, setDownloadingPath] = useState<string | null>(null)
     const isExpanded = props.expanded.has(props.path)
+    const { onRequestFileMenu } = props
+    const rowHandlers = useFileMenuTrigger({
+        onOpen: () => props.onToggle(props.path),
+        onOpenMenu: onRequestFileMenu ? (point) => onRequestFileMenu(props.path, point, 'directory') : undefined,
+    })
     const { entries, error, isLoading } = useSessionDirectory(props.api, props.sessionId, props.path, {
         enabled: isExpanded
     })
@@ -640,7 +645,7 @@ function DirectoryNode(props: {
                 ) : null}
                 <button
                     type="button"
-                    onClick={() => props.onToggle(props.path)}
+                    {...rowHandlers}
                     className="flex min-w-0 flex-1 items-center gap-3 py-2 pr-2 text-left"
                     aria-expanded={isExpanded}
                 >
@@ -686,7 +691,7 @@ function DirectoryNode(props: {
                                     label={entry.name}
                                     depth={childDepth}
                                     onOpenFile={props.onOpenFile}
-                                    onRequestFileMenu={props.onRequestFileMenu}
+                                    onRequestFileMenu={onRequestFileMenu}
                                     expanded={props.expanded}
                                     onToggle={props.onToggle}
                                     sort={props.sort}
@@ -721,8 +726,8 @@ function DirectoryNode(props: {
                                     onAddToComposer={props.onAddToComposer
                                         ? () => props.onAddToComposer!(filePath)
                                         : undefined}
-                                    onOpenMenu={props.onRequestFileMenu
-                                        ? (point) => props.onRequestFileMenu!(filePath, point)
+                                    onOpenMenu={onRequestFileMenu
+                                        ? (point) => onRequestFileMenu(filePath, point, 'file')
                                         : undefined}
                                 />
                             )

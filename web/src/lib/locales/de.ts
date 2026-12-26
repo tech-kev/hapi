@@ -705,7 +705,7 @@ export default {
   'files.sort.newest': 'Neueste zuerst',
   'files.sort.smallest': 'Kleinste zuerst',
   'files.sort.largest': 'Größte zuerst',
-  'file.menu.title': 'Dateiaktionen',
+  'file.menu.title': 'Pfadaktionen',
   'file.menu.copyPath': 'Pfad kopieren',
   'file.menu.copyAbsolutePath': 'Absoluten Pfad kopieren',
   'file.menu.addToComposer': 'Zum Eingabefeld hinzufügen',

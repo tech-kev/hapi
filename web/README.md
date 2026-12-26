@@ -118,6 +118,7 @@ The Hub persists and enforces the lock across clients, restarts, and resume.
 
 - Git status view (staged/unstaged files).
 - File search with ripgrep.
+- In the Directories tab, right-click or long-press a file or folder to copy its path or add it to the chat composer (folders with a trailing `/`). The workspace root uses `.` as its relative path and can only be copied. Absolute paths are available when the session has a working directory.
 - Navigate to file viewer.
 
 ### File viewer (`src/routes/sessions/file.tsx`)

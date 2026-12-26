@@ -11,9 +11,10 @@ type FileActionMenuProps = {
     /** Workspace-relative path, e.g. `src/routes/sessions/file.tsx`. */
     relativePath: string
     /** Absolute path resolved against the session working directory. */
-    absolutePath: string
+    absolutePath: string | null
     anchorPoint: AnchoredMenuPoint
-    onAddToComposer: () => void
+    /** Omit for paths that are not a useful reference, such as the workspace root. */
+    onAddToComposer?: () => void
     menuId?: string
 }
 
@@ -29,13 +30,19 @@ export function FileActionMenu(props: FileActionMenuProps) {
         onAddToComposer,
         menuId,
     } = props
-    const { menuRef, menuStyle } = useAnchoredMenu({ isOpen, onClose, anchorPoint, align: 'start' })
+    const { menuRef, menuStyle, dismiss } = useAnchoredMenu({
+        isOpen,
+        onClose,
+        anchorPoint,
+        align: 'start',
+        restoreFocus: true,
+    })
     const internalId = useId()
     const resolvedMenuId = menuId ?? `file-action-menu-${internalId}`
     const headingId = `${resolvedMenuId}-heading`
 
     const handleCopy = async (value: string) => {
-        onClose()
+        dismiss()
         try {
             await safeCopyToClipboard(value)
             haptic.notification('success')
@@ -46,7 +53,7 @@ export function FileActionMenu(props: FileActionMenuProps) {
 
     const handleAddToComposer = () => {
         onClose()
-        onAddToComposer()
+        onAddToComposer?.()
     }
 
     if (!isOpen) return null
@@ -83,26 +90,30 @@ export function FileActionMenu(props: FileActionMenuProps) {
                     {t('file.menu.copyPath')}
                 </button>
 
-                <button
-                    type="button"
-                    role="menuitem"
-                    className={itemClassName}
-                    title={absolutePath}
-                    onClick={() => void handleCopy(absolutePath)}
-                >
-                    <CopyIcon className="h-[18px] w-[18px] text-[var(--app-hint)]" />
-                    {t('file.menu.copyAbsolutePath')}
-                </button>
+                {absolutePath ? (
+                    <button
+                        type="button"
+                        role="menuitem"
+                        className={itemClassName}
+                        title={absolutePath}
+                        onClick={() => void handleCopy(absolutePath)}
+                    >
+                        <CopyIcon className="h-[18px] w-[18px] text-[var(--app-hint)]" />
+                        {t('file.menu.copyAbsolutePath')}
+                    </button>
+                ) : null}
 
-                <button
-                    type="button"
-                    role="menuitem"
-                    className={itemClassName}
-                    onClick={handleAddToComposer}
-                >
-                    <PlusCircleIcon className="h-[18px] w-[18px] text-[var(--app-hint)]" />
-                    {t('file.menu.addToComposer')}
-                </button>
+                {onAddToComposer ? (
+                    <button
+                        type="button"
+                        role="menuitem"
+                        className={itemClassName}
+                        onClick={handleAddToComposer}
+                    >
+                        <PlusCircleIcon className="h-[18px] w-[18px] text-[var(--app-hint)]" />
+                        {t('file.menu.addToComposer')}
+                    </button>
+                ) : null}
             </div>
         </div>
     )

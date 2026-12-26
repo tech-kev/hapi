@@ -362,11 +362,17 @@ export default function FilesPage() {
 
     const [activeTab, setActiveTab] = useState<FilesTab>(() => search.tab ?? readFilesTab())
     const [directorySort, setDirectorySort] = useState<DirectorySort>(readDirectorySort)
-    const [fileMenu, setFileMenu] = useState<{ path: string; point: AnchoredMenuPoint } | null>(null)
+    const [fileMenu, setFileMenu] = useState<{ path: string; point: AnchoredMenuPoint; kind: 'file' | 'directory' } | null>(null)
+    // The tree uses an empty path for the root. Keep it for absolute resolution only.
+    const menuPath = fileMenu?.path ?? ''
+    const menuRelativePath = menuPath || '.'
+    const menuAbsolutePath = session?.metadata?.path
+        ? resolveAbsoluteFilePath(session.metadata.path, menuPath)
+        : null
     const searchQuery = search.query ?? ''
 
-    const openFileMenu = useCallback((path: string, point: AnchoredMenuPoint) => {
-        setFileMenu({ path, point })
+    const openFileMenu = useCallback((path: string, point: AnchoredMenuPoint, kind: 'file' | 'directory' = 'file') => {
+        setFileMenu({ path, point, kind })
     }, [])
 
     const closeFileMenu = useCallback(() => setFileMenu(null), [])
@@ -770,12 +776,13 @@ export default function FilesPage() {
             <FileActionMenu
                 isOpen={fileMenu !== null}
                 onClose={closeFileMenu}
-                relativePath={fileMenu?.path ?? ''}
-                absolutePath={resolveAbsoluteFilePath(session.metadata?.path, fileMenu?.path ?? '')}
+                relativePath={menuRelativePath}
+                absolutePath={menuAbsolutePath}
                 anchorPoint={fileMenu?.point ?? { x: 0, y: 0 }}
-                onAddToComposer={() => {
-                    if (fileMenu) handleAddFileToComposer(fileMenu.path)
-                }}
+                // Same reference as the row's add button: folders end in `/`, the root has none.
+                onAddToComposer={menuPath
+                    ? () => handleAddFileToComposer(fileMenu?.kind === 'directory' ? `${menuPath}/` : menuPath)
+                    : undefined}
             />
         </div>
     )
