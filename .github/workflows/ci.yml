@@ -33,6 +33,8 @@ jobs:
               run: bun run test:cli
             - name: Test hub
               run: bun run test:hub
+            - name: Usage summary over HTTP past the Bun idle timeout
+              run: bun run hub/src/web/routes/usageHttpTimeout.fixture.ts
             - name: Test web
               run: bun run test:web
             - name: Test shared

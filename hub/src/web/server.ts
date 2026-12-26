@@ -487,17 +487,17 @@ export async function startWebServer(options: {
                 originalWsHandler.open?.(ws as never)
             }
         },
-        fetch: async (req: Request, server: {
-            upgrade: (req: Request, opts?: unknown) => boolean
-            requestIP?: (req: Request) => { address: string } | null
-        }) => {
+        fetch: async (req: Request, server: BunServer<WebSocketData>) => {
             const url = new URL(req.url)
             if (url.pathname.startsWith('/socket.io/')) {
                 return socketHandler.fetch(req, server as never)
             }
 
-            // The client address feeds the login rate limiter.
-            return app.fetch(req, { requestIP: server.requestIP?.(req)?.address })
+            return app.fetch(req, {
+                // The client address feeds the login rate limiter.
+                requestIP: server.requestIP(req)?.address,
+                disableRequestIdleTimeout: (request: Request) => server.timeout(request, 0)
+            })
         }
     })
 

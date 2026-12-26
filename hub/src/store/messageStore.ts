@@ -23,6 +23,7 @@ import {
     getMessagesAfterPosition,
     getNewestMessagePosition,
     getMessageEpoch,
+    getMessageRewriteEpoch,
     bumpMessageEpoch,
     getLocalMessageStates,
     getUninvokedLocalMessages,
@@ -46,6 +47,7 @@ import {
     deleteLiveTextSnapshots,
     getAllMessages,
     getMessagesAfterSeq,
+    getMessagesPage,
     getMaxSeq,
     getMinSeq,
     getMessageSeqById,
@@ -142,6 +144,10 @@ export class MessageStore {
         return getMessagesAfterSeq(this.db, sessionId, afterSeq)
     }
 
+    getMessagesPage(sessionId: string, afterSeq: number, limit: number): StoredMessage[] {
+        return getMessagesPage(this.db, sessionId, afterSeq, limit)
+    }
+
     getMaxSeq(sessionId: string): number {
         return getMaxSeq(this.db, sessionId)
     }
@@ -195,6 +201,10 @@ export class MessageStore {
 
     getMessageEpoch(sessionId: string): number {
         return getMessageEpoch(this.db, sessionId)
+    }
+
+    getMessageRewriteEpoch(sessionId: string, messageEpoch: number): number {
+        return getMessageRewriteEpoch(this.db, sessionId, messageEpoch)
     }
 
     bumpMessageEpoch(sessionId: string): number {

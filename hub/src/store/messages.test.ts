@@ -366,6 +366,29 @@ describe('position pagination and structural epochs', () => {
         expect(store.messages.getMessagesAfterPosition(target.id, 10, headPosition)).toEqual([])
         expect(store.messages.getMessageEpoch(target.id)).toBe(1)
     })
+
+    it('getMessagesPage reads a bounded, ordered slice that chains to cover the whole transcript', () => {
+        const store = makeStore()
+        const session = makeSession(store, 'paged-transcript')
+        for (let i = 0; i < 25; i++) {
+            store.messages.addMessage(session.id, { text: `m${i}` }, `paged-${i}`)
+        }
+
+        const firstPage = store.messages.getMessagesPage(session.id, 0, 10)
+        expect(firstPage.map((m) => m.localId)).toEqual(
+            Array.from({ length: 10 }, (_, i) => `paged-${i}`)
+        )
+
+        const lastSeqInFirstPage = firstPage.at(-1)!.seq
+        const secondPage = store.messages.getMessagesPage(session.id, lastSeqInFirstPage, 10)
+        expect(secondPage.map((m) => m.localId)).toEqual(
+            Array.from({ length: 10 }, (_, i) => `paged-${i + 10}`)
+        )
+
+        const lastSeqInSecondPage = secondPage.at(-1)!.seq
+        const thirdPage = store.messages.getMessagesPage(session.id, lastSeqInSecondPage, 10)
+        expect(thirdPage.map((m) => m.localId)).toEqual(['paged-20', 'paged-21', 'paged-22', 'paged-23', 'paged-24'])
+    })
 })
 
 describe('addMessage: scheduledAt invariants', () => {

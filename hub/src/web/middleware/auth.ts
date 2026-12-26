@@ -2,6 +2,9 @@ import type { MiddlewareHandler } from 'hono'
 import { verifyWebJwt, type WebSessionCheck } from '../authTokens'
 
 export type WebAppEnv = {
+    Bindings: {
+        disableRequestIdleTimeout?: (request: Request) => void
+    }
     Variables: {
         userId: number
         namespace: string

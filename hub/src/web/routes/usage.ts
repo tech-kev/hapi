@@ -8,7 +8,7 @@ import type {
 import type { WebAppEnv } from '../middleware/auth'
 import type { Store } from '../../store'
 import type { SyncEngine } from '../../sync/syncEngine'
-import { getUsageSummaryAsync } from '../../sync/usageService'
+import { getUsageSummary } from '../../sync/usageService'
 
 export function createUsageRoutes(
     store: Store,
@@ -30,7 +30,9 @@ export function createUsageRoutes(
         } catch {
             return c.json({ error: 'Invalid timeZone' }, 400)
         }
-        const response: UsageSummaryResponse = await getUsageSummaryAsync(store, c.get('namespace'), range, timeZone)
+        // The first summary on an existing Hub may scan the entire history.
+        c.env?.disableRequestIdleTimeout?.(c.req.raw)
+        const response: UsageSummaryResponse = await getUsageSummary(store, c.get('namespace'), range, timeZone)
         c.header('Cache-Control', 'no-store')
         return c.json(response)
     })
