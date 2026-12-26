@@ -1,5 +1,5 @@
 import { mergeReadState } from '@hapi/protocol'
-import type { Session, SessionPatch } from '@/types/api'
+import type { Session, SessionPatch, SessionSummary } from '@/types/api'
 
 // Pure session-patch application logic, extracted from useSSE.ts so the rules
 // are importable without React (unit tests, fixture generation, native-client
@@ -114,4 +114,21 @@ export function applySessionDetailPatch(session: Session, patch: SessionPatch): 
         changed = true
     }
     return changed ? nextSession : null
+}
+
+/**
+ * Reconcile a (possibly delayed) REST list row against the live row for the
+ * same session: monotonic clocks never move backwards, everything else comes
+ * from the response.
+ */
+export function reconcileDelayedListSession(
+    prior: SessionSummary | undefined,
+    incoming: SessionSummary
+): SessionSummary {
+    return {
+        ...incoming,
+        lastUserMessageAt: Math.max(prior?.lastUserMessageAt ?? 0, incoming.lastUserMessageAt ?? 0) || undefined,
+        contentRevision: Math.max(prior?.contentRevision ?? 0, incoming.contentRevision ?? 0),
+        readState: mergeReadState(prior?.readState, incoming.readState)
+    }
 }
