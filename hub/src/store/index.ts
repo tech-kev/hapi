@@ -187,7 +187,8 @@ export class Store {
 
     /**
      * Atomically records a CLI prompt-consumption acknowledgement and returns
-     * the persisted session activity timestamp. A duplicate or sibling-stamped
+     * the persisted session activity timestamp plus the number of rows that were
+     * still waiting (0 for a replayed acknowledgement). A duplicate or sibling-stamped
      * acknowledgement leaves the session untouched while returning its existing
      * timestamp for replay-safe in-memory cache synchronization.
      */
@@ -196,7 +197,7 @@ export class Store {
         localIds: string[],
         invokedAt: number,
         namespace: string
-    ): number {
+    ): { updatedAt: number; consumed: number } {
         return this.db.transaction(() => {
             const changes = this.messages.markMessagesInvoked(sessionId, localIds, invokedAt)
             if (changes > 0) {
@@ -211,7 +212,7 @@ export class Store {
                 throw new Error('session activity was not persisted after messages-consumed transition')
             }
 
-            return session.updatedAt
+            return { updatedAt: session.updatedAt, consumed: changes }
         })()
     }
 

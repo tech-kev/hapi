@@ -959,6 +959,12 @@ export class SyncEngine {
         }
     }
 
+    /** The CLI confirmed that the agent received a prompt. */
+    handlePromptDelivered(sessionId: string, deliveredAt: number, steered: boolean): void {
+        // A steered prompt joins the running turn instead of starting one.
+        if (!steered) this.sessionCache.noteTurnPromptDelivered(sessionId, deliveredAt)
+    }
+
     clearQueuedThinkingGrace(sessionId: string): void {
         this.sessionCache.clearQueuedThinkingGrace(sessionId)
     }

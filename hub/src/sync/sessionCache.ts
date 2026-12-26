@@ -215,6 +215,8 @@ export class SessionCache {
     private readonly deduplicateInProgress: Set<string> = new Set()
     private readonly deduplicatePending: Map<string, Set<string>> = new Map()
     private readonly pendingThinkingUntilBySessionId: Map<string, number> = new Map()
+    /** When a prompt reached an agent that has not reported thinking yet. */
+    private readonly promptDeliveredAtBySessionId: Map<string, number> = new Map()
     /**
      * Sessions whose `thinking=true` is currently unconfirmed — set only by the
      * queued-prompt grace (`markMessageQueued` from idle, or kept true across a
@@ -421,6 +423,7 @@ export class SessionCache {
             const existed = this.sessions.delete(sessionId)
             this.pendingThinkingUntilBySessionId.delete(sessionId)
             this.queuedThinkingOnlySessionIds.delete(sessionId)
+            this.promptDeliveredAtBySessionId.delete(sessionId)
             this.runtimeConfigUpdatedAtBySessionId.delete(sessionId)
             this.agentProgressAtBySessionId.delete(sessionId)
             if (existed) {
@@ -724,6 +727,12 @@ export class SessionCache {
             session.activeTurnStartedAt = null
         }
         if (requestedThinking) {
+            const deliveredAt = this.promptDeliveredAtBySessionId.get(session.id)
+            this.promptDeliveredAtBySessionId.delete(session.id)
+            if (!wasThinking && deliveredAt !== undefined
+                && hubNow - deliveredAt <= QUEUED_MESSAGE_THINKING_GRACE_MS) {
+                session.activeTurnStartedAt = deliveredAt
+            }
             this.pendingThinkingUntilBySessionId.delete(session.id)
             this.queuedThinkingOnlySessionIds.delete(session.id)
         } else if (preserveQueuedThinking) {
@@ -835,6 +844,29 @@ export class SessionCache {
     clearQueuedThinkingGrace(sessionId: string): void {
         this.pendingThinkingUntilBySessionId.delete(sessionId)
         this.queuedThinkingOnlySessionIds.delete(sessionId)
+    }
+
+    /**
+     * Records the start of a turn whose prompt was not marked queued while the
+     * agent was idle, e.g. one that waited out the previous turn (SOF-182,
+     * upstream #3073). Agents confirm the prompt shortly before or shortly
+     * after they report thinking, so a delivery to an idle agent is kept for
+     * `handleSessionAlive`.
+     */
+    noteTurnPromptDelivered(sessionId: string, deliveredAt: number): void {
+        const session = this.sessions.get(sessionId)
+        if (!session) return
+        if (!session.thinking) {
+            this.promptDeliveredAtBySessionId.set(sessionId, deliveredAt)
+            return
+        }
+        if (session.activeTurnStartedAt != null) return
+        session.activeTurnStartedAt = deliveredAt
+        this.publisher.emit({
+            type: 'session-updated',
+            sessionId,
+            data: { activeTurnStartedAt: deliveredAt } satisfies SessionPatch
+        })
     }
 
     markMessageQueued(
@@ -1252,6 +1284,7 @@ export class SessionCache {
         session.workStartedAt = null
         this.pendingThinkingUntilBySessionId.delete(session.id)
         this.queuedThinkingOnlySessionIds.delete(session.id)
+        this.promptDeliveredAtBySessionId.delete(session.id)
 
         this.publisher.emit({
             type: 'session-updated',
@@ -2207,6 +2240,7 @@ export class SessionCache {
         this.todoBackfillAttemptedSessionIds.delete(sessionId)
         this.pendingThinkingUntilBySessionId.delete(sessionId)
         this.queuedThinkingOnlySessionIds.delete(sessionId)
+        this.promptDeliveredAtBySessionId.delete(sessionId)
         this.agentProgressAtBySessionId.delete(sessionId)
         this.attachedJobEmitVersion.delete(sessionId)
 
@@ -2589,6 +2623,7 @@ export class SessionCache {
             this.todoBackfillAttemptedSessionIds.delete(oldSessionId)
             this.pendingThinkingUntilBySessionId.delete(oldSessionId)
             this.queuedThinkingOnlySessionIds.delete(oldSessionId)
+            this.promptDeliveredAtBySessionId.delete(oldSessionId)
             // The merged history is the new row's progress too — carry the
             // clock over so a resume-rotated id does not start out stale.
             const oldProgressAt = this.agentProgressAtBySessionId.get(oldSessionId)

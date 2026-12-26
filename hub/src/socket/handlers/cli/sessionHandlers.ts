@@ -135,10 +135,12 @@ export type SessionHandlersDeps = {
     /** Drops the queued-thinking grace so synchronous CLI handlers (e.g. slash
      *  commands) don't leave the spinner stuck for the full grace window. */
     onMessagesConsumed?: (sessionId: string) => void
+    /** The agent received a prompt that was still waiting (SOF-182, upstream #3073). */
+    onPromptDelivered?: (sessionId: string, deliveredAt: number, steered: boolean) => void
 }
 
 export function registerSessionHandlers(socket: CliSocketWithData, deps: SessionHandlersDeps): void {
-    const { store, resolveSessionAccess, emitAccessError, onSessionAlive, onSessionReady, onSessionEnd, onWebappEvent, onBackgroundTasks, onSessionActivity, onAgentProgress, onSweepImmediateQueued, onMessagesConsumed } = deps
+    const { store, resolveSessionAccess, emitAccessError, onSessionAlive, onSessionReady, onSessionEnd, onWebappEvent, onBackgroundTasks, onSessionActivity, onAgentProgress, onSweepImmediateQueued, onMessagesConsumed, onPromptDelivered } = deps
 
     socket.on('native-queue-message', data => {
         const parsed = z.object({ sid: z.string(), localId: z.string().min(1), text: z.string().nullable() }).safeParse(data)
@@ -504,9 +506,9 @@ export function registerSessionHandlers(socket: CliSocketWithData, deps: Session
             return
         }
         const invokedAt = Date.now()
-        let sessionUpdatedAt: number
+        let consumed: { updatedAt: number; consumed: number }
         try {
-            sessionUpdatedAt = store.recordMessagesConsumed(
+            consumed = store.recordMessagesConsumed(
                 data.sid,
                 localIds,
                 invokedAt,
@@ -518,9 +520,19 @@ export function registerSessionHandlers(socket: CliSocketWithData, deps: Session
         }
 
         try {
-            onSessionActivity?.(data.sid, sessionUpdatedAt)
+            onSessionActivity?.(data.sid, consumed.updatedAt)
         } catch (err) {
             console.error('onSessionActivity failed', err)
+        }
+
+        // A replayed ack delivers nothing, and `clearQueuedThinkingGrace` means
+        // the CLI handled the row itself, so no agent turn follows.
+        if (consumed.consumed > 0 && data.clearQueuedThinkingGrace !== true) {
+            try {
+                onPromptDelivered?.(data.sid, invokedAt, data.steered === true)
+            } catch (err) {
+                console.error('onPromptDelivered failed', err)
+            }
         }
 
         // Only drop the queued-thinking grace when the CLI explicitly opts in

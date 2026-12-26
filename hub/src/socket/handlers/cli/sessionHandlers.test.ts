@@ -1,7 +1,8 @@
 import { describe, expect, it, mock } from 'bun:test'
 import { AGENT_MESSAGE_PAYLOAD_TYPE } from '@hapi/protocol'
 import { Store, type StoredSession } from '../../../store'
-import type { SyncEvent } from '../../../sync/syncEngine'
+import { SyncEngine, type SyncEvent } from '../../../sync/syncEngine'
+import { RpcRegistry } from '../../rpcRegistry'
 import type { CliSocketWithData } from '../../socketTypes'
 import { registerSessionHandlers } from './sessionHandlers'
 
@@ -999,5 +1000,74 @@ describe('updates sent without an acknowledgement', () => {
         })).not.toThrow()
 
         expect(store.sessions.getSession(session.id)?.agentState).toBeNull()
+    })
+})
+
+// SOF-182 (upstream #3073): a prompt that waited out the previous turn had no turn start.
+describe('turn start of a prompt that was still waiting', () => {
+    function wire(tag: string) {
+        const store = new Store(':memory:')
+        const io = { of: () => ({ to: () => ({ emit() {} }) }) }
+        const engine = new SyncEngine(store, io as never, new RpcRegistry(), { broadcast() {} } as never)
+        const session = engine.getOrCreateSession(tag, { path: '/tmp', host: 'h', flavor: 'claude' }, null, 'default')
+        const stored = store.sessions.getSession(session.id)!
+        const socket = new FakeSocket()
+        registerSessionHandlers(socket as unknown as CliSocketWithData, {
+            store,
+            resolveSessionAccess: () => ({ ok: true, value: stored }),
+            emitAccessError() {},
+            onWebappEvent: (event) => engine.handleRealtimeEvent(event as SyncEvent),
+            onSessionAlive: (payload) => engine.handleSessionAlive(payload),
+            onPromptDelivered: (sid, at, steered) => engine.handlePromptDelivered(sid, at, steered)
+        })
+        const alive = (thinking: boolean) => socket.trigger('session-alive', { sid: session.id, time: Date.now(), thinking })
+        const add = (localId: string) => store.messages.addMessage(
+            session.id, { role: 'user', content: { type: 'text', text: 'later' } }, localId)
+        const consume = (localId: string, extra: Record<string, unknown> = {}) =>
+            socket.trigger('messages-consumed', { sid: session.id, localIds: [localId], ...extra })
+        const turnStart = () => engine.getSession(session.id)?.activeTurnStartedAt ?? null
+        const invokedAt = (localId: string) =>
+            store.messages.getAllMessages(session.id).find((message) => message.localId === localId)?.invokedAt
+        return { engine, alive, add, consume, turnStart, invokedAt }
+    }
+
+    it('is the delivery when the agent reports thinking afterwards, and is not reused', () => {
+        const { engine, alive, add, consume, turnStart, invokedAt } = wire('waiting-prompt')
+        try {
+            alive(true)
+            add('waiting-1')
+            expect(turnStart()).toBeNull()
+            alive(false)
+            consume('waiting-1')
+            alive(true)
+            expect(invokedAt('waiting-1')).toBeNumber()
+            expect(turnStart()).toBe(invokedAt('waiting-1')!)
+
+            // The next turn has no prompt of its own; a replayed ack is no delivery either.
+            alive(false)
+            consume('waiting-1')
+            alive(true)
+            expect(turnStart()).toBeNull()
+        } finally {
+            engine.stop()
+        }
+    })
+
+    it('is the delivery when the agent already thinks, but not for a steer or a handled command', () => {
+        const { engine, alive, add, consume, turnStart, invokedAt } = wire('late-confirmation')
+        try {
+            alive(true)
+            add('steer-1')
+            consume('steer-1', { steered: true })
+            add('command-1')
+            consume('command-1', { clearQueuedThinkingGrace: true })
+            expect(turnStart()).toBeNull()
+
+            add('prompt-1')
+            consume('prompt-1')
+            expect(turnStart()).toBe(invokedAt('prompt-1')!)
+        } finally {
+            engine.stop()
+        }
     })
 })
