@@ -262,6 +262,7 @@ export function SessionRowSummary(props: {
                     <div className="flex min-w-0 items-center gap-2">
                         <div
                             className={`min-w-0 flex-1 truncate text-[13px] text-[var(--app-fg)] ${emphasizeUnread ? 'font-semibold' : 'font-normal'} ${!s.active ? 'opacity-50' : ''}`}
+                            data-testid="session-row-title"
                             title={sessionName}
                         >
                             {sessionName}
