@@ -165,11 +165,21 @@ export const WebSettingsResponseSchema = z.object({
 
 export type WebSettingsResponse = z.infer<typeof WebSettingsResponseSchema>
 
+/**
+ * Web settings key holding the project folders folded by hand in the web
+ * session list (SOF-230): a JSON array of `<machineId>::<path>`. The Android
+ * app takes it over and never writes it.
+ */
+export const CLOSED_PROJECTS_SETTINGS_KEY = 'hapi.closed-projects.v1'
+
+/** Longest value the hub accepts for one web settings key. */
+export const WEB_SETTINGS_VALUE_MAX_LENGTH = 64 * 1024
+
 /** Patch: a string sets the key, null removes it (back to default). */
 export const UpdateWebSettingsRequestSchema = z.object({
     settings: z.record(
         z.string().min(1).max(200).regex(/^hapi/),
-        z.string().max(64 * 1024).nullable()
+        z.string().max(WEB_SETTINGS_VALUE_MAX_LENGTH).nullable()
     ).refine((patch) => Object.keys(patch).length <= 200, { message: 'Too many keys' })
 })
 

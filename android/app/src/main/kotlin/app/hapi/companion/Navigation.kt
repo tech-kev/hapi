@@ -67,6 +67,7 @@ import app.hapi.companion.feature.scratchlist.ScratchlistMedia
 import app.hapi.companion.feature.scratchlist.ScratchlistScreen
 import app.hapi.companion.feature.scratchlist.ScratchlistViewModel
 import app.hapi.companion.feature.sessions.ApiSessionExportFetcher
+import app.hapi.companion.feature.sessions.FolderFoldStore
 import app.hapi.companion.feature.sessions.InMemorySessionListOrderStore
 import app.hapi.companion.feature.sessions.NotificationMuteAccess
 import app.hapi.companion.feature.sessions.SessionExportSupport
@@ -353,7 +354,7 @@ fun HapiNavigation() {
                 factory = viewModelFactory { SessionListViewModelHolder() },
             )
             HomeScreen(
-                viewModel = holder.forHub(hubGraph, graph.sessionListOrderPrefs),
+                viewModel = holder.forHub(hubGraph, graph.sessionListOrderPrefs, graph.folderFoldPrefs(hubGraph.hubUrl)),
                 activeHubUrl = activeHubUrl,
                 pairedHubs = registryState.hubs,
                 onSwitchHub = { hub -> scope.launch { graph.hubRegistry.setActiveHub(hub) } },
@@ -818,7 +819,7 @@ private class ShareViewModelHolder : ViewModel() {
         }
         return ShareModels(
             SessionListViewModel(
-                hub.sessionStore, hub.machineStore, hub.lastSeenStore, nextScope, hub.hubUrl,
+                hub.sessionStore, hub.machineStore, hub.lastSeenStore, nextScope,
                 // The picker keeps the base order, not Home's sort preference.
                 orderStore = InMemorySessionListOrderStore(SessionListOrder.Base),
             ),
@@ -845,7 +846,11 @@ private class SessionListViewModelHolder : ViewModel() {
     private var scope: CoroutineScope? = null
     private var model: SessionListViewModel? = null
 
-    fun forHub(hubGraph: HubGraph, orderStore: SessionListOrderStore): SessionListViewModel {
+    fun forHub(
+        hubGraph: HubGraph,
+        orderStore: SessionListOrderStore,
+        foldStore: FolderFoldStore,
+    ): SessionListViewModel {
         model?.takeIf { graph === hubGraph }?.let { return it }
         model?.stop()
         scope?.cancel()
@@ -857,7 +862,6 @@ private class SessionListViewModelHolder : ViewModel() {
             machineStore = hubGraph.machineStore,
             lastSeenStore = hubGraph.lastSeenStore,
             scope = nextScope,
-            hubKey = hubGraph.hubUrl,
             connectionState = hubGraph.sseEngine.connectionState(SseSubscriptionKey.Global),
             orderStore = orderStore,
             // SOF-39 folder mutes on the project headers.
@@ -867,6 +871,7 @@ private class SessionListViewModelHolder : ViewModel() {
                     hubGraph.session.api.updateNotificationMute(target, key, until, unmute)
                 },
             ),
+            foldStore = foldStore,
         ).also { model = it }
     }
 
@@ -1003,7 +1008,7 @@ private class SettingsViewModelHolder(
         fetchHealth = { hubGraph.session.api.health() },
         scope = scope,
         probeHealth = probeHealth,
-        webSettingsSync = WebSettingsSync.create(graph, hubGraph.session.api),
+        webSettingsSync = WebSettingsSync.create(graph, hubGraph.session),
         hubSettings = HubSettingsAccess(
             load = { hubGraph.session.api.getHubSettings() },
             setContinueQueueAfterStop = { hubGraph.session.api.updateContinueQueueAfterStop(it) },

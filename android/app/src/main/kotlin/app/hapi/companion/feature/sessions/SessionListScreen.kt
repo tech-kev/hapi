@@ -63,7 +63,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -154,8 +153,6 @@ fun SessionListScreen(
 ) {
     val state by viewModel.uiState.collectAsState()
     val hubSettings by viewModel.hubSettings.collectAsState()
-    // Compose restores saved state by position, not by rememberSaveable inputs.
-    var closed by key(viewModel.hubKey) { rememberSaveable { mutableStateOf(arrayListOf<String>()) } }
     val snackbarHostState = remember { SnackbarHostState() }
     var sheetRow by remember { mutableStateOf<SessionRowUi?>(null) }
     var renameRow by remember { mutableStateOf<SessionRowUi?>(null) }
@@ -248,8 +245,8 @@ fun SessionListScreen(
                     SessionRows(
                         rows = state.rows,
                         grouped = state.grouped && !state.isSearching,
-                        closed = closed,
-                        onToggleFolder = { key -> closed = ArrayList(if (key in closed) closed - key else closed + key) },
+                        closed = state.closedFolders,
+                        onToggleFolder = viewModel::toggleFolder,
                         onOpen = { sessionId ->
                             viewModel.onSessionOpened(sessionId)
                             onOpenSession(sessionId)
@@ -381,7 +378,7 @@ fun SessionListScreen(
 private fun SessionRows(
     rows: List<SessionRowUi>,
     grouped: Boolean = true,
-    closed: List<String> = emptyList(),
+    closed: Set<String> = emptySet(),
     onToggleFolder: (String) -> Unit = {},
     onOpen: (String) -> Unit,
     onLongPress: (SessionRowUi) -> Unit,
@@ -425,7 +422,8 @@ private fun SessionRows(
         sections.forEach { (project, members) ->
             val (machine, path) = project
             val key = "folder:${machine?.length ?: -1}:${machine.orEmpty()}:${path?.length ?: -1}:${path.orEmpty()}"
-            val expanded = key !in closed
+            val foldKey = folderFoldKey(machine, path)
+            val expanded = foldKey !in closed
             item(key = key, contentType = "project") {
                 val first = members.first()
                 val title = folderLabels[machine]?.get(path) ?: stringResource(R.string.sessions_other_project)
@@ -440,7 +438,7 @@ private fun SessionRows(
                         role = androidx.compose.ui.semantics.Role.Button,
                         onLongClickLabel = mute?.let { stringResource(if (muted) R.string.chat_mute_unmute else R.string.chat_mute_menu) },
                         onLongClick = mute?.let { { muteExpanded = false; muteMenu = true } },
-                        onClick = { onToggleFolder(key) },
+                        onClick = { onToggleFolder(foldKey) },
                     ).semantics { stateDescription = status }.padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

@@ -11,6 +11,7 @@ import app.hapi.companion.feature.pairing.PairingClientFactory
 import app.hapi.companion.feature.settings.AppLanguage
 import app.hapi.companion.feature.settings.LanguagePrefs
 import app.hapi.companion.feature.sessions.DataStoreSessionExportFormatStore
+import app.hapi.companion.feature.sessions.FolderFoldPrefs
 import app.hapi.companion.feature.sessions.SessionExportFormatStore
 import app.hapi.companion.feature.sessions.SessionListOrderPrefs
 import app.hapi.companion.feature.settings.ThemePrefs
@@ -126,6 +127,9 @@ class AppGraph(context: Context) {
 
     /** Session-list sort + Active first, app-wide like web's localStorage view keys. */
     val sessionListOrderPrefs: SessionListOrderPrefs = SessionListOrderPrefs(appContext.hapiDataStore)
+
+    /** A hub's folded project folders; the web's are taken over by `WebSettingsSync` (SOF-230). */
+    fun folderFoldPrefs(hubUrl: String): FolderFoldPrefs = FolderFoldPrefs(appContext.hapiDataStore, hubUrl)
 
     /** Language choice (B-M5a: applied via per-app locales; Settings writes it). */
     val languagePrefs: LanguagePrefs = LanguagePrefs(appContext.hapiDataStore)

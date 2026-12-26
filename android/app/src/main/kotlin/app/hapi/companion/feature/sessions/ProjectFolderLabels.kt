@@ -6,6 +6,10 @@ import app.hapi.protocol.wire.SessionSummaryMetadata
 internal fun projectFolderPath(meta: SessionSummaryMetadata?): String? {
     val path = meta?.worktree?.basePath?.takeIf { it.isNotBlank() }
         ?: meta?.path?.takeIf { it.isNotBlank() } ?: return null
+    return normalizeFolderPath(path)
+}
+
+internal fun normalizeFolderPath(path: String): String {
     val windows = (path.length >= 3 && path[0].isLetter() && path[1] == ':' && path[2] in "/\\") || path.startsWith("\\\\")
     return if (windows) path.replace('\\', '/') else path
 }

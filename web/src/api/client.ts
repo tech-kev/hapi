@@ -545,13 +545,18 @@ export class ApiClient {
         await this.request<{ ok: boolean }>(`/api/auth/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' })
     }
 
-    getReadStateScope(): string | null {
+    /** Namespace of the signed-in account, read from the access token. */
+    getNamespace(): string | null {
         try {
             const token = this.getToken?.() ?? this.token
             const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))) as { ns?: unknown }
-            if (typeof payload.ns !== 'string') return null
-            return JSON.stringify([this.baseUrl ?? window.location.origin, payload.ns])
+            return typeof payload.ns === 'string' ? payload.ns : null
         } catch { return null }
+    }
+
+    getReadStateScope(): string | null {
+        const namespace = this.getNamespace()
+        return namespace === null ? null : JSON.stringify([this.baseUrl ?? window.location.origin, namespace])
     }
 
     async updateSessionReadState(sessionId: string, state: SessionReadStateRequest): Promise<{ readState: SessionReadState }> {
@@ -1409,10 +1414,12 @@ export class ApiClient {
         return await this.request<WebSettingsResponse>('/api/web-settings')
     }
 
-    async updateWebSettings(patch: UpdateWebSettingsRequest): Promise<WebSettingsResponse> {
+    /** `keepalive` lets the last changes arrive although the page is going away. */
+    async updateWebSettings(patch: UpdateWebSettingsRequest, options?: { keepalive?: boolean }): Promise<WebSettingsResponse> {
         return await this.request<WebSettingsResponse>('/api/web-settings', {
             method: 'PUT',
-            body: JSON.stringify(patch)
+            body: JSON.stringify(patch),
+            ...options
         })
     }
 

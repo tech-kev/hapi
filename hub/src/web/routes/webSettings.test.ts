@@ -12,9 +12,9 @@ afterEach(async () => {
     await Promise.all(directories.splice(0).map((path) => rm(path, { recursive: true, force: true })))
 })
 
-async function createApp(namespace = 'default') {
-    const dataDir = await mkdtemp(join(tmpdir(), 'hapi-web-settings-'))
-    directories.push(dataDir)
+async function createApp(namespace = 'default', sharedDir?: string) {
+    const dataDir = sharedDir ?? await mkdtemp(join(tmpdir(), 'hapi-web-settings-'))
+    if (!sharedDir) directories.push(dataDir)
     const app = new Hono<WebAppEnv>()
     app.use('*', async (c, next) => {
         c.set('namespace', namespace)
@@ -51,6 +51,20 @@ describe('GET/PUT /api/web-settings', () => {
         expect(await (await app.request('/api/web-settings')).json()).toEqual({
             settings: { 'hapi-appearance': 'dark', 'hapi-code-wrap': 'true' },
             revision: 2
+        })
+    })
+
+    it('keeps the owner\'s folded folder paths from other namespaces', async () => {
+        const dataDir = await mkdtemp(join(tmpdir(), 'hapi-web-settings-'))
+        directories.push(dataDir)
+        const settings = { 'hapi-appearance': 'dark', 'hapi.closed-projects.v1': '["m1::/work/secret"]' }
+        const owner = await createApp('default', dataDir)
+        await put(owner, { settings })
+        expect(await (await owner.request('/api/web-settings')).json()).toEqual({ settings, revision: 1 })
+        const guest = await createApp('guest', dataDir)
+        expect(await (await guest.request('/api/web-settings')).json()).toEqual({
+            settings: { 'hapi-appearance': 'dark' },
+            revision: 1
         })
     })
 

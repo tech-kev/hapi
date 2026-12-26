@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import type { ApiClient } from '@/api/client'
+import { closedProjectsStorageKey } from '@/lib/closedProjects'
 import { SettingsSync } from '@/lib/settingsSync'
 
 const PULL_INTERVAL_MS = 60_000
@@ -8,12 +9,15 @@ const PULL_INTERVAL_MS = 60_000
 export function useSettingsSync(api: ApiClient | null): void {
     useEffect(() => {
         if (!api) return
-        const sync = new SettingsSync(api)
+        // Only the hub owner may write web settings; other accounts keep their folds local.
+        const identity = api.getNamespace() === 'default' ? api.getReadStateScope() : null
+        const sync = new SettingsSync(api, localStorage, identity ? closedProjectsStorageKey(identity) : null)
         sync.start()
         const pull = () => { void sync.pull().catch(() => { /* offline: next pull retries */ }) }
         pull()
         const onVisible = () => {
             if (document.visibilityState === 'visible') pull()
+            else void sync.flush(true)
         }
         window.addEventListener('focus', pull)
         document.addEventListener('visibilitychange', onVisible)

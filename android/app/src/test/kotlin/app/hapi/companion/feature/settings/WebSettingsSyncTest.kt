@@ -3,6 +3,7 @@
 package app.hapi.companion.feature.settings
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import app.hapi.companion.feature.sessions.FolderFoldPrefs
 import app.hapi.companion.ui.theme.ColorThemePreset
 import app.hapi.protocol.wire.WebSettingsResponse
 import java.io.File
@@ -24,6 +25,8 @@ class WebSettingsSyncTest {
     @get:Rule
     val tmp = TemporaryFolder()
 
+    private lateinit var folds: FolderFoldPrefs
+
     private fun runWithSync(
         remote: WebSettingsResponse,
         body: suspend (WebSettingsSync, ThemePrefs, LanguagePrefs, MutableList<Map<String, String?>>, MutableList<AppLanguage>) -> Unit,
@@ -35,6 +38,7 @@ class WebSettingsSyncTest {
             }
             val themePrefs = ThemePrefs(dataStore)
             val languagePrefs = LanguagePrefs(dataStore)
+            folds = FolderFoldPrefs(dataStore, "https://hub")
             val pushes = mutableListOf<Map<String, String?>>()
             val applied = mutableListOf<AppLanguage>()
             val sync = WebSettingsSync(
@@ -42,6 +46,7 @@ class WebSettingsSyncTest {
                 push = { patch -> pushes += patch; remote },
                 themePrefs = themePrefs,
                 languagePrefs = languagePrefs,
+                folderFolds = folds,
                 applyLanguage = { applied += it },
             )
             body(sync, themePrefs, languagePrefs, pushes, applied)
@@ -73,6 +78,27 @@ class WebSettingsSyncTest {
         sync.pull()
         assertEquals(ThemeMode.LIGHT, themePrefs.settings.first().mode)
         assertEquals(emptyList(), applied)
+    }
+
+    @Test
+    fun `pull takes over the web folds but keeps a later local change`() = runWithSync(
+        WebSettingsResponse(settings = mapOf("hapi.closed-projects.v1" to """["m1::/a"]"""), revision = 3),
+    ) { sync, _, _, pushes, _ ->
+        sync.pull()
+        assertEquals(setOf("m1::/a"), folds.closed.first())
+        folds.toggle("m1::/a")
+        sync.pull()
+        assertEquals(emptySet(), folds.closed.first())
+        assertEquals(emptyList(), pushes)
+    }
+
+    @Test
+    fun `a hub without web folds leaves the local ones alone`() = runWithSync(
+        WebSettingsResponse(settings = mapOf("hapi-appearance" to "dark"), revision = 3),
+    ) { sync, _, _, _, _ ->
+        folds.toggle("m1::/a")
+        sync.pull()
+        assertEquals(setOf("m1::/a"), folds.closed.first())
     }
 
     @Test

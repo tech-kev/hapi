@@ -133,7 +133,8 @@ class MainActivity : AppCompatActivity() {
      * fresh pairing in this very session triggers the prompt right away.
      */
     /**
-     * Takes over appearance and language set in the web UI (SOF-16) each time
+     * Takes over appearance and language (SOF-16) and the folded project
+     * folders (SOF-230) from the web UI each time
      * the app comes to the foreground with a signed-in hub.
      */
     private fun syncWebSettingsWhileResumed() {
@@ -141,7 +142,7 @@ class MainActivity : AppCompatActivity() {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 appGraph.activeHubGraph.filterNotNull().collectLatest { hub ->
                     try {
-                        WebSettingsSync.create(appGraph, hub.session.api).pull()
+                        WebSettingsSync.create(appGraph, hub.session).pull()
                     } catch (cancellation: CancellationException) {
                         throw cancellation
                     } catch (_: Exception) {

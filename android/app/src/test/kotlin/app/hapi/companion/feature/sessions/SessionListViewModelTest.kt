@@ -184,7 +184,6 @@ private fun TestScope.buildViewModel(
         machineStore = machines,
         lastSeenStore = LastSeenStore(backgroundScope),
         scope = backgroundScope,
-        hubKey = "hub-test",
         zoneProvider = zoneProvider,
         connectionState = connection,
         nowMs = { currentTime },
@@ -224,6 +223,21 @@ class SessionListViewModelTest {
         advanceTimeBy(CONNECTION_REVEAL_MS * 2)
         runCurrent()
         assertNull(viewModel.uiState.value.connectionStatus)
+    }
+
+    @Test
+    fun `toggling a folder folds and unfolds it in the ui state`() = runTest {
+        val (viewModel) = buildViewModel()
+        runCurrent()
+        assertEquals(emptySet(), viewModel.uiState.value.closedFolders)
+
+        viewModel.toggleFolder("m1::/repo/app")
+        runCurrent()
+        assertEquals(setOf("m1::/repo/app"), viewModel.uiState.value.closedFolders)
+
+        viewModel.toggleFolder("m1::/repo/app")
+        runCurrent()
+        assertEquals(emptySet(), viewModel.uiState.value.closedFolders)
     }
 
     @Test

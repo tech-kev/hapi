@@ -143,11 +143,11 @@ class HomeScreenTest {
         capture("projects-expanded")
         val folder = compose.onNode(hasClickAction() and hasText("team-a/src/app", substring = true) and hasStateDescription(label(R.string.sessions_folder_expanded)))
         folder.performClick()
-        compose.onNodeWithText("Build API").assertDoesNotExist()
+        awaitRow("Build API", shown = false)
         compose.onNodeWithText("Fix Android").assertIsDisplayed()
         val other = compose.onNode(hasClickAction() and hasText("team-b/src/app", substring = true))
         other.performClick()
-        compose.onNodeWithText("Fix Android").assertDoesNotExist()
+        awaitRow("Fix Android", shown = false)
         capture("project-folded")
         other.performClick()
         sessions.sessions.value = sessions.sessions.value.map { it.copy(contentRevision = 10) }
@@ -161,7 +161,13 @@ class HomeScreenTest {
         compose.waitUntil(10_000) { compose.onAllNodesWithText("Fix Android").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Build API").assertDoesNotExist()
         compose.onNode(hasClickAction() and hasStateDescription(label(R.string.sessions_folder_collapsed))).performClick()
+        awaitRow("Build API", shown = true)
         compose.onNodeWithText("Build API").assertIsDisplayed()
+    }
+
+    /** Folds go through the ViewModel's store, which Compose idling does not track. */
+    private fun awaitRow(title: String, shown: Boolean) = compose.waitUntil(10_000) {
+        compose.onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty() == shown
     }
 
     private fun label(id: Int) = context.getString(id)

@@ -151,6 +151,8 @@ data class SessionListUiState(
      */
     val order: SessionListOrder = SessionListOrder.Default,
     val grouped: Boolean = true,
+    /** Folded project folders as [folderFoldKey]s. */
+    val closedFolders: Set<String> = emptySet(),
     /**
      * Local epoch-days that carry any session activity — the picker's
      * activity hint, derived before any list filtering (web
@@ -201,8 +203,6 @@ class SessionListViewModel(
     private val machineStore: MachineListStore,
     private val lastSeenStore: LastSeenStore,
     private val scope: CoroutineScope,
-    /** Hub scope shared by the last-seen baseline and saved Home state. */
-    internal val hubKey: String = "default",
     /** Current clock zone; resolved for every date derivation, including after resume. */
     private val zoneProvider: () -> ZoneId = ZoneId::systemDefault,
     /** Global SSE transport state (`SseEngine.connectionState(Global)`); none in tests by default. */
@@ -215,6 +215,8 @@ class SessionListViewModel(
     private val orderStore: SessionListOrderStore = InMemorySessionListOrderStore(),
     /** Hub mute settings for the folder headers (SOF-39); null hides folder mute (picker, tests). */
     private val mutes: NotificationMuteAccess? = null,
+    /** Folded project folders; Home passes the hub's persisted ones (SOF-230). */
+    private val foldStore: FolderFoldStore = InMemoryFolderFoldStore(),
 ) {
     private val mutableHubSettings = MutableStateFlow<HubSettingsResponse?>(null)
 
@@ -286,8 +288,8 @@ class SessionListViewModel(
             connectionStatus,
         ) { chrome, refreshedAt, status -> chrome.copy(lastRefreshedAt = refreshedAt, connectionStatus = status) },
         orderStore.order,
-        orderStore.grouped,
-    ) { (sessions, machines, lastSeen), inputs, chrome, order, grouped ->
+        combine(orderStore.grouped, foldStore.closed) { grouped, closed -> grouped to closed },
+    ) { (sessions, machines, lastSeen), inputs, chrome, order, (grouped, closedFolders) ->
         buildUiState(
             sessions = sessions,
             machines = machines,
@@ -302,7 +304,12 @@ class SessionListViewModel(
             statusFilter = inputs.statusFilter,
             unreadOnly = inputs.unreadOnly,
             order = order,
-        ).copy(grouped = grouped, lastRefreshedAt = chrome.lastRefreshedAt, connectionStatus = chrome.connectionStatus)
+        ).copy(
+            grouped = grouped,
+            closedFolders = closedFolders,
+            lastRefreshedAt = chrome.lastRefreshedAt,
+            connectionStatus = chrome.connectionStatus,
+        )
     }.stateIn(
         scope = scope,
         started = SharingStarted.Eagerly,
@@ -459,6 +466,11 @@ class SessionListViewModel(
     /** Web "Unread only" lens (transient). */
     fun setUnreadOnly(enabled: Boolean) {
         unreadOnly.value = enabled
+    }
+
+    /** Fold or unfold a project folder on this device; the web is not told (SOF-230). */
+    fun toggleFolder(foldKey: String) {
+        scope.launch { foldStore.toggle(foldKey) }
     }
 
     /** Persisted sort key (app-wide). */

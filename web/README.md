@@ -164,6 +164,8 @@ Optional, not a requirement for every feature or a reason to expand a bug fix.
 
 Settings → About exports and imports browser-local settings as JSON. Only keys in `SETTINGS_STORAGE_KEYS` (`src/lib/settingsTransfer.ts`) move; import replaces them and reloads.
 
+The same keys (minus `DEVICE_LOCAL_SETTINGS_KEYS`) are shared between browsers through the hub (`src/lib/settingsSync.ts`). The session list's hand-folded folders travel along under `hapi.closed-projects.v1` without being exported; the Android app takes them over and never writes them.
+
 A new `hapi*` localStorage key must be classified: in `SETTINGS_STORAGE_KEYS` if the user chose it to configure the app and it makes sense in another browser on the same hub, otherwise in `NOT_SETTINGS_KEYS` (`src/lib/settingsTransfer.test.ts`). Data, drafts, last-used values, per-session or per-path UI state, dismissals, device-bound state, credentials, and trust grants are not settings. The test fails on unclassified keys.
 
 ## Authentication

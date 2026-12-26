@@ -40,7 +40,7 @@ const NOT_SETTINGS_KEYS = new Set([
     'hapi:queued-edit-recovery',
     'hapi:message-window:v2:',
     // Transient UI state and filters
-    'hapi.closed-projects.v1:',
+    'hapi.closed-projects.v1', // shared through the hub, but not exported (settingsSync.ts)
     'hapi.open-session-groups.v1:',
     'hapi.dissolve-unconfirmed.v1:',
     'hapi-dir-scroll-',

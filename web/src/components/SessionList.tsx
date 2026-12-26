@@ -100,6 +100,7 @@ function SessionListHeaderOverflow(props: { children: ReactNode }) {
         </Popover.Root>
     )
 }
+import { closedProjectsStorageKey, parseFoldKeys } from '@/lib/closedProjects'
 import { cn } from '@/lib/utils'
 import { useTranslation } from '@/lib/use-translation'
 import { DEFAULT_SESSION_PREVIEW_LIMIT, useSessionPreviewLimit } from '@/hooks/useSessionPreviewLimit'
@@ -683,8 +684,7 @@ export function groupSessionsByDirectory(
 function readClosedProjects(storageKey: string | null): Set<string> {
     if (!storageKey) return new Set()
     try {
-        const stored: unknown = JSON.parse(localStorage.getItem(storageKey) ?? '[]')
-        return new Set(Array.isArray(stored) ? stored.filter((key): key is string => typeof key === 'string') : [])
+        return parseFoldKeys(localStorage.getItem(storageKey))
     } catch { return new Set() }
 }
 
@@ -2854,7 +2854,7 @@ export function SessionList(props: {
     )
     // Save explicit folds only, never temporary search expansion or inferred liveness.
     const identity = api?.getReadStateScope?.()
-    const foldKey = identity ? `hapi.closed-projects.v1:${identity}` : null
+    const foldKey = identity ? closedProjectsStorageKey(identity) : null
     const [foldRevision, setFoldRevision] = useState(0)
     const savedFolds = useMemo(() => readClosedProjects(foldKey), [foldKey, foldRevision])
     // Member lists start folded; only explicit opens are saved.
@@ -2915,12 +2915,16 @@ export function SessionList(props: {
     const toggleGroup = (groupKey: string, isCollapsed: boolean) => {
         if (foldKey && !ephemeralFilter) {
             const closed = readClosedProjects(foldKey)
-            if (isCollapsed) closed.delete(groupKey)
-            else closed.add(groupKey)
-            try {
-                localStorage.setItem(foldKey, JSON.stringify([...closed]))
-                setFoldRevision(n => n + 1)
-            } catch { /* in-memory override still works */ }
+            // Opening a quiet folder that was never folded by hand changes
+            // nothing here; writing anyway would upload the same list again.
+            if (closed.has(groupKey) === isCollapsed) {
+                if (isCollapsed) closed.delete(groupKey)
+                else closed.add(groupKey)
+                try {
+                    localStorage.setItem(foldKey, JSON.stringify([...closed]))
+                    setFoldRevision(n => n + 1)
+                } catch { /* in-memory override still works */ }
+            }
         }
         const setOverrides = ephemeralFilter ? setFilterCollapseOverrides : setCollapseOverrides
         setOverrides(prev => {
@@ -2929,6 +2933,26 @@ export function SessionList(props: {
             return next
         })
     }
+
+    // SOF-230: folds changed in another browser (settings sync) or tab. Only the
+    // folders that changed move; the rest keep what is on screen here.
+    useEffect(() => {
+        if (!foldKey) return
+        const onStorage = (event: StorageEvent) => {
+            if (event.key !== foldKey) return
+            const before = parseFoldKeys(event.oldValue)
+            const after = parseFoldKeys(event.newValue)
+            setFoldRevision(n => n + 1)
+            setCollapseOverrides(prev => {
+                const next = new Map(prev)
+                for (const key of after) if (!before.has(key)) next.set(key, true)
+                for (const key of before) if (!after.has(key)) next.set(key, false)
+                return next
+            })
+        }
+        window.addEventListener('storage', onStorage)
+        return () => window.removeEventListener('storage', onStorage)
+    }, [foldKey])
 
     useEffect(() => {
         if (ephemeralFilter) return

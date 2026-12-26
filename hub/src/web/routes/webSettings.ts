@@ -1,5 +1,5 @@
 import { Hono } from 'hono'
-import { UpdateWebSettingsRequestSchema, type WebSettingsResponse } from '@hapi/protocol'
+import { CLOSED_PROJECTS_SETTINGS_KEY, UpdateWebSettingsRequestSchema, type WebSettingsResponse } from '@hapi/protocol'
 import { getSettingsFile, readSettingsOrThrowCached, updateSettings, type Settings } from '../../config/settings'
 import type { WebAppEnv } from '../middleware/auth'
 
@@ -21,7 +21,13 @@ export function createWebSettingsRoutes(dataDir: string): Hono<WebAppEnv> {
     app.get('/web-settings', async (c) => {
         c.header('Cache-Control', 'no-store')
         const settings = await readSettingsOrThrowCached(getSettingsFile(dataDir))
-        return c.json(toResponse(settings))
+        const response = toResponse(settings)
+        if (c.get('namespace') !== 'default') {
+            // The owner's folder paths are not for other namespaces (SOF-230).
+            const { [CLOSED_PROJECTS_SETTINGS_KEY]: _closedProjects, ...shared } = response.settings
+            return c.json({ ...response, settings: shared })
+        }
+        return c.json(response)
     })
 
     app.put('/web-settings', async (c) => {

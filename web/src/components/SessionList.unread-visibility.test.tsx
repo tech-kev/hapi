@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
@@ -115,6 +115,35 @@ describe('SessionList unread visibility', () => {
         second.unmount()
         renderSessionList(sessions, undefined, api('b'))
         expect(screen.getByText('Busy row')).toBeInTheDocument()
+    })
+
+    it('follows folds from another browser and writes only real changes', () => {
+        const key = 'hapi.closed-projects.v1:a'
+        const folder = (path: string) => screen.getByTitle(path)
+        const receive = (newValue: string) => {
+            const oldValue = localStorage.getItem(key)
+            localStorage.setItem(key, newValue)
+            act(() => { window.dispatchEvent(new StorageEvent('storage', { key, oldValue, newValue })) })
+        }
+        renderSessionList([
+            makeSession({ id: 'busy', active: true, updatedAt: 42, metadata: { path: '/work/busy', machineId: 'm1', name: 'Busy row' } }),
+            makeSession({ id: 'quiet', updatedAt: 41, metadata: { path: '/work/quiet', name: 'Quiet row' } })
+        ], undefined, { getReadStateScope: () => 'a' } as ApiClient)
+
+        // A quiet folder is folded without having been folded by hand.
+        fireEvent.click(folder('/work/quiet'))
+        expect(folder('/work/quiet')).toHaveAttribute('aria-expanded', 'true')
+        expect(localStorage.getItem(key)).toBeNull()
+
+        receive('["m1::/work/busy"]')
+        expect(folder('/work/busy')).toHaveAttribute('aria-expanded', 'false')
+        expect(folder('/work/quiet')).toHaveAttribute('aria-expanded', 'true')
+
+        receive('[]')
+        expect(folder('/work/busy')).toHaveAttribute('aria-expanded', 'true')
+
+        fireEvent.click(folder('/work/busy'))
+        expect(localStorage.getItem(key)).toBe('["m1::/work/busy"]')
     })
 
     it('shows nothing under a collapsed project once everything is read', () => {
