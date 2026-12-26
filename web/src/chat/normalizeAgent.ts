@@ -4,6 +4,7 @@ import { AGENT_MESSAGE_PAYLOAD_TYPE, asNumber, asString, isObject } from '@hapi/
 import { getAgyTaskLogId, isClaudeChatVisibleMessage, stripAgyEchoedTaskResult } from '@hapi/protocol/messages'
 export { stripAgyEchoedTaskResult } from '@hapi/protocol/messages'
 import { parseAgentTimestampMs } from '@/chat/agentTimestamp'
+import { asBackgroundWorkRef } from '@/chat/backgroundWork'
 
 function normalizeToolResultPermissions(value: unknown): ToolResultPermission | undefined {
     if (!isObject(value)) return undefined
@@ -550,6 +551,7 @@ function normalizeUserOutput(
 
                 const permissions = normalizeToolResultPermissions(block.permissions)
 
+                const background = asBackgroundWorkRef(block.background)
                 blocks.push({
                     type: 'tool-result',
                     tool_use_id: block.tool_use_id,
@@ -557,7 +559,8 @@ function normalizeUserOutput(
                     is_error: isError,
                     uuid,
                     parentUUID,
-                    permissions
+                    permissions,
+                    ...(background ? { background } : {})
                 })
             }
         }
@@ -1372,6 +1375,7 @@ export function normalizeAgentRecord(
                 || Boolean(command.error)
             )
             const duration = command?.duration_ms
+            const background = asBackgroundWorkRef(data.background)
             const commandExecution = command ? {
                 input: Object.fromEntries(['command', 'cwd', 'command_actions', 'command_source']
                     .filter(key => command[key] !== undefined).map(key => [key, command[key]])),
@@ -1389,6 +1393,7 @@ export function normalizeAgentRecord(
                     content: data.output,
                     is_error: Boolean(data.is_error) || commandFailed,
                     ...(commandExecution ? { commandExecution } : {}),
+                    ...(background ? { background } : {}),
                     uuid,
                     parentUUID: null
                 }],

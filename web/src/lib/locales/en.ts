@@ -958,6 +958,7 @@ export default {
   'tool.trace.retry': 'Try again',
   'tool.result': 'Result',
   'tool.duration': 'Duration',
+  'tool.exitCode': 'Exit code',
   'tool.startedAt': 'Started',
   'tool.completedAt': 'Finished',
   'tool.semanticTitle.readFile': 'Read file',

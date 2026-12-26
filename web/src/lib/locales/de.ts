@@ -764,6 +764,7 @@ export default {
   'tool.trace.retry': 'Erneut versuchen',
   'tool.result': 'Ergebnis',
   'tool.duration': 'Dauer',
+  'tool.exitCode': 'Exit-Code',
   'tool.startedAt': 'Gestartet',
   'tool.completedAt': 'Beendet',
   'tool.semanticTitle.readFile': 'Datei lesen',
