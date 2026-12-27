@@ -75,6 +75,8 @@ class ClaudeRemoteLauncher extends RemoteLauncherBase {
     private steerTarget: { target: ClaudeSteerTarget; modeHash: string | null; signal: AbortSignal } | null = null;
     /** Stops one background task of the running Claude process (SOF-49). */
     private stopTask: ((taskId: string) => Promise<void>) | null = null;
+    /** Rows written to the running turn that Claude has not picked up yet. */
+    private readonly steersInFlight = new Set<string>();
 
     constructor(session: Session) {
         super(process.env.DEBUG ? session.logPath : undefined);
@@ -250,9 +252,26 @@ class ClaudeRemoteLauncher extends RemoteLauncherBase {
                 // A Hub follow-up default (not the user's Steer button) must
                 // never dismiss an approval or question the user still owes.
                 const automatic = (payload as { automatic?: unknown }).automatic === true;
+                // "Now": do not wait for the running tools to finish. They move
+                // to the background, so the turn picks the row up right away.
+                const immediate = (payload as { immediate?: unknown }).immediate === true;
                 const active = this.steerTarget;
                 if (!active || active.signal.aborted) {
                     return { steered: false, error: 'No active steerable turn' };
+                }
+                const backgroundTools = async () => {
+                    try {
+                        await active.target.backgroundTools();
+                        return { steered: true };
+                    } catch (e) {
+                        const error = e instanceof Error ? e.message : String(e);
+                        logger.debug(`[remote]: moving tools to the background failed: ${error}`);
+                        return { steered: false, error };
+                    }
+                };
+                if (immediate && this.steersInFlight.has(localId)) {
+                    permissionHandler.denyPendingForSteer();
+                    return backgroundTools();
                 }
                 const taken = session.queue.takeByLocalId(localId);
                 if (!taken) {
@@ -312,7 +331,9 @@ class ClaudeRemoteLauncher extends RemoteLauncherBase {
                     return { steered: false, error: 'Active turn changed' };
                 }
                 permissionHandler.denyPendingForSteer();
+                this.steersInFlight.add(localId);
                 void delivery.delivered.then(async (delivered) => {
+                    this.steersInFlight.delete(localId);
                     if (delivered) {
                         // Agent output preceding the pickup is already in the
                         // outgoing queue; send it first so the steered row is
@@ -343,6 +364,7 @@ class ClaudeRemoteLauncher extends RemoteLauncherBase {
                 }).catch((error) => {
                     logger.debug('[remote]: steered message settlement failed', error);
                 });
+                if (immediate) return backgroundTools();
                 return { steered: true };
             }
         );

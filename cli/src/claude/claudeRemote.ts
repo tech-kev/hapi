@@ -43,6 +43,12 @@ export interface ClaudeSteerTarget {
      * the injected user message.
      */
     steer(message: string): { delivered: Promise<boolean>; uuid: string } | null;
+    /**
+     * Moves the running tools to the background so the turn reaches its tool
+     * boundary now and picks up the steered messages. The tools keep running.
+     * Rejects when Claude refuses or the turn is over.
+     */
+    backgroundTools(): Promise<void>;
 }
 
 interface ActiveCompact {
@@ -86,6 +92,7 @@ function unidentifiedCommandResult(command: 'compact' | 'clear'): string {
 // downgrade (e.g. Yolo -> Default) would never take effect.
 const EFFORT_APPLY_TIMEOUT_MS = 5_000;
 const STOP_TASK_TIMEOUT_MS = 10_000;
+const BACKGROUND_TOOLS_TIMEOUT_MS = 10_000;
 const UNIDENTIFIED_COMMAND_RESULT_TIMEOUT_MS = 30_000;
 const COMPACT_PROGRESS_TIMEOUT_MS = 5 * 60_000;
 
@@ -267,6 +274,25 @@ export async function claudeRemote(opts: {
                 pushUserMessage(message, uuid);
                 logger.debug(`${debugPrefix} steered message pushed uuid=${uuid} length=${message.length}`);
                 return { delivered, uuid };
+            },
+            backgroundTools: async () => {
+                // Steered messages reach stdin through the prompt stream; let
+                // them go first so they are waiting at the boundary.
+                await new Promise<void>((resolve) => setImmediate(resolve));
+                if (steerTarget !== target || responseClosed || inputEnded) {
+                    throw new Error('Active turn changed');
+                }
+                let timer: ReturnType<typeof setTimeout> | undefined;
+                try {
+                    await Promise.race([
+                        response.backgroundTasks(),
+                        new Promise<never>((_, reject) => {
+                            timer = setTimeout(() => reject(new Error('timed out')), BACKGROUND_TOOLS_TIMEOUT_MS);
+                        })
+                    ]);
+                } finally {
+                    clearTimeout(timer);
+                }
             }
         };
         steerTarget = target;

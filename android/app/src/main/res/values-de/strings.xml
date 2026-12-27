@@ -383,6 +383,8 @@
     <string name="chat_queued_many">%1$d eingereihte Nachrichten</string>
     <string name="chat_queued_scheduled">Geplant für %1$s</string>
     <string name="chat_queued_steer">Einspeisen</string>
+    <string name="chat_queued_deliver_now">Sofort</string>
+    <string name="chat_queued_awaiting_agent">Warte auf Bestätigung des Agents</string>
     <string name="chat_queued_edit">Bearbeiten</string>
     <string name="chat_picker_title">Anhängen</string>
     <string name="chat_picker_photos">Fotomediathek</string>

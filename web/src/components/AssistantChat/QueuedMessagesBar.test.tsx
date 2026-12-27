@@ -109,6 +109,7 @@ function renderQueuedMessage(
     api: ApiClient | null = null,
     delivery: Partial<DecryptedMessage> = {},
     deliveryActive = canSteer,
+    canDeliverNow = false,
 ) {
     const onEdit = vi.fn()
     let currentPendingScheduleRevision = pendingScheduleRevision
@@ -128,6 +129,7 @@ function renderQueuedMessage(
                 onEdit={onEdit}
                 canSteer={canSteer}
                 deliveryActive={deliveryActive}
+                canDeliverNow={canDeliverNow}
             />
         </QueryClientProvider>
     )
@@ -146,6 +148,7 @@ function renderQueuedMessage(
                         onEdit={onEdit}
                         canSteer={canSteer}
                         deliveryActive={deliveryActive}
+                        canDeliverNow={canDeliverNow}
                     />
                 </QueryClientProvider>
             )
@@ -920,6 +923,35 @@ describe('QueuedMessagesBar steer action', () => {
     })
 })
 
+
+describe('QueuedMessagesBar "now" action', () => {
+    const deliverNow = () => screen.queryByRole('button', { name: 'queuedMessages.deliverNow' })
+    const waiting = { deliveryState: 'indeterminate', deliveryPending: true } as const
+
+    it.each([
+        ['a queued row', null, {}, true, true],
+        ['a row Claude still has to pick up', null, waiting, true, true],
+        ['an unknown outcome', null, { deliveryState: 'indeterminate' } as const, true, false],
+        ['a scheduled row', Date.now() + 60_000, {}, true, false],
+        ['a runner without support', null, waiting, false, false],
+    ])('for %s', (_name, scheduledAt, delivery, supported, offered) => {
+        renderQueuedMessage(scheduledAt, null, 0, true, null, delivery, true, supported)
+        expect(deliverNow() !== null).toBe(offered)
+    })
+
+    it('asks for immediate delivery and names a failure as such', async () => {
+        const steerMessage = vi.fn().mockResolvedValue({ status: 'failed', error: 'timed out', localId: 'local-server-message-id' })
+        renderQueuedMessage(null, null, 0, true, { steerMessage } as unknown as ApiClient, waiting, true, true)
+
+        fireEvent.click(deliverNow()!)
+
+        await waitFor(() => expect(mocks.addToast).toHaveBeenCalledWith(expect.objectContaining({
+            title: 'queuedMessages.deliverNowFailed',
+            body: 'timed out',
+        })))
+        expect(steerMessage).toHaveBeenCalledWith('session-1', 'server-message-id', { immediate: true })
+    })
+})
 
 describe('unconfirmed delivery actions', () => {
     it('shows confirmation pending without Steer or Retry while the turn owns the delivery', () => {

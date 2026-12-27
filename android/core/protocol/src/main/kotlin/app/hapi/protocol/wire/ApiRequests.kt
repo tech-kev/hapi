@@ -67,6 +67,12 @@ data class SendMessageRequest(
     val deliveryMode: String? = null,
 )
 
+/** `POST /api/sessions/:id/messages/:messageId/steer` (`SteerQueuedMessageRequestSchema`). */
+@Serializable
+data class SteerQueuedMessageRequest(
+    val immediate: Boolean,
+)
+
 /** `POST /api/sessions/:id/messages/queued-state` (`QueuedStateRequestSchema`, ≤ 1000 ids). */
 @Serializable
 data class QueuedStateRequest(

@@ -56,6 +56,8 @@ const SessionCapabilitiesSchema = z.object({
     terminal: z.boolean().optional(),
     /** Claude runner keeps an automatic steer queued while a decision is open. */
     automaticSteer: z.boolean().optional(),
+    /** Runner can move running tools to the background so a steered message is read right away. */
+    immediateSteer: z.boolean().optional(),
     conversationHistory: ConversationHistoryCapabilitiesSchema.optional()
 })
 

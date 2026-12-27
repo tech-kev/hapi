@@ -62,6 +62,32 @@ describe('SyncEngine.steerQueuedMessage', () => {
         }
     })
 
+    it.each([
+        ['queued', true, 'steered'],
+        ['dispatching', true, 'steered'],
+        ['indeterminate', true, 'failed'],
+        ['queued', false, 'failed']
+    ] as const)('delivers a %s row immediately (runner support %s): %s', async (state, supported, status) => {
+        const { store, engine } = createEngine()
+        const steer = spyOn(RpcGateway.prototype, 'steerQueuedMessage').mockResolvedValue({ steered: true })
+        try {
+            const session = engine.getOrCreateSession(
+                'steer-immediate',
+                { path: '/tmp/project', host: 'localhost', flavor: 'claude', capabilities: { immediateSteer: supported } },
+                { requests: {}, completedRequests: {} }, 'default'
+            )
+            const message = store.messages.addMessage(session.id, { text: 'now' }, 'now-local')
+            if (state !== 'queued') store.messages.setMessagesDeliveryState(session.id, ['now-local'], state)
+
+            expect(await engine.steerQueuedMessage(session.id, message.id, { immediate: true })).toMatchObject({ status })
+            if (status === 'steered') expect(steer).toHaveBeenCalledWith(session.id, 'now-local', { immediate: true })
+            else expect(steer).not.toHaveBeenCalled()
+        } finally {
+            steer.mockRestore()
+            engine.stop()
+        }
+    })
+
     it.each(['queued', 'dispatching', 'indeterminate'] as const)('does not infer invocation from a failed RPC while the row is %s', async (state) => {
         const { store, engine } = createEngine()
         const session = engine.getOrCreateSession(

@@ -111,7 +111,7 @@ internal class AutomationApi : ChatSessionApi {
     override suspend fun sendMessage(sessionId: String, message: SendMessageRequest) = unused()
     override suspend fun cancelMessage(sessionId: String, messageId: String): CancelMessageResponse = unused()
     override suspend fun retryIndeterminateMessage(sessionId: String, messageId: String): RetryIndeterminateMessageResponse = unused()
-    override suspend fun steerMessage(sessionId: String, messageId: String): SteerQueuedMessageResponse = unused()
+    override suspend fun steerMessage(sessionId: String, messageId: String, immediate: Boolean): SteerQueuedMessageResponse = unused()
     override suspend fun abortSession(sessionId: String) = unused()
     override suspend fun getFeatures(): FeaturesResponse = unused()
     override suspend fun getHubSettings(): HubSettingsResponse = unused()

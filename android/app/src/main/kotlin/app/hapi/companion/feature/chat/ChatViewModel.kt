@@ -304,6 +304,10 @@ data class QueuedRowUi(
     val canSteer: Boolean,
     /** Native delivery outcome is unknown; show explicit retry instead of normal Steer. */
     val indeterminate: Boolean = false,
+    /** Written to the running turn; the agent has not picked it up yet. */
+    val awaitingAgent: Boolean = false,
+    /** "Now" offered: running tools move to the background so the agent reads the message right away. */
+    val canDeliverNow: Boolean = false,
 )
 
 /** Session config sheet model (M3b switching). */
@@ -976,7 +980,7 @@ class ChatViewModel(
         .filterNotNull()
         .flatMapLatest { store ->
             combine(store.state, queuedOpPending, sessionStateFlow()) { window, opPending, session ->
-                buildQueuedRows(window, opPending, session.thinking)
+                buildQueuedRows(window, opPending, session.thinking, session.canDeliverNow)
             }
         }
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
@@ -2831,14 +2835,19 @@ class ChatViewModel(
      * `messages-consumed` event settles the row (web `useSteerQueuedMessage`);
      * an `invoked` answer reconciles a missed consume.
      */
-    fun steerQueuedMessage(messageId: String) {
+    fun steerQueuedMessage(messageId: String) = steerQueuedRow(messageId, immediate = false)
+
+    /** "Now": like Steer, but the running tools move to the background instead of being waited for. */
+    fun deliverQueuedMessageNow(messageId: String) = steerQueuedRow(messageId, immediate = true)
+
+    private fun steerQueuedRow(messageId: String, immediate: Boolean) {
         scope.launch {
             val store = awaitWindowStore()
             val row = store.state.value.messages.firstOrNull { it.id == messageId } ?: return@launch
             if (!canActOnQueuedRow(row) || row.wire.scheduledAt != null) return@launch
             if (!queuedOpPending.compareAndSet(expect = false, update = true)) return@launch
             try {
-                val response = api.steerMessage(sessionId, messageId)
+                val response = api.steerMessage(sessionId, messageId, immediate)
                 when (response.status) {
                     "failed" -> _events.tryEmit(
                         ChatEvent.Notice(ChatNotice.SteerFailed(response.error)),
@@ -2883,6 +2892,7 @@ class ChatViewModel(
         window: MessageWindowState,
         opPending: Boolean,
         thinking: Boolean,
+        deliverNowSupported: Boolean,
     ): List<QueuedRowUi> {
         val queued = window.messages.filter { it.isQueuedForInvocation }
         // Web `sortQueuedMessages`: immediate first (submission order), then
@@ -2894,7 +2904,10 @@ class ChatViewModel(
         return sorted.map { row ->
             val preview = queuedPreview(row)
             val hasServerEcho = row.localId == null || row.id != row.localId
-            val canAct = hasServerEcho && !opPending
+            val awaitingAgent = thinking && row.status == MessageStatus.Indeterminate && row.wire.deliveryPending
+            val indeterminate = row.status == MessageStatus.Indeterminate && !awaitingAgent
+            // The hub cannot cancel a row the turn already holds (web `deliveryPending`).
+            val canAct = hasServerEcho && !opPending && !awaitingAgent
             QueuedRowUi(
                 id = row.id,
                 localId = row.localId,
@@ -2904,7 +2917,10 @@ class ChatViewModel(
                 canAct = canAct,
                 canSteer = canAct && thinking && row.wire.scheduledAt == null
                     && row.status != MessageStatus.Indeterminate,
-                indeterminate = row.status == MessageStatus.Indeterminate,
+                indeterminate = indeterminate,
+                awaitingAgent = awaitingAgent,
+                canDeliverNow = deliverNowSupported && hasServerEcho && !opPending && thinking
+                    && row.wire.scheduledAt == null && !indeterminate,
             )
         }
     }
@@ -3288,7 +3304,7 @@ class ChatViewModel(
         currentDetail()?.metadata?.flavor
             ?: sessionStore.sessions.value.firstOrNull { it.id == sessionId }?.metadata?.flavor
 
-    private class SessionLiveState(val active: Boolean, val thinking: Boolean)
+    private class SessionLiveState(val active: Boolean, val thinking: Boolean, val canDeliverNow: Boolean = false)
 
     private fun currentSessionState(): SessionLiveState {
         val detail = currentDetail()
@@ -3304,6 +3320,7 @@ class ChatViewModel(
         SessionLiveState(
             active = detail?.active ?: summary?.active ?: false,
             thinking = detail?.thinking ?: summary?.thinking ?: false,
+            canDeliverNow = detail?.metadata?.capabilities?.immediateSteer == true && !terminalControlled(detail),
         )
     }
 

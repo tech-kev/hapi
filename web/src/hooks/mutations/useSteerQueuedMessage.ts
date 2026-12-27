@@ -7,6 +7,8 @@ import { useToast } from '@/lib/toast-context'
 type SteerQueuedMessageInput = {
     sessionId: string
     messageId: string
+    /** "Now": running tools move to the background, the agent reads the message right away. */
+    immediate?: boolean
 }
 
 /**
@@ -28,12 +30,14 @@ export function useSteerQueuedMessage(api: ApiClient | null) {
             if (!api) {
                 throw new Error('API unavailable')
             }
-            return api.steerMessage(input.sessionId, input.messageId)
+            return input.immediate
+                ? api.steerMessage(input.sessionId, input.messageId, { immediate: true })
+                : api.steerMessage(input.sessionId, input.messageId)
         },
         onSuccess: async (result, input) => {
             if (result.status === 'failed') {
                 addToast({
-                    title: t('queuedMessages.steerFailed'),
+                    title: t(input.immediate ? 'queuedMessages.deliverNowFailed' : 'queuedMessages.steerFailed'),
                     body: result.error ?? '',
                     sessionId: input.sessionId,
                     url: window.location.href,
@@ -80,7 +84,7 @@ export function useSteerQueuedMessage(api: ApiClient | null) {
         },
         onError: (error, input) => {
             addToast({
-                title: t('queuedMessages.steerFailed'),
+                title: t(input.immediate ? 'queuedMessages.deliverNowFailed' : 'queuedMessages.steerFailed'),
                 body: error instanceof Error ? error.message : '',
                 sessionId: input.sessionId,
                 url: window.location.href,

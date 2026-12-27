@@ -137,7 +137,7 @@ private class LiveTurnApi : ChatSessionApi {
     override suspend fun cancelMessage(sessionId: String, messageId: String) = CancelMessageResponse(status = "cancelled")
     override suspend fun retryIndeterminateMessage(sessionId: String, messageId: String) =
         RetryIndeterminateMessageResponse(status = "retried", localId = messageId)
-    override suspend fun steerMessage(sessionId: String, messageId: String) = SteerQueuedMessageResponse(status = "steered")
+    override suspend fun steerMessage(sessionId: String, messageId: String, immediate: Boolean) = SteerQueuedMessageResponse(status = "steered")
     override suspend fun getFeatures() = FeaturesResponse()
     override suspend fun getHubSettings() = HubSettingsResponse()
     override suspend fun setSessionTranslateInput(sessionId: String, enabled: Boolean) {}

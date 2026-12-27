@@ -40,6 +40,8 @@ data class DecryptedMessage(
     val invokedAt: OptionalField<Long?> = OptionalField.Absent,
     val scheduledAt: Long? = null,
     val deliveryState: String? = null,
+    /** With an indeterminate [deliveryState]: written to the running turn, the agent has not picked it up yet. */
+    val deliveryPending: Boolean = false,
     val contentRevision: Long? = null,
 ) {
     /** `invokedAt` collapsed to a plain value (both absent and `null` → null). */
@@ -74,6 +76,7 @@ internal object DecryptedMessageSerializer : KSerializer<DecryptedMessage> {
             },
             scheduledAt = obj["scheduledAt"].longOrNull,
             deliveryState = obj["deliveryState"].stringOrNull,
+            deliveryPending = obj["deliveryPending"] == JsonPrimitive(true),
         )
     }
 
@@ -92,6 +95,7 @@ internal object DecryptedMessageSerializer : KSerializer<DecryptedMessage> {
             }
             value.scheduledAt?.let { put("scheduledAt", JsonPrimitive(it)) }
             value.deliveryState?.let { put("deliveryState", JsonPrimitive(it)) }
+            if (value.deliveryPending) put("deliveryPending", JsonPrimitive(true))
         })
     }
 }

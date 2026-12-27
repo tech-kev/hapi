@@ -13,6 +13,7 @@ const harness = vi.hoisted(() => ({
     endTurn: null as (() => void) | null,
     signal: null as AbortSignal | null,
     denyPendingForSteer: vi.fn(),
+    backgroundTools: vi.fn(async () => {}),
     pendingDecision: false
 }))
 
@@ -23,6 +24,7 @@ vi.mock('./claudeRemote', () => ({
         harness.signal = opts.signal
         let open = true
         opts.onSteerTargetChange({
+            backgroundTools: harness.backgroundTools,
             steer: (message: string) => {
                 if (!open) return null
                 const uuid = `steer-uuid-${harness.steered.length + 1}`
@@ -137,8 +139,8 @@ async function startTurn() {
     queue.push('Run the tests', DEFAULT_MODE, 'first')
     const launched = claudeRemoteLauncher(session as any)
     await vi.waitFor(() => expect(client.agentState().steeringActive).toBe(true))
-    const steer = (localId: string, automatic?: boolean) =>
-        client.rpcHandlers.get(RPC_METHODS.SteerQueuedMessage)!({ localId, automatic })
+    const steer = (localId: string, automatic?: boolean, immediate?: boolean) =>
+        client.rpcHandlers.get(RPC_METHODS.SteerQueuedMessage)!({ localId, automatic, immediate })
     const stop = async () => {
         client.rpcHandlers.get(RPC_METHODS.Switch)?.()
         await launched
@@ -155,7 +157,58 @@ describe('claudeRemoteLauncher steer', () => {
         harness.endTurn = null
         harness.signal = null
         harness.denyPendingForSteer.mockClear()
+        harness.backgroundTools.mockReset()
+        harness.backgroundTools.mockImplementation(async () => {})
         harness.pendingDecision = false
+    })
+
+    it('steers a queued row and moves the running tools to the background on "now"', async () => {
+        const { queue, steer, stop } = await startTurn()
+        try {
+            queue.push('Look at this first', DEFAULT_MODE, 'now-1')
+
+            await expect(steer('now-1', undefined, true)).resolves.toEqual({ steered: true })
+            expect(harness.steered).toEqual(['Look at this first'])
+            expect(harness.backgroundTools).toHaveBeenCalledOnce()
+        } finally {
+            await stop()
+        }
+    })
+
+    it('does not write a row again that already waits for Claude, and leaves plain steers alone', async () => {
+        const { queue, steer, stop } = await startTurn()
+        try {
+            queue.push('Look at this first', DEFAULT_MODE, 'now-2')
+            await expect(steer('now-2', true)).resolves.toEqual({ steered: true })
+            expect(harness.backgroundTools).not.toHaveBeenCalled()
+
+            await expect(steer('now-2', undefined, true)).resolves.toEqual({ steered: true })
+            expect(harness.steered).toEqual(['Look at this first'])
+            expect(harness.backgroundTools).toHaveBeenCalledOnce()
+
+            // Picked up: nothing left to speed up.
+            harness.deliveries[0]!(true)
+            await vi.waitFor(async () => {
+                await expect(steer('now-2', undefined, true)).resolves.toEqual({ steered: false, error: 'Message not in queue' })
+            })
+            expect(harness.steered).toHaveLength(1)
+        } finally {
+            await stop()
+        }
+    })
+
+    it('reports when Claude refuses to move the tools, the message stays delivered', async () => {
+        const { client, queue, steer, stop } = await startTurn()
+        try {
+            harness.backgroundTools.mockRejectedValue(new Error('Unsupported control request'))
+            queue.push('Look at this first', DEFAULT_MODE, 'now-3')
+
+            await expect(steer('now-3', undefined, true)).resolves.toEqual({ steered: false, error: 'Unsupported control request' })
+            harness.deliveries[0]!(true)
+            await vi.waitFor(() => expect(client.emitMessagesConsumed).toHaveBeenCalledWith(['now-3'], { steered: true }))
+        } finally {
+            await stop()
+        }
     })
 
     it('writes the queued row into the running turn and acks it once Claude picks it up', async () => {

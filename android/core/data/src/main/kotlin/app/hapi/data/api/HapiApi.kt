@@ -74,6 +74,7 @@ import app.hapi.protocol.wire.SlashCommandsResponse
 import app.hapi.protocol.wire.SpawnResponse
 import app.hapi.protocol.wire.SpawnSessionRequest
 import app.hapi.protocol.wire.SqliteStorageUsageResponse
+import app.hapi.protocol.wire.SteerQueuedMessageRequest
 import app.hapi.protocol.wire.SteerQueuedMessageResponse
 import app.hapi.protocol.wire.UnregisterDeviceRequest
 import app.hapi.protocol.wire.UpdateSessionSummaryRequest
@@ -511,8 +512,12 @@ class HapiApi internal constructor(
         request("POST", url("api", "sessions", sessionId, "messages", messageId, "retry").build(), EMPTY_JSON)
 
     /** `POST /api/sessions/:id/messages/:messageId/steer`. */
-    override suspend fun steerMessage(sessionId: String, messageId: String): SteerQueuedMessageResponse =
-        request("POST", url("api", "sessions", sessionId, "messages", messageId, "steer").build(), EMPTY_JSON)
+    override suspend fun steerMessage(sessionId: String, messageId: String, immediate: Boolean): SteerQueuedMessageResponse =
+        request(
+            "POST",
+            url("api", "sessions", sessionId, "messages", messageId, "steer").build(),
+            if (immediate) SteerQueuedMessageRequest(immediate = true).toJsonBody() else EMPTY_JSON,
+        )
 
     /** `POST /api/sessions/:id/messages/queued-state` — resync optimistic sends after reconnect. */
     override suspend fun getQueuedState(sessionId: String, localIds: List<String>): QueuedStateResponse =

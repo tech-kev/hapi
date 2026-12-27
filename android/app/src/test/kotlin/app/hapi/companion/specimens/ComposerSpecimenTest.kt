@@ -83,12 +83,13 @@ class ComposerSpecimenTest {
                 rows = listOf(
                     QueuedRowUi("m1", "l1", "Also add tests for the pagination edge cases", emptyList(), null, canAct = true, canSteer = true),
                     QueuedRowUi("l2", "l2", "Waiting for the server echo before acting on this row", emptyList(), null, canAct = false, canSteer = false),
+                    QueuedRowUi("m4", "l4", "Look at this first", emptyList(), null, canAct = false, canSteer = false, awaitingAgent = true, canDeliverNow = true),
                     QueuedRowUi(
                         "m3", "l3", "Ship it", listOf("notes.txt"),
                         scheduledAt = System.currentTimeMillis() + 3_600_000, canAct = true, canSteer = false,
                     ),
                 ),
-                onSteer = {}, onRetry = {}, onEdit = {}, onCancel = {},
+                onSteer = {}, onDeliverNow = {}, onRetry = {}, onEdit = {}, onCancel = {},
             )
             Composer(ComposerUiState(text = "", isSending = false, canSteer = true))
         }

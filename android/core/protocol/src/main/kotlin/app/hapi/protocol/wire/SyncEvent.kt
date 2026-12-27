@@ -110,6 +110,8 @@ sealed interface SyncEvent {
         override val namespace: String? = null,
         val sessionId: String,
         val localIds: List<String>,
+        /** Still awaiting the agent's confirmation, not an unknown outcome. */
+        val dispatching: Boolean = false,
     ) : SyncEvent
 
     @Serializable

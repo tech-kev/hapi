@@ -11,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -27,6 +28,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -59,7 +61,8 @@ import app.hapi.companion.ui.theme.hapi
  * Queued (uninvoked) sends stacked above the composer — the Compose twin of
  * `QueuedMessagesBar.tsx`, styled like iOS `QueuedMessagesBarView`: one card
  * inset from the composer, one line per message. Steer (while a turn is
- * active) or Retry (unknown delivery) and Cancel are icon actions; tapping a
+ * active) or Retry (unknown delivery) and Cancel are icon actions, "Now" is a
+ * text button that also shows while the agent still has to pick the row up; tapping a
  * row edits it (cancel + prefill the composer); long-press lists every action
  * by name. Rows without a server echo yet (`id == localId`) keep their actions
  * disabled until the SSE echo lands.
@@ -68,6 +71,7 @@ import app.hapi.companion.ui.theme.hapi
 fun QueuedMessagesBar(
     rows: List<QueuedRowUi>,
     onSteer: (messageId: String) -> Unit,
+    onDeliverNow: (messageId: String) -> Unit,
     onRetry: (messageId: String) -> Unit,
     onEdit: (messageId: String) -> Unit,
     onCancel: (messageId: String) -> Unit,
@@ -104,7 +108,7 @@ fun QueuedMessagesBar(
                     AnimatedVisibility(visibleState = visible, enter = fadeIn() + expandVertically()) {
                         Column {
                             if (index > 0) HorizontalDivider(color = MaterialTheme.hapi.divider, modifier = Modifier.padding(start = 40.dp))
-                            QueuedRow(row, onSteer, onRetry, onEdit, onCancel)
+                            QueuedRow(row, onSteer, onDeliverNow, onRetry, onEdit, onCancel)
                         }
                     }
                 }
@@ -118,6 +122,7 @@ fun QueuedMessagesBar(
 private fun QueuedRow(
     row: QueuedRowUi,
     onSteer: (String) -> Unit,
+    onDeliverNow: (String) -> Unit,
     onRetry: (String) -> Unit,
     onEdit: (String) -> Unit,
     onCancel: (String) -> Unit,
@@ -164,6 +169,13 @@ private fun QueuedRow(
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
+                if (row.awaitingAgent) {
+                    Text(
+                        text = stringResource(R.string.chat_queued_awaiting_agent),
+                        style = HapiTypography.caption,
+                        color = secondary,
+                    )
+                }
                 row.scheduledAt?.let { scheduledAt ->
                     Text(
                         text = stringResource(
@@ -176,6 +188,12 @@ private fun QueuedRow(
                         color = secondary,
                     )
                 }
+            }
+            if (row.canDeliverNow) {
+                TextButton(
+                    onClick = { onDeliverNow(row.id) },
+                    contentPadding = PaddingValues(horizontal = 8.dp),
+                ) { Text(stringResource(R.string.chat_queued_deliver_now)) }
             }
             if (row.indeterminate) {
                 QueuedIconAction(R.drawable.ic_sym_refresh, stringResource(R.string.chat_retry), row.canAct) { onRetry(row.id) }
@@ -274,7 +292,7 @@ private fun QueuedMessagesBarPreview() {
                         canAct = true, canSteer = false,
                     ),
                 ),
-                onSteer = {}, onRetry = {}, onEdit = {}, onCancel = {},
+                onSteer = {}, onDeliverNow = {}, onRetry = {}, onEdit = {}, onCancel = {},
             )
         }
     }

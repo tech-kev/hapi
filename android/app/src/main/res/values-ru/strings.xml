@@ -383,6 +383,8 @@
     <string name="chat_queued_many">Сообщений в очереди: %1$d</string>
     <string name="chat_queued_scheduled">Запланировано на %1$s</string>
     <string name="chat_queued_steer">Направить</string>
+    <string name="chat_queued_deliver_now">Сейчас</string>
+    <string name="chat_queued_awaiting_agent">Ожидание подтверждения агента</string>
     <string name="chat_queued_edit">Изменить</string>
     <string name="chat_picker_title">Прикрепить</string>
     <string name="chat_picker_photos">Галерея</string>

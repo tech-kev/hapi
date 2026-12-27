@@ -17,6 +17,7 @@ import {
     type SetPermissionModeRequest,
     type ApplyFlagSettingsRequest,
     type StopTaskRequest,
+    type BackgroundTasksRequest,
     type SDKControlResponse,
     type CanCallToolCallback,
     type CanUseToolControlRequest,
@@ -268,6 +269,22 @@ export class Query implements AsyncIterableIterator<SDKMessage> {
             subtype: 'stop_task',
             task_id: taskId
         } as StopTaskRequest, this.childStdin)
+    }
+
+    /**
+     * Move what the turn is waiting on (shells, subagents) to the background,
+     * like Ctrl+B in the TUI. Nothing is stopped; the turn reaches its next
+     * tool boundary and takes in the messages waiting there. Unlike
+     * `interrupt` with `send_now`, which kills a running shell command.
+     */
+    async backgroundTasks(): Promise<void> {
+        if (!this.childStdin) {
+            throw new Error('backgroundTasks requires --input-format stream-json')
+        }
+
+        await this.request({
+            subtype: 'background_tasks'
+        } as BackgroundTasksRequest, this.childStdin)
     }
 
     /**

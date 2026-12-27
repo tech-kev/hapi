@@ -1,5 +1,5 @@
 import { Hono } from 'hono'
-import { MessageContextQuerySchema, MessagesQuerySchema, QueuedStateRequestSchema, SendMessageRequestSchema } from '@hapi/protocol'
+import { MessageContextQuerySchema, MessagesQuerySchema, QueuedStateRequestSchema, SendMessageRequestSchema, SteerQueuedMessageRequestSchema } from '@hapi/protocol'
 import type { SyncEngine } from '../../sync/syncEngine'
 import type { WebAppEnv } from '../middleware/auth'
 import { requireSessionFromParam, requireSyncEngine } from './guards'
@@ -98,7 +98,16 @@ export function createMessagesRoutes(getSyncEngine: () => SyncEngine | null): Ho
         const sessionId = sessionResult.sessionId
         const messageId = c.req.param('messageId')
 
-        const result = await engine.steerQueuedMessage(sessionId, messageId)
+        // The body is optional: a plain steer sends none.
+        const body: unknown = await c.req.json().catch(() => null)
+        const parsed = SteerQueuedMessageRequestSchema.safeParse(body ?? {})
+        if (!parsed.success) {
+            return c.json({ error: 'Invalid body', issues: parsed.error.flatten() }, 400)
+        }
+
+        const result = await (parsed.data.immediate
+            ? engine.steerQueuedMessage(sessionId, messageId, { immediate: true })
+            : engine.steerQueuedMessage(sessionId, messageId))
         return c.json(result)
     })
 

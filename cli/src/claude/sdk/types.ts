@@ -164,6 +164,11 @@ export interface StopTaskRequest extends ControlRequest {
     task_id: string
 }
 
+/** Move every running foreground tool (shells, subagents) to the background. */
+export interface BackgroundTasksRequest extends ControlRequest {
+    subtype: 'background_tasks'
+}
+
 export interface CanUseToolRequest extends ControlRequest {
     subtype: 'can_use_tool'
     tool_name: string

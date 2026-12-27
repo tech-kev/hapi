@@ -1132,10 +1132,11 @@ export class ApiClient {
         return response as CancelMessageResponse
     }
 
-    async steerMessage(sessionId: string, messageId: string): Promise<SteerQueuedMessageResponse> {
+    /** `immediate` moves the running tools to the background so the agent reads the message now. */
+    async steerMessage(sessionId: string, messageId: string, options?: { immediate?: boolean }): Promise<SteerQueuedMessageResponse> {
         const response = await this.request(
             `/api/sessions/${encodeURIComponent(sessionId)}/messages/${encodeURIComponent(messageId)}/steer`,
-            { method: 'POST' }
+            { method: 'POST', ...(options?.immediate ? { body: JSON.stringify({ immediate: true }) } : {}) }
         )
         return response as SteerQueuedMessageResponse
     }

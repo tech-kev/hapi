@@ -24,6 +24,8 @@ function createFakeClaude() {
     const outbox: Array<SDKMessage | Error | null> = [];
     let wake: (() => void) | null = null;
     let options: Record<string, unknown> | null = null;
+    /** stdin length seen by each background_tasks request. */
+    const backgroundRequests: number[] = [];
     const emit = (message: SDKMessage | Error | null) => {
         outbox.push(message);
         wake?.();
@@ -49,11 +51,13 @@ function createFakeClaude() {
                 }
             },
             setPermissionMode: async () => {},
-            getContextUsage: async () => ({})
+            getContextUsage: async () => ({}),
+            backgroundTasks: async () => { backgroundRequests.push(stdin.length); }
         };
     };
     return {
         stdin,
+        backgroundRequests,
         emit,
         query,
         options: () => options,
@@ -130,6 +134,26 @@ describe('claudeRemote steering', () => {
     afterEach(() => {
         restore?.();
         restore = null;
+    });
+
+    it('moves running tools to the background only after the steered message is written', async () => {
+        const remote = await startRemote();
+        restore = remote.restore;
+        const { fake } = remote;
+        const target = remote.currentTarget()!;
+
+        target.steer('Look at this first');
+        await target.backgroundTools();
+        expect(fake.backgroundRequests).toEqual([2]);
+
+        fake.replay(fake.stdin[0]!);
+        fake.replay(fake.stdin[1]!);
+        fake.result();
+        await waitFor(() => remote.currentTarget() === null);
+        await expect(target.backgroundTools()).rejects.toThrow('Active turn changed');
+        expect(fake.backgroundRequests).toHaveLength(1);
+        fake.close();
+        await remote.run;
     });
 
     it('injects a steered message into the running turn and acks it by its echo', async () => {

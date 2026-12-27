@@ -1044,6 +1044,13 @@ export const QueuedStateRequestSchema = z.object({
 
 export type QueuedStateRequest = z.infer<typeof QueuedStateRequestSchema>
 
+export const SteerQueuedMessageRequestSchema = z.object({
+    /** Move the running tools to the background so the agent reads the message now. */
+    immediate: z.boolean().optional()
+})
+
+export type SteerQueuedMessageRequest = z.infer<typeof SteerQueuedMessageRequestSchema>
+
 export type QueuedStateResponse = {
     queuedLocalIds: string[]
     indeterminateLocalIds?: string[]

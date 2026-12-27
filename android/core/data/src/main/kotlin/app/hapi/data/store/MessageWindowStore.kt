@@ -584,7 +584,7 @@ class MessageWindowStore(
         when (event) {
             is SyncEvent.MessageReceived -> ingestSseMessages(listOf(event.message.asWindowMessage()))
             is SyncEvent.MessagesConsumed -> markConsumed(event.localIds, event.invokedAt)
-            is SyncEvent.MessagesIndeterminate -> markIndeterminate(event.localIds)
+            is SyncEvent.MessagesIndeterminate -> markIndeterminate(event.localIds, event.dispatching)
             is SyncEvent.MessagesRequeued -> markRequeued(event.localIds)
             is SyncEvent.MessageCancelled -> removeMessage(event.messageId)
             is SyncEvent.MessagesInvalidated -> {
@@ -626,8 +626,8 @@ class MessageWindowStore(
         persist()
     }
 
-    suspend fun markIndeterminate(localIds: List<String>) {
-        update { MessageWindowLogic.markIndeterminate(it, localIds) }
+    suspend fun markIndeterminate(localIds: List<String>, dispatching: Boolean = false) {
+        update { MessageWindowLogic.markIndeterminate(it, localIds, dispatching) }
         persist()
     }
 
@@ -741,11 +741,13 @@ class MessageWindowStore(
         if (candidateLocalIds.isEmpty()) return
         val queuedLocalIds = mutableListOf<String>()
         val indeterminateLocalIds = mutableListOf<String>()
+        val dispatchingLocalIds = mutableSetOf<String>()
         val invokedLocalMessages = mutableListOf<Pair<String, Long>>()
         candidateLocalIds.chunked(QUEUED_STATE_BATCH_SIZE).forEach { batch ->
             val response = api.getQueuedState(sessionId, batch)
             queuedLocalIds += response.queuedLocalIds
             indeterminateLocalIds += response.indeterminateLocalIds
+            dispatchingLocalIds += response.dispatchingLocalIds
             invokedLocalMessages += response.invokedLocalMessages.map { it.localId to it.invokedAt }
         }
         val invokedByTimestamp = LinkedHashMap<Long, MutableList<String>>()
@@ -755,7 +757,8 @@ class MessageWindowStore(
         for ((invokedAt, localIds) in invokedByTimestamp) {
             markConsumed(localIds, invokedAt)
         }
-        markIndeterminate(indeterminateLocalIds)
+        markIndeterminate(indeterminateLocalIds.filter { it !in dispatchingLocalIds })
+        markIndeterminate(indeterminateLocalIds.filter { it in dispatchingLocalIds }, dispatching = true)
         reconcileQueuedLocalIds(candidateLocalIds, queuedLocalIds + indeterminateLocalIds)
     }
 

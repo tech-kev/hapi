@@ -31,7 +31,7 @@ function createApp(opts: {
         indeterminateLocalIds: string[]
         invokedLocalMessages: Array<{ localId: string; invokedAt: number }>
     }
-    steerQueuedMessage?: (sessionId: string, messageId: string) => Promise<unknown>
+    steerQueuedMessage?: (sessionId: string, messageId: string, options?: { immediate?: boolean }) => Promise<unknown>
 }) {
     const sentMessages: Array<{ sessionId: string; payload: unknown }> = []
     const queuedStateCalls: Array<{ sessionId: string; localIds: string[] }> = []
@@ -608,6 +608,26 @@ describe('POST /api/sessions/:id/messages/:messageId/steer', () => {
         expect(response.status).toBe(200)
         expect(calls).toEqual([{ sessionId: 'session-1', messageId: 'msg-1' }])
         expect(await response.json()).toEqual({ status: 'steered', localId: 'local-1' })
+    })
+
+    it('passes an immediate delivery on and rejects a malformed body', async () => {
+        const options: unknown[] = []
+        const { app } = createApp({
+            steerQueuedMessage: async (_sessionId: string, _messageId: string, opts?: { immediate?: boolean }) => {
+                options.push(opts)
+                return { status: 'steered', localId: 'local-1' }
+            }
+        })
+        const post = (body: unknown) => app.request('/api/sessions/session-1/messages/msg-1/steer', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(body)
+        })
+
+        expect((await post({ immediate: true })).status).toBe(200)
+        expect((await post({})).status).toBe(200)
+        expect((await post({ immediate: 'yes' })).status).toBe(400)
+        expect(options).toEqual([{ immediate: true }, undefined])
     })
 
     it('rejects inactive sessions', async () => {

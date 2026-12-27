@@ -190,6 +190,7 @@ private class RecordingChatApi : ChatSessionApi {
     /** Hold cancel round-trips open to interleave schedule picks mid-edit. */
     var cancelGate: CompletableDeferred<Unit>? = null
 
+    val immediateSteers = mutableListOf<String>()
     var steerResult: SteerQueuedMessageResponse = SteerQueuedMessageResponse(status = "steered")
     val steerCalls = MutableStateFlow<List<String>>(emptyList())
 
@@ -242,7 +243,8 @@ private class RecordingChatApi : ChatSessionApi {
     override suspend fun retryIndeterminateMessage(sessionId: String, messageId: String): RetryIndeterminateMessageResponse =
         RetryIndeterminateMessageResponse(status = "retried", localId = messageId)
 
-    override suspend fun steerMessage(sessionId: String, messageId: String): SteerQueuedMessageResponse {
+    override suspend fun steerMessage(sessionId: String, messageId: String, immediate: Boolean): SteerQueuedMessageResponse {
+        if (immediate) immediateSteers += messageId
         steerCalls.value = steerCalls.value + messageId
         return steerResult
     }
@@ -1196,6 +1198,35 @@ class ChatViewModelInteractionTest {
         }.messages.single { it.localId == "l-2" }
         assertNotNull(row)
         assertEquals(listOf("srv-2"), harness.api.steerCalls.value)
+    }
+
+    @Test
+    fun `a row awaiting the agent offers only immediate delivery`() = runTest {
+        val session = detail(thinking = true)
+        val harness = InteractionHarness(
+            this,
+            session.copy(metadata = session.metadata!!.copy(capabilities = SessionCapabilities(immediateSteer = true))),
+        )
+        harness.viewModel.start()
+        val window = harness.window()
+        window.ingestSseMessages(
+            listOf(app.hapi.protocol.window.WindowMessage(queuedServerRow("srv-9", "l-9", "look first"))),
+        )
+        window.markIndeterminate(listOf("l-9"), dispatching = true)
+
+        val row = harness.viewModel.queuedRows.first { rows -> rows.any { it.awaitingAgent && it.canDeliverNow } }.single()
+        assertFalse(row.canAct)
+        assertFalse(row.canSteer)
+        assertFalse(row.indeterminate)
+
+        harness.viewModel.deliverQueuedMessageNow("srv-9")
+        harness.api.steerCalls.first { it.isNotEmpty() }
+        assertEquals(listOf("srv-9"), harness.api.immediateSteers.toList())
+
+        // An unknown outcome needs the explicit retry instead.
+        window.markIndeterminate(listOf("l-9"))
+        val unknown = harness.viewModel.queuedRows.first { rows -> rows.any { it.indeterminate } }.single()
+        assertFalse(unknown.canDeliverNow)
     }
 
     @Test

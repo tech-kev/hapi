@@ -94,8 +94,11 @@ interface ChatSessionApi : MessagesApi, AttachmentUploadApi {
     /** `POST /api/sessions/:id/messages/:messageId/retry` — explicit unknown-delivery retry. */
     suspend fun retryIndeterminateMessage(sessionId: String, messageId: String): RetryIndeterminateMessageResponse
 
-    /** `POST /api/sessions/:id/messages/:messageId/steer` — `steered`/`invoked`/`failed`. */
-    suspend fun steerMessage(sessionId: String, messageId: String): SteerQueuedMessageResponse
+    /**
+     * `POST /api/sessions/:id/messages/:messageId/steer` — `steered`/`invoked`/`failed`.
+     * [immediate] moves the running tools to the background so the agent reads the message now.
+     */
+    suspend fun steerMessage(sessionId: String, messageId: String, immediate: Boolean = false): SteerQueuedMessageResponse
 
     /**
      * `POST /api/sessions/:id/abort` — active sessions only, confirm-free.

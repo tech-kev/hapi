@@ -2268,7 +2268,7 @@ export class SyncEngine {
     async steerQueuedMessage(
         sessionId: string,
         messageId: string,
-        options?: { automatic?: boolean }
+        options?: { automatic?: boolean; immediate?: boolean }
     ): Promise<SteerQueuedMessageResponse> {
         const session = this.getSession(sessionId)
         if (!session) {
@@ -2279,6 +2279,10 @@ export class SyncEngine {
         }
         if (session.agentState?.controlledByUser === true && !session.metadata?.capabilities?.concurrentClients) {
             return { status: 'failed', error: 'Steering is only available for remote sessions', localId: null }
+        }
+
+        if (options?.immediate && session.metadata?.capabilities?.immediateSteer !== true) {
+            return { status: 'failed', error: 'Restart the session to deliver messages immediately', localId: null }
         }
 
         const invokedResponse = (message: DecryptedMessage): SteerQueuedMessageResponse => ({
@@ -2309,6 +2313,12 @@ export class SyncEngine {
         // never offers Steer on scheduled rows.
         if (scheduledAt != null) {
             return { status: 'failed', error: 'Scheduled messages cannot be steered', localId }
+        }
+
+        // "Now" speeds up a delivery that is known to be waiting; an unknown
+        // outcome needs the explicit retry, or the message may arrive twice.
+        if (options?.immediate && lookup.status === 'indeterminate') {
+            return { status: 'failed', error: 'Delivery outcome unknown, retry or cancel the message', localId }
         }
 
         let failure: string

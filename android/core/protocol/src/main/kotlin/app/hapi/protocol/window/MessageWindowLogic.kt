@@ -674,17 +674,29 @@ object MessageWindowLogic {
         return if (changed) previous.withMessages(messages) else previous
     }
 
-    /** Mark a row's native delivery outcome as unknown without invoking it. */
-    fun markIndeterminate(previous: MessageWindowState, localIds: List<String>): MessageWindowState {
+    /**
+     * Hold a row without invoking it: its native delivery outcome is unknown,
+     * or, with [dispatching], still awaits the agent's confirmation.
+     */
+    fun markIndeterminate(
+        previous: MessageWindowState,
+        localIds: List<String>,
+        dispatching: Boolean = false,
+    ): MessageWindowState {
         if (localIds.isEmpty()) return previous
         val ids = localIds.toSet()
         var changed = false
         val messages = previous.messages.map { message ->
-            if (message.localId == null || message.localId !in ids || message.status == MessageStatus.Indeterminate) {
+            if (message.localId == null || message.localId !in ids ||
+                (message.status == MessageStatus.Indeterminate && message.wire.deliveryPending == dispatching)
+            ) {
                 message
             } else {
                 changed = true
-                message.copy(status = MessageStatus.Indeterminate)
+                message.copy(
+                    wire = message.wire.copy(deliveryPending = dispatching),
+                    status = MessageStatus.Indeterminate,
+                )
             }
         }
         return if (changed) previous.withMessages(messages) else previous
@@ -699,7 +711,7 @@ object MessageWindowLogic {
                 message
             } else {
                 changed = true
-                message.copy(status = MessageStatus.Queued)
+                message.copy(wire = message.wire.copy(deliveryPending = false), status = MessageStatus.Queued)
             }
         }
         return if (changed) previous.withMessages(messages) else previous

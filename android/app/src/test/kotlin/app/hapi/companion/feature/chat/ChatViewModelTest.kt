@@ -182,7 +182,7 @@ private open class FakeMessagesApi : ChatSessionApi {
     override suspend fun retryIndeterminateMessage(sessionId: String, messageId: String): RetryIndeterminateMessageResponse =
         RetryIndeterminateMessageResponse(status = "retried", localId = messageId)
 
-    override suspend fun steerMessage(sessionId: String, messageId: String): SteerQueuedMessageResponse =
+    override suspend fun steerMessage(sessionId: String, messageId: String, immediate: Boolean): SteerQueuedMessageResponse =
         SteerQueuedMessageResponse(status = "steered", localId = messageId)
     override suspend fun abortSession(sessionId: String) {}
     override suspend fun clearConversation(sessionId: String): ResumeSessionResponse = error("Unexpected clear")

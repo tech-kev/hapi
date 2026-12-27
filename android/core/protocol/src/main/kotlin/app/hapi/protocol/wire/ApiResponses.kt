@@ -185,6 +185,8 @@ data class QueuedStateResponse(
     val queuedLocalIds: List<String>,
     val invokedLocalMessages: List<InvokedLocalMessage>,
     val indeterminateLocalIds: List<String> = emptyList(),
+    /** Subset of [indeterminateLocalIds] still awaiting delivery confirmation. */
+    val dispatchingLocalIds: List<String> = emptyList(),
 )
 
 @Serializable

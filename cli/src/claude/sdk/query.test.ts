@@ -93,6 +93,20 @@ describe('Query', () => {
         stdout.end()
     })
 
+    it('moves running tools to the background through background_tasks', async () => {
+        const { Query } = await import('./query')
+        const stdin = new PassThrough()
+        const stdout = new PassThrough()
+        const query = new Query(stdin, stdout, Promise.resolve())
+
+        const moved = query.backgroundTasks()
+        const request = JSON.parse(stdin.read().toString())
+        expect(request.request).toEqual({ subtype: 'background_tasks' })
+        stdout.write(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: request.request_id } }) + '\n')
+        await expect(moved).resolves.toBeUndefined()
+        stdout.end()
+    })
+
     it('stops a background task through stop_task and surfaces a refusal', async () => {
         const { Query } = await import('./query')
         const stdin = new PassThrough()

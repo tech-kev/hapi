@@ -390,6 +390,8 @@
     <string name="chat_queued_many">%1$d 条队列消息</string>
     <string name="chat_queued_scheduled">定时发送: %1$s</string>
     <string name="chat_queued_steer">插入</string>
+    <string name="chat_queued_deliver_now">立即</string>
+    <string name="chat_queued_awaiting_agent">等待代理确认</string>
     <string name="chat_queued_edit">编辑</string>
     <string name="chat_picker_title">添加附件</string>
     <string name="chat_picker_photos">相册</string>

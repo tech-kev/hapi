@@ -337,6 +337,7 @@ export async function runClaude(options: StartOptions = {}): Promise<void> {
         capabilities: {
             ...metadata?.capabilities,
             automaticSteer: true,
+            immediateSteer: true,
             ...(conversationHistory ? { conversationHistory } : {})
         }
     }))

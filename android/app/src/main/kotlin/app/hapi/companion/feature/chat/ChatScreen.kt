@@ -445,6 +445,7 @@ internal fun ChatScreen(
                     QueuedMessagesBar(
                         rows = queuedRows,
                         onSteer = viewModel::steerQueuedMessage,
+                        onDeliverNow = viewModel::deliverQueuedMessageNow,
                         onRetry = viewModel::retryIndeterminateMessage,
                         onEdit = viewModel::editQueuedMessage,
                         onCancel = viewModel::cancelQueuedMessage,

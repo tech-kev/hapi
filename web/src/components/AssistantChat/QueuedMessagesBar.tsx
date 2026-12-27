@@ -202,6 +202,7 @@ export function QueuedMessagesBar({
     pendingScheduleRevision,
     onEdit,
     canSteer,
+    canDeliverNow = false,
     deliveryActive = canSteer,
     compactionPendingMessageIds,
 }: {
@@ -223,6 +224,11 @@ export function QueuedMessagesBar({
      * message into a supported active remote turn.
      */
     canSteer?: boolean
+    /**
+     * When true, waiting rows also get a "Now" button: running tools move to
+     * the background, so the agent reads the message without waiting for them.
+     */
+    canDeliverNow?: boolean
     /** An existing dispatch may still be confirming after new Steer admission closes. */
     deliveryActive?: boolean
 }) {
@@ -400,16 +406,29 @@ export function QueuedMessagesBar({
                             && msg.scheduledAt == null
                             && canCancel
                         )
+                        // Also offered while Claude still has to pick the row up:
+                        // that wait is what "Now" cuts short.
+                        const canDeliverNowRow = Boolean(
+                            canDeliverNow
+                            && msg.scheduledAt == null
+                            && !needsResolution
+                            && computeCanCancel({
+                                id: msg.id,
+                                localId: msg.localId,
+                                isPending: cancelMutation.isPending || queuedOperationPending
+                            })
+                        )
                         const steerPending = steerMutation.isPending
                             && steerMutation.variables?.sessionId === sessionId
                             && steerMutation.variables.messageId === msg.id
-                        const handleSteer = () => {
-                            if (!canSteerRow) return
+                        const handleSteer = (immediate: boolean) => {
+                            if (immediate ? !canDeliverNowRow : !canSteerRow) return
                             const token = beginQueuedOperation(sessionId)
                             if (!token) return
                             void steerMutation.mutateAsync({
                                 sessionId,
                                 messageId: msg.id,
+                                ...(immediate ? { immediate: true } : {}),
                             }).catch(() => {
                                 // useSteerQueuedMessage already toasts the failure.
                             }).finally(() => {
@@ -590,13 +609,24 @@ export function QueuedMessagesBar({
                                             <span aria-hidden="true">↻</span>
                                         </button>
                                     ) : null}
+                                    {canDeliverNowRow ? (
+                                        <button
+                                            type="button"
+                                            title={t('queuedMessages.deliverNowHint')}
+                                            onClick={() => handleSteer(true)}
+                                            onMouseDown={(e) => e.preventDefault()}
+                                            className="flex h-6 items-center justify-center rounded px-1.5 text-xs font-medium text-[var(--app-link)] transition-colors hover:bg-[var(--app-border)]"
+                                        >
+                                            {t('queuedMessages.deliverNow')}
+                                        </button>
+                                    ) : null}
                                     {canSteerRow ? (
                                         <button
                                             type="button"
                                             aria-label="Steer queued message"
                                             title={t('queuedMessages.steer')}
                                             disabled={steerPending}
-                                            onClick={handleSteer}
+                                            onClick={() => handleSteer(false)}
                                             onMouseDown={(e) => e.preventDefault()}
                                             className="flex h-6 w-6 items-center justify-center rounded text-[var(--app-hint)] transition-colors hover:bg-[var(--app-border)] hover:text-[var(--app-fg)] disabled:cursor-not-allowed disabled:opacity-40"
                                         >

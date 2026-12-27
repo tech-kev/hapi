@@ -2029,6 +2029,10 @@ function SessionChatInner(props: SessionChatProps) {
                                 canSteer={props.session.active && props.session.thinking
                                     && hasActiveSteeringTurn(props.session)
                                     && !controlledByUser}
+                                canDeliverNow={props.session.active && props.session.thinking
+                                    && hasActiveSteeringTurn(props.session)
+                                    && !controlledByUser
+                                    && props.session.metadata?.capabilities?.immediateSteer === true}
                             />
                         </div>
 

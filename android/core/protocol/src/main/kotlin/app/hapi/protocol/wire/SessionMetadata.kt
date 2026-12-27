@@ -88,6 +88,8 @@ data class WorktreeMetadata(
 data class SessionCapabilities(
     val concurrentClients: Boolean? = null,
     val terminal: Boolean? = null,
+    /** Runner can move running tools to the background so a steered message is read right away. */
+    val immediateSteer: Boolean? = null,
     val conversationHistory: ConversationHistoryCapabilities? = null,
 )
 
