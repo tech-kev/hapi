@@ -65,6 +65,18 @@ internal fun buildResponseFooters(
 }
 
 /**
+ * Arrival times of the intermediate agent texts, keyed by stable id: every
+ * text except the one closing its run, whose [ResponseFooter] already shows
+ * the time (web `MessagePartTimestamp`).
+ */
+internal fun intermediateTextTimes(
+    blocks: List<VisibleChatBlock>,
+    footers: Map<String, ResponseFooter>,
+): Map<String, Long> = blocks
+    .filter { it is AgentTextBlock && it.stableId !in footers }
+    .associate { it.stableId to activityTimestamp(it) }
+
+/**
  * The shareable text of the turn containing [anchorId]: the user prompt as a
  * Markdown quote, then every response's prose up to the next prompt. Null
  * when the turn has no text at all.

@@ -3,6 +3,7 @@ import type { TextMessagePartComponent, TextMessagePartProps } from '@assistant-
 import type { ReactNode } from 'react'
 import { splitNotifySummary, stripNotifySummaryFooter, type NotifySummary } from '@hapi/protocol/messages'
 import { MarkdownRenderer } from '@/components/MarkdownRenderer'
+import { MessagePartTimestamp } from '@/components/AssistantChat/messages/MessageTimestamp'
 import { MarkdownText } from '@/components/assistant-ui/markdown-text'
 import { CheckIcon } from '@/components/icons'
 import { useSessionSummaryInChat } from '@/hooks/useSessionSummaryInChat'
@@ -105,9 +106,11 @@ export function NotifySummaryFooter({ summary }: { summary: NotifySummary }) {
 type SourceAwareTextMessagePartProps = TextMessagePartProps & {
     sourceMessageId?: string
     sourceMessageIds?: string[]
+    partId?: string
+    createdAt?: number
 }
 
-type SearchSourceMarker = { id?: string; ids?: string[] }
+type SearchSourceMarker = { id?: string; ids?: string[]; timestamp?: ReactNode }
 
 function withSearchSourceMarker(source: SearchSourceMarker, content: ReactNode): ReactNode {
     if (!source.id || content === null || content === undefined) return content
@@ -122,6 +125,7 @@ function withSearchSourceMarker(source: SearchSourceMarker, content: ReactNode):
             }
         >
             {content}
+            {source.timestamp}
         </div>
     )
 }
@@ -131,7 +135,14 @@ export const NotifySummaryText: TextMessagePartComponent = (props) => {
     const { text, status } = props
     const sourceMessageId = (props as SourceAwareTextMessagePartProps).sourceMessageId
     const sourceMessageIds = (props as SourceAwareTextMessagePartProps).sourceMessageIds
-    const searchSource: SearchSourceMarker = { id: sourceMessageId, ids: sourceMessageIds }
+    const { partId, createdAt } = props as SourceAwareTextMessagePartProps
+    const searchSource: SearchSourceMarker = {
+        id: sourceMessageId,
+        ids: sourceMessageIds,
+        timestamp: partId !== undefined && createdAt !== undefined
+            ? <MessagePartTimestamp partId={partId} createdAt={createdAt} />
+            : null
+    }
     const showInChat = useSessionSummaryInChat()
     const completedTextRef = useRef<string | null>(null)
     const previousTextRef = useRef(text)

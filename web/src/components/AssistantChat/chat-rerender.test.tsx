@@ -294,7 +294,7 @@ describe('live transcript updates', () => {
         const cardElement = (id: string) => view.container.querySelector(`[id="hapi-message-${id}"]`)
         const joinedElement = cardElement(joinedCard)
         expect(joinedElement?.getAttribute('data-hapi-source-message-ids')).toBe('ma1 ma2')
-        expect(joinedElement?.querySelector('time')?.getAttribute('dateTime'))
+        expect(joinedElement?.querySelector('.happy-message-time time')?.getAttribute('dateTime'))
             .toBe(new Date(firstGroupAt + 2_000).toISOString())
         expect(view.getByText('2 turns')).toBeTruthy()
         const before = { ...counts }
@@ -311,7 +311,7 @@ describe('live transcript updates', () => {
         // The appended block's id joins the card's source message ids...
         expect(cardElement(joinedCard)?.getAttribute('data-hapi-source-message-ids')).toBe('ma1 ma2 ma2b')
         // ...the card's timestamp advances to the appended block's time...
-        expect(cardElement(joinedCard)?.querySelector('time')?.getAttribute('dateTime'))
+        expect(cardElement(joinedCard)?.querySelector('.happy-message-time time')?.getAttribute('dateTime'))
             .toBe(new Date(firstGroupAt + 3_000).toISOString())
         // ...and the group footer counts the new turn.
         expect(view.getByText('3 turns')).toBeTruthy()

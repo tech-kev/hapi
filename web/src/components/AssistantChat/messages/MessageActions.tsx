@@ -226,7 +226,7 @@ function NavigationButton(props: {
 
 function DesktopTimestamp() {
     return (
-        <span className="inline-flex ml-1 items-center">
+        <span className="happy-message-time inline-flex ml-1 items-center">
             <MessageTimestamp className="text-[10px] leading-none text-[var(--app-hint)]" />
         </span>
     )

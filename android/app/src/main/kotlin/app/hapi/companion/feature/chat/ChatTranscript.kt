@@ -94,6 +94,7 @@ internal fun ChatTranscript(
     val responseFooters = remember(state.blocks, messageAggregates) {
         buildResponseFooters(state.blocks, messageAggregates)
     }
+    val textTimes = remember(state.blocks, responseFooters) { intermediateTextTimes(state.blocks, responseFooters) }
     val shareText = rememberTextShare()
     // SOF-107: "Turn als Bild teilen" — the card content, resolved on tap.
     var shareImage by remember { mutableStateOf<ShareTurnContent?>(null) }
@@ -310,6 +311,7 @@ internal fun ChatTranscript(
                     app.hapi.companion.ui.theme.ReadingColumn(modifier = rowModifier) {
                         JumpHighlight(row.id) { Column(modifier = Modifier.fillMaxWidth()) {
                             ChatBlockCard(block = row.block, basePath = state.basePath, processSteps = state.processSteps[row.id])
+                            textTimes[row.id]?.let { MessageTime(it, Modifier.padding(top = 4.dp)) }
                             val history = state.historyActions[row.id]
                             // One copy / share / details / time row closes each
                             // agent response, under its last block (web card join).

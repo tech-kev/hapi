@@ -10,7 +10,7 @@ import {
 } from '@/lib/messageDelivery'
 import { isObject, safeStringify } from '@hapi/protocol'
 import { renderEventLabel } from '@/chat/presentation'
-import type { ChatBlock, CliOutputBlock, CodexReview, RoundSummary, UsageData } from '@/chat/types'
+import type { AgentTextBlock, ChatBlock, CliOutputBlock, CodexReview, RoundSummary, UsageData } from '@/chat/types'
 import type { AgentEvent, ToolCallBlock } from '@/chat/types'
 import type { ToolGroupBlock, VisibleChatBlock } from '@/chat/toolGroups'
 import { visibleBlockRole } from '@/chat/toolGroups'
@@ -501,6 +501,19 @@ type SourceAwareTextMessagePart = {
     text: string
     sourceMessageId?: string
     sourceMessageIds?: string[]
+    /** Identifies an agent text inside the joined card; see `isLastMessagePart`. */
+    partId?: string
+    /** When this agent text arrived; the joined card only carries the group's time. */
+    createdAt?: number
+}
+
+/**
+ * Whether the text part `partId` closes its joined card. The card's footer
+ * already shows the time there, so the part needs no timestamp of its own.
+ */
+export function isLastMessagePart(content: readonly unknown[], partId: string): boolean {
+    const last = content.at(-1)
+    return isObject(last) && last.partId === partId
 }
 
 type SourceAwareReasoningMessagePart = {
@@ -523,6 +536,10 @@ function createTextMessagePart(block: VisibleChatBlock, text: string): SourceAwa
         ...(sourceMessageId ? { sourceMessageId } : {}),
         ...(sourceMessageIds.length > 0 ? { sourceMessageIds } : {})
     }
+}
+
+function createAgentTextMessagePart(block: AgentTextBlock, partId: string): SourceAwareTextMessagePart {
+    return { ...createTextMessagePart(block, block.text), partId, createdAt: block.createdAt }
 }
 
 function createReasoningMessagePart(block: VisibleChatBlock, text: string): SourceAwareReasoningMessagePart {
@@ -757,7 +774,7 @@ function toThreadMessageLike(
             role: 'assistant',
             id: threadMessageId,
             createdAt: new Date(timestamp),
-            content: [createTextMessagePart(block, block.text)],
+            content: [createAgentTextMessagePart(block, threadMessageId)],
             metadata: {
                 custom: {
                     kind: 'assistant',

@@ -131,19 +131,23 @@ internal fun ResponseActions(
         if (historyActions != null) {
             HistoryActionsButton(historyActions, onHistoryAction)
         }
-        Text(
-            text = rememberMessageTimestamp(footer.timestamp),
-            style = HapiTypography.caption.copy(fontFeatureSettings = "tnum"),
-            color = MaterialTheme.hapi.hint,
-            modifier = Modifier
-                .padding(start = if (leadsWithGlyph) 4.dp else 0.dp)
-                .testTag("chat-message-time"),
-        )
+        MessageTime(footer.timestamp, Modifier.padding(start = if (leadsWithGlyph) 4.dp else 0.dp))
         if (trailing != null) {
             Spacer(Modifier.weight(1f))
             trailing()
         }
     }
+}
+
+/** The quiet time of day under agent prose: in the closing row and under each intermediate text. */
+@Composable
+internal fun MessageTime(epochMs: Long, modifier: Modifier = Modifier) {
+    Text(
+        text = rememberMessageTimestamp(epochMs),
+        style = HapiTypography.caption.copy(fontFeatureSettings = "tnum"),
+        color = MaterialTheme.hapi.hint,
+        modifier = modifier.testTag("chat-message-time"),
+    )
 }
 
 @Composable

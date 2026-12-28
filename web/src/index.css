@@ -765,14 +765,24 @@ mark.hapi-message-search-target {
 }
 
 @media (hover: hover) and (pointer: fine) {
-    .happy-message-actions {
+    .happy-message-actions > * {
         opacity: 0;
         pointer-events: none;
         transition: opacity 150ms ease;
     }
 
-    .happy-message:hover .happy-message-actions,
-    .happy-message:focus-within .happy-message-actions {
+    .happy-message:hover .happy-message-actions > *,
+    .happy-message:focus-within .happy-message-actions > * {
+        opacity: 1;
+        pointer-events: auto;
+    }
+
+    /* Agent responses always show their time; it leads the row so the hidden
+       buttons leave no gap before it. */
+    .happy-message[data-hapi-message-role="assistant"] .happy-message-actions > .happy-message-time {
+        order: -1;
+        margin-left: 0;
+        margin-right: 0.25rem;
         opacity: 1;
         pointer-events: auto;
     }

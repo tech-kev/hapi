@@ -36,6 +36,16 @@ class ResponseFootersTest {
         assertEquals(setOf("a2", "a3"), result.keys)
     }
 
+    @Test fun `every text but the closing one carries its own time`() {
+        val blocks = listOf(
+            user("u1", at = 50), reasoning("r1", at = 90), text("a1", "first", at = 100), previewToolCall("t1", "Bash"),
+            text("a2", "second", at = 200),
+            user("u2", at = 250), text("a3", "third", at = 300), previewToolCall("t2", "Bash"),
+        )
+        // a2 closes its run; a3 is followed by a tool, whose footer shows the later activity.
+        assertEquals(mapOf("a1" to 100L, "a3" to 300L), intermediateTextTimes(blocks, buildResponseFooters(blocks, emptyMap())))
+    }
+
     @Test fun `share text quotes what the user typed`() {
         val translated = user("u1", body = "Fix the login bug", meta = buildJsonObject { put("translatedFrom", JsonPrimitive("修复登录问题")) })
         assertEquals("> 修复登录问题\n\nfixed", turnShareText(listOf(translated, text("a1", "fixed")), "a1"))
