@@ -18,6 +18,7 @@ import {
     type ApplyFlagSettingsRequest,
     type StopTaskRequest,
     type BackgroundTasksRequest,
+    type SendNowRequest,
     type SDKControlResponse,
     type CanCallToolCallback,
     type CanUseToolControlRequest,
@@ -285,6 +286,26 @@ export class Query implements AsyncIterableIterator<SDKMessage> {
         await this.request({
             subtype: 'background_tasks'
         } as BackgroundTasksRequest, this.childStdin)
+    }
+
+    /**
+     * Cut the running model call short so Claude answers the given, already
+     * written message right away. Background work keeps running, but a running
+     * foreground shell command is killed: use `backgroundTasks` for those.
+     * Resolves with what Claude did (`stopped` when it cut the call).
+     */
+    async sendNow(messageUuid: string): Promise<string> {
+        if (!this.childStdin) {
+            throw new Error('sendNow requires --input-format stream-json')
+        }
+
+        const response = await this.request({
+            subtype: 'interrupt',
+            send_now: true,
+            message_uuid: messageUuid
+        } as SendNowRequest, this.childStdin)
+        const outcome = response.response?.send_now
+        return typeof outcome === 'string' ? outcome : 'unknown'
     }
 
     /**

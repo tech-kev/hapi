@@ -856,7 +856,7 @@ export default {
   'queuedMessages.steer': 'Доставить в текущий ход сейчас',
   'queuedMessages.steerFailed': 'Не удалось направить — сообщение остаётся в очереди',
   'queuedMessages.deliverNow': 'Сейчас',
-  'queuedMessages.deliverNowHint': 'Доставить сейчас: запущенные команды продолжат работу в фоне',
+  'queuedMessages.deliverNowHint': 'Доставить сейчас: Claude прервёт размышления, запущенные команды продолжат работу в фоне',
   'queuedMessages.deliverNowFailed': 'Не удалось доставить сейчас — сообщение ожидает',
   'queuedMessages.steerRequesting': 'Запрос доставки…',
   'queuedMessages.deliveryPending': 'Ожидание подтверждения от агента',

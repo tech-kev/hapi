@@ -945,7 +945,7 @@ export default {
   'queuedMessages.steer': '実行中のターンに今すぐ配信',
   'queuedMessages.steerFailed': 'ステアに失敗しました — メッセージはキューに残ります',
   'queuedMessages.deliverNow': '今すぐ',
-  'queuedMessages.deliverNowHint': '今すぐ配信: 実行中のコマンドはバックグラウンドで続行します',
+  'queuedMessages.deliverNowHint': '今すぐ配信: Claude は思考を中断し、実行中のコマンドはバックグラウンドで続行します',
   'queuedMessages.deliverNowFailed': '今すぐ配信できませんでした。メッセージは待機中です',
   'queuedMessages.steerRequesting': '配信をリクエスト中…',
   'queuedMessages.deliveryPending': 'エージェントの確認待ち',

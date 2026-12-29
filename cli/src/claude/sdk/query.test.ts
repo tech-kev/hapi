@@ -107,6 +107,23 @@ describe('Query', () => {
         stdout.end()
     })
 
+    it('cuts the model call short for one message through interrupt with send_now', async () => {
+        const { Query } = await import('./query')
+        const stdin = new PassThrough()
+        const stdout = new PassThrough()
+        const query = new Query(stdin, stdout, Promise.resolve())
+
+        const sent = query.sendNow('steer-1')
+        const request = JSON.parse(stdin.read().toString())
+        expect(request.request).toEqual({ subtype: 'interrupt', send_now: true, message_uuid: 'steer-1' })
+        stdout.write(JSON.stringify({
+            type: 'control_response',
+            response: { subtype: 'success', request_id: request.request_id, response: { still_queued: ['steer-1'], send_now: 'stopped' } }
+        }) + '\n')
+        await expect(sent).resolves.toBe('stopped')
+        stdout.end()
+    })
+
     it('stops a background task through stop_task and surfaces a refusal', async () => {
         const { Query } = await import('./query')
         const stdin = new PassThrough()

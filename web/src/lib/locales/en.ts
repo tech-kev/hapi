@@ -1221,7 +1221,7 @@ export default {
   'queuedMessages.steer': 'Deliver into the running turn now',
   'queuedMessages.steerFailed': 'Steer failed — message stays queued',
   'queuedMessages.deliverNow': 'Now',
-  'queuedMessages.deliverNowHint': 'Deliver now: running commands continue in the background',
+  'queuedMessages.deliverNowHint': 'Deliver now: Claude stops thinking, running commands continue in the background',
   'queuedMessages.deliverNowFailed': 'Could not deliver now — message keeps waiting',
   'queuedMessages.cancelFailed': 'Could not cancel — the message is still there',
   'queuedMessages.steerRequesting': 'Requesting delivery…',

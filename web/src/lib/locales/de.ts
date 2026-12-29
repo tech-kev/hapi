@@ -1025,7 +1025,7 @@ export default {
   'queuedMessages.steer': 'Jetzt in den laufenden Turn einspeisen',
   'queuedMessages.steerFailed': 'Einspeisen fehlgeschlagen – Nachricht bleibt eingereiht',
   'queuedMessages.deliverNow': 'Sofort',
-  'queuedMessages.deliverNowHint': 'Sofort zustellen: Laufende Befehle laufen im Hintergrund weiter',
+  'queuedMessages.deliverNowHint': 'Sofort zustellen: Claude hört auf nachzudenken, laufende Befehle laufen im Hintergrund weiter',
   'queuedMessages.deliverNowFailed': 'Sofort zustellen fehlgeschlagen – Nachricht wartet weiter',
   'queuedMessages.cancelFailed': 'Abbrechen fehlgeschlagen – die Nachricht ist noch da',
   'queuedMessages.steerRequesting': 'Zustellung wird angefordert…',

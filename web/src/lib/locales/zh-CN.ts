@@ -988,7 +988,7 @@ export default {
   'queuedMessages.steer': '立即插入当前回合',
   'queuedMessages.steerFailed': '插入失败，消息仍在队列中',
   'queuedMessages.deliverNow': '立即',
-  'queuedMessages.deliverNowHint': '立即送达：正在运行的命令会在后台继续',
+  'queuedMessages.deliverNowHint': '立即送达：Claude 会中断思考，正在运行的命令会在后台继续',
   'queuedMessages.deliverNowFailed': '无法立即送达，消息仍在等待',
   'queuedMessages.steerRequesting': '正在请求发送…',
   'queuedMessages.deliveryPending': '等待代理确认接收',

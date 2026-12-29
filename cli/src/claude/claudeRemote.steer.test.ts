@@ -26,6 +26,8 @@ function createFakeClaude() {
     let options: Record<string, unknown> | null = null;
     /** stdin length seen by each background_tasks request. */
     const backgroundRequests: number[] = [];
+    /** Messages the model call was cut short for. */
+    const sendNowRequests: string[] = [];
     const emit = (message: SDKMessage | Error | null) => {
         outbox.push(message);
         wake?.();
@@ -52,12 +54,14 @@ function createFakeClaude() {
             },
             setPermissionMode: async () => {},
             getContextUsage: async () => ({}),
-            backgroundTasks: async () => { backgroundRequests.push(stdin.length); }
+            backgroundTasks: async () => { backgroundRequests.push(stdin.length); },
+            sendNow: async (uuid: string) => { sendNowRequests.push(uuid); return 'stopped'; }
         };
     };
     return {
         stdin,
         backgroundRequests,
+        sendNowRequests,
         emit,
         query,
         options: () => options,
@@ -66,6 +70,15 @@ function createFakeClaude() {
             uuid: message.uuid,
             isReplay: true,
             message: message.message
+        } as SDKMessage),
+        init: () => emit({ type: 'system', subtype: 'init', capabilities: ['interrupt_send_now_v1'] } as SDKMessage),
+        toolUse: (id: string) => emit({
+            type: 'assistant',
+            message: { role: 'assistant', content: [{ type: 'tool_use', id, name: 'Bash', input: {} }] }
+        } as SDKMessage),
+        toolResult: (id: string) => emit({
+            type: 'user',
+            message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] }
         } as SDKMessage),
         result: () => emit({ type: 'result', subtype: 'success' } as SDKMessage),
         close: () => emit(null),
@@ -142,16 +155,65 @@ describe('claudeRemote steering', () => {
         const { fake } = remote;
         const target = remote.currentTarget()!;
 
-        target.steer('Look at this first');
-        await target.backgroundTools();
+        fake.init();
+        fake.toolUse('tool-1');
+        await waitFor(() => remote.relayed.length === 2);
+        const { uuid } = target.steer('Look at this first')!;
+        await target.deliverNow(uuid);
         expect(fake.backgroundRequests).toEqual([2]);
+        expect(fake.sendNowRequests).toEqual([]);
 
         fake.replay(fake.stdin[0]!);
         fake.replay(fake.stdin[1]!);
         fake.result();
         await waitFor(() => remote.currentTarget() === null);
-        await expect(target.backgroundTools()).rejects.toThrow('Active turn changed');
+        await expect(target.deliverNow(uuid)).rejects.toThrow('Active turn changed');
         expect(fake.backgroundRequests).toHaveLength(1);
+        fake.close();
+        await remote.run;
+    });
+
+    it('cuts mere thinking short, once, and acks the message as soon as its turn starts', async () => {
+        const remote = await startRemote();
+        restore = remote.restore;
+        const { fake } = remote;
+        const target = remote.currentTarget()!;
+        fake.init();
+        // A finished tool does not count as running.
+        fake.toolUse('tool-1');
+        fake.toolResult('tool-1');
+        await waitFor(() => remote.relayed.length === 3);
+
+        const delivery = target.steer('Look at this first')!;
+        await target.deliverNow(delivery.uuid);
+        await target.deliverNow(delivery.uuid);
+        expect(fake.sendNowRequests).toEqual([delivery.uuid]);
+        expect(fake.backgroundRequests).toEqual([]);
+
+        fake.emit({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: '[Request interrupted by user]' }] } } as SDKMessage);
+        fake.emit({ type: 'result', subtype: 'error_during_execution', is_error: true } as SDKMessage);
+        fake.emit({ type: 'command_lifecycle', command_uuid: delivery.uuid, state: 'started' } as SDKMessage);
+        await expect(delivery.delivered).resolves.toBe(true);
+        expect(remote.onReady).not.toHaveBeenCalled();
+        expect(remote.thinking.at(-1)).toBe(true);
+        expect(remote.relayed.filter((message) => message.type === 'user')).toHaveLength(1);
+
+        fake.replay(fake.stdin[1]!);
+        fake.result();
+        await waitFor(() => remote.onReady.mock.calls.length === 1);
+        expect(remote.currentTarget()).toBeNull();
+        fake.close();
+        await remote.run;
+    });
+
+    it('falls back to background_tasks when Claude does not support send_now', async () => {
+        const remote = await startRemote();
+        restore = remote.restore;
+        const { fake } = remote;
+        const target = remote.currentTarget()!;
+        await target.deliverNow(target.steer('Look at this first')!.uuid);
+        expect(fake.backgroundRequests).toEqual([2]);
+        expect(fake.sendNowRequests).toEqual([]);
         fake.close();
         await remote.run;
     });

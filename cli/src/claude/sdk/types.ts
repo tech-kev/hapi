@@ -127,6 +127,8 @@ export interface SDKControlResponse extends SDKMessage {
         request_id: string
         subtype: 'success' | 'error'
         error?: string
+        /** Payload of the answered request; its shape depends on the subtype sent. */
+        response?: Record<string, unknown>
     }
 }
 
@@ -147,6 +149,17 @@ export interface ControlRequest {
 
 export interface InterruptRequest extends ControlRequest {
     subtype: 'interrupt'
+}
+
+/**
+ * Stop the running model call and start the next turn with a message already
+ * written to stdin. Only for CLIs advertising `interrupt_send_now_v1`; older
+ * ones treat it as a plain interrupt.
+ */
+export interface SendNowRequest extends ControlRequest {
+    subtype: 'interrupt'
+    send_now: true
+    message_uuid: string
 }
 
 export interface SetPermissionModeRequest extends ControlRequest {

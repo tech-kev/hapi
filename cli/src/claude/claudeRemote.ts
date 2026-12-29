@@ -44,11 +44,13 @@ export interface ClaudeSteerTarget {
      */
     steer(message: string): { delivered: Promise<boolean>; uuid: string } | null;
     /**
-     * Moves the running tools to the background so the turn reaches its tool
-     * boundary now and picks up the steered messages. The tools keep running.
-     * Rejects when Claude refuses or the turn is over.
+     * Makes Claude read the steered message `uuid` now. Running tools move to
+     * the background and keep running, so the turn reaches its tool boundary.
+     * While Claude only thinks or writes there is no boundary to reach: that
+     * model call is cut short instead. Rejects when Claude refuses or the turn
+     * is over.
      */
-    backgroundTools(): Promise<void>;
+    deliverNow(uuid: string): Promise<void>;
 }
 
 interface ActiveCompact {
@@ -67,6 +69,24 @@ interface ActiveClear {
     previousSessionId: string | null;
     nativeAlias: boolean;
     init?: SDKSystemMessage;
+}
+
+function isInterruptMarker(message: SDKMessage): boolean {
+    if (message.type !== 'user' || (message as SDKUserMessage).isReplay === true) return false;
+    const { parent_tool_use_id: parent, message: body } = message as SDKUserMessage;
+    if (parent || !Array.isArray(body?.content)) return false;
+    return body.content.length === 1 && body.content[0]?.text === '[Request interrupted by user]';
+}
+
+/** Keeps `open` at the main thread's tool calls that have no result yet. */
+function trackOpenToolCalls(message: SDKMessage, open: Set<string>): void {
+    if (message.type !== 'assistant' && message.type !== 'user') return;
+    const { parent_tool_use_id: parent, message: body } = message as SDKAssistantMessage | SDKUserMessage;
+    if (parent || !Array.isArray(body?.content)) return;
+    for (const part of body.content) {
+        if (part.type === 'tool_use' && typeof part.id === 'string') open.add(part.id);
+        if (part.type === 'tool_result' && typeof part.tool_use_id === 'string') open.delete(part.tool_use_id);
+    }
 }
 
 function isCommandResult(message: SDKMessage, uuid: string, command: 'compact' | 'clear', legacyMatch: boolean): boolean {
@@ -92,7 +112,7 @@ function unidentifiedCommandResult(command: 'compact' | 'clear'): string {
 // downgrade (e.g. Yolo -> Default) would never take effect.
 const EFFORT_APPLY_TIMEOUT_MS = 5_000;
 const STOP_TASK_TIMEOUT_MS = 10_000;
-const BACKGROUND_TOOLS_TIMEOUT_MS = 10_000;
+const DELIVER_NOW_TIMEOUT_MS = 10_000;
 const UNIDENTIFIED_COMMAND_RESULT_TIMEOUT_MS = 30_000;
 const COMPACT_PROGRESS_TIMEOUT_MS = 5 * 60_000;
 
@@ -256,6 +276,12 @@ export async function claudeRemote(opts: {
     // Steered messages Claude has not echoed yet. A result while any is
     // pending is not the end of the turn: Claude runs a follow-up turn for it.
     const pendingSteers = new Map<string, (delivered: boolean) => void>();
+    // Tool calls of the main thread without a result yet. Decides how "now"
+    // reaches Claude: cutting the turn short would kill a running command.
+    const openToolCalls = new Set<string>();
+    // Steers the running model call was cut short for; once is enough.
+    const sentNow = new Set<string>();
+    let sendNowSupported = false;
     let steerTarget: ClaudeSteerTarget | null = null;
     let responseClosed = false;
     let inputEnded = false;
@@ -275,21 +301,30 @@ export async function claudeRemote(opts: {
                 logger.debug(`${debugPrefix} steered message pushed uuid=${uuid} length=${message.length}`);
                 return { delivered, uuid };
             },
-            backgroundTools: async () => {
+            deliverNow: async (uuid) => {
                 // Steered messages reach stdin through the prompt stream; let
                 // them go first so they are waiting at the boundary.
                 await new Promise<void>((resolve) => setImmediate(resolve));
                 if (steerTarget !== target || responseClosed || inputEnded) {
                     throw new Error('Active turn changed');
                 }
+                if (!pendingSteers.has(uuid) || sentNow.has(uuid)) return;
+                const cutShort = sendNowSupported && openToolCalls.size === 0;
+                if (cutShort) sentNow.add(uuid);
                 let timer: ReturnType<typeof setTimeout> | undefined;
                 try {
-                    await Promise.race([
-                        response.backgroundTasks(),
+                    const outcome = await Promise.race([
+                        cutShort
+                            ? response.sendNow(uuid)
+                            : response.backgroundTasks().then(() => `moved ${openToolCalls.size} tool(s) to the background`),
                         new Promise<never>((_, reject) => {
-                            timer = setTimeout(() => reject(new Error('timed out')), BACKGROUND_TOOLS_TIMEOUT_MS);
+                            timer = setTimeout(() => reject(new Error('timed out')), DELIVER_NOW_TIMEOUT_MS);
                         })
                     ]);
+                    logger.debug(`${debugPrefix} deliver now uuid=${uuid}: ${outcome}`);
+                } catch (e) {
+                    sentNow.delete(uuid);
+                    throw e;
                 } finally {
                     clearTimeout(timer);
                 }
@@ -907,6 +942,27 @@ export async function claudeRemote(opts: {
                 updateThinking(true);
             }
 
+            if (message.type === 'result') openToolCalls.clear();
+            else trackOpenToolCalls(message, openToolCalls);
+
+            // Claude's own marker for the model call "now" cut short. The user
+            // asked for the message, not for a stop, so it stays out of the chat.
+            if (sentNow.size > 0 && isInterruptMarker(message)) continue;
+
+            // Claude echoes a message that opens a turn only with its first
+            // output. After "now" that would leave the row waiting through the
+            // whole thinking phase, so take the earlier start signal.
+            if (message.type === 'command_lifecycle' && message.state === 'started'
+                && typeof message.command_uuid === 'string' && sentNow.has(message.command_uuid)) {
+                const resolveSteer = pendingSteers.get(message.command_uuid);
+                if (resolveSteer) {
+                    pendingSteers.delete(message.command_uuid);
+                    logger.debug(`${debugPrefix} steered message started uuid=${message.command_uuid}`);
+                    resolveSteer(true);
+                }
+                sentNow.delete(message.command_uuid);
+            }
+
             if (message.type === 'user' && (message as SDKUserMessage).isReplay === true) {
                 const uuid = (message as SDKUserMessage).uuid;
                 if (uuid && pushedUuids.delete(uuid)) {
@@ -1004,6 +1060,8 @@ export async function claudeRemote(opts: {
                 if (initial) updateThinking(true);
 
                 const systemInit = message as SDKSystemMessage;
+                sendNowSupported = Array.isArray(systemInit.capabilities)
+                    && systemInit.capabilities.includes('interrupt_send_now_v1');
 
                 if (opts.onContextUsage) {
                     // Older CLIs may not support get_context_usage; the converter's seed stays.
