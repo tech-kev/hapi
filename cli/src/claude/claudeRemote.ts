@@ -950,10 +950,10 @@ export async function claudeRemote(opts: {
             if (sentNow.size > 0 && isInterruptMarker(message)) continue;
 
             // Claude echoes a message that opens a turn only with its first
-            // output. After "now" that would leave the row waiting through the
-            // whole thinking phase, so take the earlier start signal.
+            // output. That would leave the row waiting through the whole
+            // thinking phase, so take the earlier start signal.
             if (message.type === 'command_lifecycle' && message.state === 'started'
-                && typeof message.command_uuid === 'string' && sentNow.has(message.command_uuid)) {
+                && typeof message.command_uuid === 'string') {
                 const resolveSteer = pendingSteers.get(message.command_uuid);
                 if (resolveSteer) {
                     pendingSteers.delete(message.command_uuid);

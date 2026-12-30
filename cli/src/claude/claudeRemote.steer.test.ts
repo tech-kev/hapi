@@ -206,6 +206,31 @@ describe('claudeRemote steering', () => {
         await remote.run;
     });
 
+    it('acks a steer Claude picks up by itself when its turn starts, and leaves that turn alone', async () => {
+        const remote = await startRemote();
+        restore = remote.restore;
+        const { fake } = remote;
+        const target = remote.currentTarget()!;
+        fake.init();
+
+        const delivery = target.steer('Look at this first')!;
+        fake.result();
+        fake.emit({ type: 'command_lifecycle', command_uuid: delivery.uuid, state: 'started' } as SDKMessage);
+        await expect(delivery.delivered).resolves.toBe(true);
+        expect(remote.onReady).not.toHaveBeenCalled();
+
+        // A late "now" must not cut short the turn that already works on it.
+        await target.deliverNow(delivery.uuid);
+        expect(fake.sendNowRequests).toEqual([]);
+        expect(fake.backgroundRequests).toEqual([]);
+
+        fake.replay(fake.stdin[1]!);
+        fake.result();
+        await waitFor(() => remote.onReady.mock.calls.length === 1);
+        fake.close();
+        await remote.run;
+    });
+
     it('falls back to background_tasks when Claude does not support send_now', async () => {
         const remote = await startRemote();
         restore = remote.restore;
