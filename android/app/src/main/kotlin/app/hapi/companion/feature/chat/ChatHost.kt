@@ -174,6 +174,28 @@ internal fun ChatHost(
                             onOpenTerminal = onOpenTerminal?.let { open -> { pauseReading(); open() } },
                             sessionExport = sessionExport,
                             transcriptList = transcriptList, readingState = reading,
+                            onOpenAgent = { callId, title ->
+                                pauseReading()
+                                navigation.navigate("agent/${Uri.encode(callId)}?title=${Uri.encode(title)}")
+                            },
+                        )
+                    }
+                    composable(
+                        "agent/{id}?title={title}",
+                        arguments = listOf(
+                            navArgument("id") { type = NavType.StringType },
+                            navArgument("title") { type = NavType.StringType; defaultValue = "" },
+                        ),
+                    ) { destination ->
+                        val callId = destination.arguments?.getString("id").orEmpty()
+                        AgentOutputScreen(
+                            callId = callId,
+                            title = destination.arguments?.getString("title").orEmpty(),
+                            running = state.sessionStatus.isAgentRunning(callId),
+                            controller = viewModel.agentOutput,
+                            basePath = state.basePath,
+                            back = { navigation.popBackStack(); Unit },
+                            close = { navigation.popBackStack("thread", false); Unit },
                         )
                     }
                     for (kind in listOf("group", "tool", "process", "message")) {
@@ -213,7 +235,7 @@ internal fun ChatHost(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun InspectionScaffold(
+internal fun InspectionScaffold(
     title: String, back: () -> Unit, close: () -> Unit,
     actions: @Composable RowScope.() -> Unit = {},
     bottomBar: @Composable () -> Unit = {},

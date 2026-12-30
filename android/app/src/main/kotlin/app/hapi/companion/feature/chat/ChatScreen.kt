@@ -138,6 +138,8 @@ internal fun ChatScreen(
     sessionExport: SessionExportSupport? = null,
     transcriptList: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(),
     readingState: TranscriptReadingState = rememberTranscriptReadingState(viewModel.sessionId),
+    /** Status panel → an agent's output (call id, title); null ⇒ rows are not clickable (tests / previews). */
+    onOpenAgent: ((String, String) -> Unit)? = null,
 ) {
     val state by viewModel.uiState.collectAsState()
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
@@ -536,6 +538,7 @@ internal fun ChatScreen(
                         bodyMaxHeight = statusBodyMax,
                         focusTerminalsRequest = focusTerminalsRequest,
                         onFocusTerminalsHandled = { focusTerminalsRequest = 0 },
+                        onOpenAgent = onOpenAgent,
                     )
                 }
                 Box(modifier = Modifier.weight(1f)) {

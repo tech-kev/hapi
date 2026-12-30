@@ -477,6 +477,8 @@ class HapiApi internal constructor(
         is MessagesQuery.Subagent -> getMessages(
             sessionId,
             limit = query.limit,
+            beforeSeq = query.beforeSeq,
+            beforeAt = query.beforeAt,
             parentToolUseId = query.parentToolUseId,
         )
     }

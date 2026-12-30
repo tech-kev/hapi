@@ -1095,14 +1095,14 @@ describe('session model', () => {
                 task_id,
                 task_type: 'local_bash',
                 description: `run ${task_id}`,
-                ...(task_id === 'b1' ? { callId: 'call-1' } : {})
+                ...(task_id === 'b1' ? { callId: 'call-1', start_time: 1_000 } : {})
             }))
         })
 
         snapshot(['b1', 'b2'])
         expect(cache.getSession(session.id)?.backgroundTaskCount).toBe(2)
         expect(cache.getSession(session.id)?.backgroundTasks).toEqual([
-            { id: 'b1', type: 'local_bash', description: 'run b1', callId: 'call-1' },
+            { id: 'b1', type: 'local_bash', description: 'run b1', callId: 'call-1', startedAt: 1_000 },
             { id: 'b2', type: 'local_bash', description: 'run b2' }
         ])
 
@@ -1129,7 +1129,7 @@ describe('session model', () => {
         expect(events
             .filter((event) => event.type === 'session-updated' && event.sessionId === session.id)
             .flatMap((event) => (event as { data?: { backgroundTasks?: unknown[] } }).data?.backgroundTasks ?? [])
-        ).toContainEqual({ id: 'b1', type: 'local_bash', description: 'run b1', callId: 'call-1' })
+        ).toContainEqual({ id: 'b1', type: 'local_bash', description: 'run b1', callId: 'call-1', startedAt: 1_000 })
     })
 
     it('records activity only for the first messages-consumed transition while retaining duplicate acknowledgements', () => {

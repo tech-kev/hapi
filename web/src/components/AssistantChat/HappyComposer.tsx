@@ -7,6 +7,7 @@ import {
 } from '@hapi/protocol'
 import { QuotaResetProbe } from './AgentQuotaStatus'
 import type { SessionStatusTerminal } from '@/chat/sessionStatus'
+import type { AgentOutputTarget } from '@/components/AgentOutputDialog'
 import { ComposerPrimitive, useAui, useAuiState } from '@assistant-ui/react'
 import { flushTapSync } from '@assistant-ui/tap'
 import {
@@ -362,6 +363,7 @@ export function HappyComposer(props: {
     backgroundTaskCount?: number
     backgroundTasks?: readonly SessionStatusTerminal[]
     onStopBackgroundTask?: (taskId: string) => Promise<void>
+    onOpenAgent?: (target: AgentOutputTarget) => void
     contextSize?: number
     contextCacheRead?: number
     contextWindow?: number | null
@@ -484,6 +486,7 @@ export function HappyComposer(props: {
         backgroundTaskCount,
         backgroundTasks,
         onStopBackgroundTask,
+        onOpenAgent,
         contextSize,
         contextCacheRead,
         contextWindow,
@@ -2167,6 +2170,7 @@ export function HappyComposer(props: {
                         backgroundTaskCount={backgroundTaskCount}
                         backgroundTasks={backgroundTasks}
                         onStopBackgroundTask={onStopBackgroundTask}
+                        onOpenAgent={onOpenAgent}
                         contextSize={contextSize}
                         contextCacheRead={contextCacheRead}
                         contextWindow={contextWindow}

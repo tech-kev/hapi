@@ -82,6 +82,13 @@ export function findClaudeMovedToBackgroundId(value: unknown): string | null {
     return findWithMatcher(value, (text) => lastMatchId(CLAUDE_MOVED_PATTERN, text))
 }
 
+/** Whether an Agent tool result announces the background agent with this task id. */
+export function hasClaudeAgentLaunchId(value: unknown, id: string): boolean {
+    return findWithMatcher(value, (text) =>
+        Array.from(text.matchAll(/\bagentId: ([\w-]+)/g)).some((match) => match[1] === id) ? id : null
+    ) !== null
+}
+
 /** Whether any launch notice in a tool result names this native id. */
 export function hasClaudeBackgroundLaunchId(value: unknown, id: string): boolean {
     return findWithMatcher(value, (text) => CLAUDE_LAUNCH_PATTERNS.some((pattern) =>

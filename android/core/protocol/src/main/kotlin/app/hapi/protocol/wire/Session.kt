@@ -73,6 +73,10 @@ data class BackgroundTask(
     val id: String,
     val type: String,
     val description: String = "",
+    /** The tool call that started the task, when known. */
+    val callId: String? = null,
+    /** Epoch ms; absent with older Claude Code versions. */
+    val startedAt: Long? = null,
 )
 
 /**

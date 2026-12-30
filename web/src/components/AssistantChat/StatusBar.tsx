@@ -21,6 +21,7 @@ import { isFastServiceTier } from '@/lib/serviceTier'
 import { AgentQuotaStatus } from './AgentQuotaStatus'
 import { BackgroundTasksPopover } from './BackgroundTasksPopover'
 import type { SessionStatusTerminal } from '@/chat/sessionStatus'
+import type { AgentOutputTarget } from '@/components/AgentOutputDialog'
 import { useTranslation } from '@/lib/use-translation'
 import { useSessionHeaderMetadata } from '@/hooks/useSessionHeaderMetadata'
 import {
@@ -253,6 +254,7 @@ export function StatusBar(props: {
     /** The running background tasks; makes the status open a list with stop buttons (SOF-49). */
     backgroundTasks?: readonly SessionStatusTerminal[]
     onStopBackgroundTask?: (taskId: string) => Promise<void>
+    onOpenAgent?: (target: AgentOutputTarget) => void
     contextSize?: number
     contextCacheRead?: number
     contextWindow?: number | null
@@ -461,7 +463,7 @@ export function StatusBar(props: {
                         </Popover.Root>
                     )
                 ) : !props.thinking && props.active && props.backgroundTasks && props.backgroundTasks.length > 0 && (props.backgroundTaskCount ?? 0) > 0 ? (
-                    <BackgroundTasksPopover tasks={props.backgroundTasks} onStop={props.onStopBackgroundTask}>
+                    <BackgroundTasksPopover tasks={props.backgroundTasks} onStop={props.onStopBackgroundTask} onOpenAgent={props.onOpenAgent}>
                         <button
                             type="button"
                             data-testid="background-tasks-status"

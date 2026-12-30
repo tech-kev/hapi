@@ -158,12 +158,14 @@ describe('buildSessionStatusData', () => {
             backgroundTasks: [
                 { id: 'bg-2', type: 'local_bash', description: 'Watch tests' },
                 { id: 'bg-3', type: 'local_bash', description: 'Start server' },
-                { id: 'm-1', type: 'monitor_mcp', description: 'Watch deploy' }
+                { id: 'm-1', type: 'monitor_mcp', description: 'Watch deploy' },
+                { id: 'a-1', type: 'local_agent', description: 'Review backend', startedAt: 777 }
             ]
         })?.terminals).toEqual([
             { id: 'bg-2', type: 'local_bash', command: 'bun test --watch', cwd: null, startedAt: 100 },
             { id: 'bg-3', type: 'local_bash', command: 'Start server', cwd: null, startedAt: null },
-            { id: 'm-1', type: 'monitor_mcp', command: 'Watch deploy', cwd: null, startedAt: null }
+            { id: 'm-1', type: 'monitor_mcp', command: 'Watch deploy', cwd: null, startedAt: null },
+            { id: 'a-1', type: 'local_agent', command: 'Review backend', cwd: null, startedAt: 777 }
         ])
         expect(buildSessionStatusData({ goal: null, tasks: [], blocks, backgroundTasks: [] })).toBeNull()
     })
@@ -184,9 +186,37 @@ describe('buildSessionStatusData', () => {
             goal: null,
             tasks: [],
             blocks,
-            backgroundTasks: [{ id: 'bash_1', type: 'local_bash', description: 'dev server', callId: 'call-1' }]
+            backgroundTasks: [{ id: 'bash_1', type: 'local_bash', description: 'dev server', callId: 'call-1', startedAt: 999 }]
         })?.terminals).toEqual([
             { id: 'bash_1', type: 'local_bash', command: 'bun run dev', cwd: '/repo/web', startedAt: 555 }
+        ])
+    })
+
+    it('names the Agent call of a background agent, with or without its card', () => {
+        const blocks: ChatBlock[] = [toolBlock({
+            name: 'Agent',
+            tool: {
+                id: 'agent-call-1',
+                state: 'completed',
+                input: { description: 'Review backend', prompt: 'Review it' },
+                result: [{ type: 'text', text: 'Async agent launched successfully.\nagentId: a1 (internal ID)' }],
+                startedAt: 50
+            }
+        })]
+
+        expect(buildSessionStatusData({
+            goal: null,
+            tasks: [],
+            blocks,
+            backgroundTasks: [
+                { id: 'a1', type: 'local_agent', description: 'Review backend', startedAt: 60 },
+                { id: 'a2', type: 'local_agent', description: 'Out of window', startedAt: 70, callId: 'agent-call-2' },
+                { id: 'a3', type: 'local_agent', description: 'Unlinked', startedAt: 80 }
+            ]
+        })?.terminals).toEqual([
+            { id: 'a1', type: 'local_agent', command: 'Review backend', cwd: null, startedAt: 50, agentCallId: 'agent-call-1' },
+            { id: 'a2', type: 'local_agent', command: 'Out of window', cwd: null, startedAt: 70, agentCallId: 'agent-call-2' },
+            { id: 'a3', type: 'local_agent', command: 'Unlinked', cwd: null, startedAt: 80 }
         ])
     })
 })

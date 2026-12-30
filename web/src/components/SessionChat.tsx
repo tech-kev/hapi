@@ -104,6 +104,7 @@ import { SessionHeader } from '@/components/SessionHeader'
 import { TeamPanel } from '@/components/TeamPanel'
 import { SessionStatusPanel } from '@/components/SessionStatusPanel'
 import { buildSessionStatusData } from '@/chat/sessionStatus'
+import { AgentOutputDialog, type AgentOutputTarget } from '@/components/AgentOutputDialog'
 import { usePlatform } from '@/hooks/usePlatform'
 import { getToolCardDisplayPresentation, useToolCardDisplayMode } from '@/hooks/useToolCardDisplayMode'
 import { useConciseChatMode } from '@/hooks/useConciseChatMode'
@@ -1247,6 +1248,12 @@ function SessionChatInner(props: SessionChatProps) {
             reconciled.blocks
         ]
     )
+    const [agentOutput, setAgentOutput] = useState<AgentOutputTarget | null>(null)
+    const closeAgentOutput = useCallback(() => setAgentOutput(null), [])
+    const agentOutputRunning = agentOutput !== null && (
+        (sessionStatus?.terminals.some((task) => task.agentCallId === agentOutput.callId) ?? false)
+        || (sessionStatus?.subagents.some((agent) => agent.id === agentOutput.callId && agent.state !== 'error') ?? false)
+    )
     const hasRunningChildAgent = useMemo(
         () => hasAbortableAgentRun(reduced.blocks),
         [reduced.blocks]
@@ -1785,7 +1792,18 @@ function SessionChatInner(props: SessionChatProps) {
                 </div>
             ) : null}
 
-            {sessionStatus ? <SessionStatusPanel data={sessionStatus} /> : null}
+            {sessionStatus ? <SessionStatusPanel data={sessionStatus} onOpenAgent={setAgentOutput} /> : null}
+            {agentOutput ? (
+                <AgentOutputDialog
+                    key={agentOutput.callId}
+                    api={props.api}
+                    sessionId={props.session.id}
+                    metadata={props.session.metadata}
+                    target={agentOutput}
+                    running={agentOutputRunning}
+                    onClose={closeAgentOutput}
+                />
+            ) : null}
 
             <div className="flex flex-col min-h-0 flex-1">
             {props.session.teamState && (
@@ -2077,6 +2095,7 @@ function SessionChatInner(props: SessionChatProps) {
                         backgroundTaskCount={props.session.backgroundTaskCount}
                         backgroundTasks={sessionStatus?.terminals}
                         onStopBackgroundTask={handleStopBackgroundTask}
+                        onOpenAgent={setAgentOutput}
                         contextSize={reduced.latestUsage?.contextSize}
                         contextCacheRead={reduced.latestUsage?.cacheRead}
                         contextWindow={reduced.latestUsage?.contextWindow}

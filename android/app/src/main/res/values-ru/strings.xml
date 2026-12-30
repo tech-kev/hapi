@@ -763,6 +763,10 @@
     <string name="chat_agent_steps_loading">Загрузка шагов…</string>
     <string name="chat_agent_steps_failed">Не удалось загрузить шаги.</string>
     <string name="chat_agent_steps_retry">Повторить</string>
+    <string name="chat_agent_output_open">Открыть вывод</string>
+    <string name="chat_agent_output_empty">Агент ещё ничего не вывел.</string>
+    <string name="chat_agent_output_older">Загрузить предыдущие шаги</string>
+    <string name="chat_agent_output_finished">Завершён</string>
     <string name="chat_show_image">Показать изображение</string>
     <string name="media_displayed_image">Показано изображение</string>
     <string name="media_displayed_video">Показано видео</string>

@@ -633,7 +633,9 @@ export const BackgroundTaskSchema = z.object({
     id: z.string(),
     type: z.string(),
     description: z.string(),
-    callId: z.string().optional()
+    callId: z.string().optional(),
+    // Claude's `start_time` (epoch ms); older Claude Code versions omit it.
+    startedAt: z.number().optional()
 })
 
 export type BackgroundTask = z.infer<typeof BackgroundTaskSchema>

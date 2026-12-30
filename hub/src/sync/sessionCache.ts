@@ -980,6 +980,7 @@ export class SessionCache {
             task.id === current[index]?.id
             && task.description === current[index]?.description
             && task.callId === current[index]?.callId
+            && task.startedAt === current[index]?.startedAt
         )) return
 
         session.backgroundTasks = tasks

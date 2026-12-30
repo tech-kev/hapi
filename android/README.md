@@ -95,6 +95,11 @@ is in the window); they never move cursors or `hasMore` and are not written
 to snapshots. Opening the process of an Agent card without steps fetches that
 agent's newest rows (`MessagesQuery.Subagent`, `MessageWindowStore.loadSubagentMessages`).
 
+The status panel opens a background agent's output on its own page
+(`AgentOutputScreen`). `AgentOutputController` reads those rows from the hub
+itself and polls while the agent runs, so it works without the Agent card in
+the window.
+
 ## Build and test
 
 ```bash

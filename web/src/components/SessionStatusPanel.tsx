@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { formatDuration } from '@/chat/presentation'
 import type { SessionStatusData, SessionStatusSubagent } from '@/chat/sessionStatus'
+import type { AgentOutputTarget } from '@/components/AgentOutputDialog'
 import { ChecklistList } from '@/components/ToolCard/checklist'
 import { useTranslation } from '@/lib/use-translation'
 
@@ -26,7 +27,27 @@ function elapsedSince(startedAt: number | null, now: number): string | null {
     return formatDuration(Math.max(0, now - startedAt))
 }
 
-export function SessionStatusPanel({ data }: { data: SessionStatusData }) {
+/** Clickable when the row's agent output can be opened, plain text otherwise. */
+function OpenableRow(props: { onOpen?: () => void; children: ReactNode }) {
+    const { t } = useTranslation()
+    if (!props.onOpen) return <div className="min-w-0">{props.children}</div>
+    return (
+        <button
+            type="button"
+            onClick={props.onOpen}
+            title={t('agentOutput.open')}
+            className="-mx-1.5 flex min-w-0 items-center gap-2 rounded px-1.5 py-0.5 text-left hover:bg-[var(--app-secondary-bg)] focus:outline-none focus-visible:ring-1 focus-visible:ring-[var(--app-link)]"
+        >
+            <span className="block min-w-0 flex-1">{props.children}</span>
+            <span className="shrink-0 text-xs text-[var(--app-hint)]" aria-hidden="true">›</span>
+        </button>
+    )
+}
+
+export function SessionStatusPanel({ data, onOpenAgent }: {
+    data: SessionStatusData
+    onOpenAgent?: (target: AgentOutputTarget) => void
+}) {
     const { t } = useTranslation()
     const completedTasks = data.tasks.filter((task) => task.status === 'completed').length
     const hasLiveElapsed = data.terminals.length > 0
@@ -73,19 +94,22 @@ export function SessionStatusPanel({ data }: { data: SessionStatusData }) {
                                 const elapsed = subagent.state === 'error' && subagent.endedAt === null
                                     ? null : elapsedSince(subagent.startedAt, subagent.endedAt ?? now)
                                 return (
-                                    <div key={subagent.id} className="min-w-0 text-sm">
-                                        <div className="flex min-w-0 items-baseline gap-1.5">
+                                    <OpenableRow
+                                        key={subagent.id}
+                                        onOpen={onOpenAgent ? () => onOpenAgent({ callId: subagent.id, title: subagent.title }) : undefined}
+                                    >
+                                        <span className="flex min-w-0 items-baseline gap-1.5 text-sm">
                                             <span className={`shrink-0 text-xs ${subagentTone(subagent.state)}`}>●</span>
                                             <span className="min-w-0 break-words text-[var(--app-fg)]">{subagent.title}</span>
                                             <span className={`ml-auto shrink-0 text-xs ${subagentTone(subagent.state)}`}>
                                                 {t(`session.status.subagent.${subagent.state}`)}
                                                 {elapsed ? ` · ${elapsed}` : ''}
                                             </span>
-                                        </div>
+                                        </span>
                                         {subagent.detail ? (
-                                            <div className="ml-3.5 break-words text-xs text-[var(--app-hint)]">{subagent.detail}</div>
+                                            <span className="ml-3.5 block break-words text-xs text-[var(--app-hint)]">{subagent.detail}</span>
                                         ) : null}
-                                    </div>
+                                    </OpenableRow>
                                 )
                             })}
                         </div>
@@ -97,17 +121,21 @@ export function SessionStatusPanel({ data }: { data: SessionStatusData }) {
                         <div className="flex flex-col gap-1.5">
                             {data.terminals.map((terminal) => {
                                 const elapsed = elapsedSince(terminal.startedAt, now)
+                                const callId = terminal.agentCallId
                                 return (
-                                    <div key={terminal.id} className="min-w-0">
+                                    <OpenableRow
+                                        key={terminal.id}
+                                        onOpen={onOpenAgent && callId ? () => onOpenAgent({ callId, title: terminal.command }) : undefined}
+                                    >
                                         <code className="block overflow-hidden text-ellipsis whitespace-nowrap text-xs text-[var(--app-fg)]" title={terminal.command}>
                                             {terminal.command}
                                         </code>
                                         {(terminal.cwd || elapsed) ? (
-                                            <div className="overflow-hidden text-ellipsis whitespace-nowrap text-[11px] text-[var(--app-hint)]">
+                                            <span className="block overflow-hidden text-ellipsis whitespace-nowrap text-[11px] text-[var(--app-hint)]">
                                                 {[terminal.cwd, elapsed].filter(Boolean).join(' · ')}
-                                            </div>
+                                            </span>
                                         ) : null}
-                                    </div>
+                                    </OpenableRow>
                                 )
                             })}
                         </div>

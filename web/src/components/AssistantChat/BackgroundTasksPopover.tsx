@@ -2,6 +2,7 @@ import * as Popover from '@radix-ui/react-popover'
 import { useEffect, useState, type ReactNode } from 'react'
 import { formatDuration } from '@/chat/presentation'
 import type { SessionStatusTerminal } from '@/chat/sessionStatus'
+import type { AgentOutputTarget } from '@/components/AgentOutputDialog'
 import { useTranslation } from '@/lib/use-translation'
 
 /**
@@ -21,6 +22,7 @@ function TaskRow(props: {
     task: SessionStatusTerminal
     now: number
     onStop?: (taskId: string) => Promise<void>
+    onOpen?: () => void
 }) {
     const { t } = useTranslation()
     const [stopping, setStopping] = useState(false)
@@ -58,6 +60,16 @@ function TaskRow(props: {
                     </div>
                 ) : null}
             </div>
+            {props.onOpen ? (
+                <button
+                    type="button"
+                    onClick={props.onOpen}
+                    title={t('agentOutput.open')}
+                    className="shrink-0 rounded border border-[var(--app-border)] px-2 py-0.5 text-xs text-[var(--app-fg)] hover:bg-[var(--app-subtle-bg)]"
+                >
+                    {t('agentOutput.show')}
+                </button>
+            ) : null}
             {props.onStop && task.id ? (
                 <button
                     type="button"
@@ -75,6 +87,7 @@ function TaskRow(props: {
 export function BackgroundTasksPopover(props: {
     tasks: readonly SessionStatusTerminal[]
     onStop?: (taskId: string) => Promise<void>
+    onOpenAgent?: (target: AgentOutputTarget) => void
     children: ReactNode
 }) {
     const { t } = useTranslation()
@@ -104,9 +117,22 @@ export function BackgroundTasksPopover(props: {
                         {t('backgroundTasks.title')}
                     </div>
                     <div className="flex max-h-[min(50dvh,20rem)] flex-col overflow-y-auto">
-                        {props.tasks.map((task, index) => (
-                            <TaskRow key={task.id || index} task={task} now={now} onStop={props.onStop} />
-                        ))}
+                        {props.tasks.map((task, index) => {
+                            const callId = task.agentCallId
+                            const openAgent = props.onOpenAgent
+                            return (
+                                <TaskRow
+                                    key={task.id || index}
+                                    task={task}
+                                    now={now}
+                                    onStop={props.onStop}
+                                    onOpen={openAgent && callId ? () => {
+                                        setOpen(false)
+                                        openAgent({ callId, title: task.command })
+                                    } : undefined}
+                                />
+                            )
+                        })}
                     </div>
                 </Popover.Content>
             </Popover.Portal>

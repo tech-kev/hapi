@@ -567,6 +567,7 @@ class ChatViewModel(
     private var readerFollowsTail = true
     private var transcriptVisible = true
     internal val inspection = ChatInspectionState()
+    internal val agentOutput = AgentOutputController(api, sessionId, workerContext, inspection::publishAgentOutput)
     private val transcriptProjection = TranscriptProjection()
     val reconnecting: StateFlow<Boolean> = sseEngine.reconnecting(subscriptionKey)
         .stateIn(scope, SharingStarted.Eagerly, false)

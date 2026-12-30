@@ -47,6 +47,7 @@ class SessionStatusPanelTest {
         status: SessionStatusData,
         reads: () -> Long = { 0L },
         onStop: (String) -> Unit = {},
+        onOpenAgent: ((String, String) -> Unit)? = null,
     ) {
         compose.setContent {
             var expanded by remember { mutableStateOf(false) }
@@ -60,6 +61,7 @@ class SessionStatusPanelTest {
                         onStopTask = onStop,
                         modifier = Modifier.fillMaxWidth(),
                         now = reads,
+                        onOpenAgent = onOpenAgent,
                     )
                 }
             }
@@ -130,5 +132,24 @@ class SessionStatusPanelTest {
         compose.onNodeWithText("Stop").performClick()
         compose.waitForIdle()
         assertEquals(listOf("bg-1"), stopped)
+    }
+
+    @Test
+    fun `an agent row opens its output, a shell row does not`() {
+        val opened = mutableListOf<Pair<String, String>>()
+        setPanel(
+            SessionStatusData(
+                terminals = listOf(
+                    terminal,
+                    SessionStatusTerminal(id = "a1", type = "local_agent", command = "Review backend", agentCallId = "call-1"),
+                ),
+            ),
+            onOpenAgent = { callId, title -> opened += callId to title },
+        )
+        toggle()
+        compose.onNodeWithText("bun run dev").performClick()
+        compose.onNodeWithText("Review backend ›", substring = true).performClick()
+        compose.waitForIdle()
+        assertEquals(listOf("call-1" to "Review backend"), opened)
     }
 }

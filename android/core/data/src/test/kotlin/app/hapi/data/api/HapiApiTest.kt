@@ -194,7 +194,16 @@ class HapiApiTest {
         val url = requireNotNull(server.takeRequest().requestUrl)
         assertEquals("toolu_1", url.queryParameter("parentToolUseId"))
         assertNull(url.queryParameter("thread"))
+        assertNull(url.queryParameter("beforeAt"))
         assertEquals("100", url.queryParameter("limit"))
+
+        server.enqueue(
+            ok("""{"messages":[],"page":{"direction":"before","limit":100,"epoch":0,"reset":false,"hasMore":false}}""")
+        )
+        runBlocking { session.api.getMessages("s1", MessagesQuery.Subagent("toolu_1", 100, beforeAt = 7, beforeSeq = 3)) }
+        val older = requireNotNull(server.takeRequest().requestUrl)
+        assertEquals("7", older.queryParameter("beforeAt"))
+        assertEquals("3", older.queryParameter("beforeSeq"))
     }
 
     @Test

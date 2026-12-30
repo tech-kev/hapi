@@ -208,8 +208,8 @@ class SessionStatusTest {
         )
         val hubTasks = listOf(
             BackgroundTask(id = "bg-2", type = "local_bash", description = "Watch tests"),
-            BackgroundTask(id = "bg-1", type = "local_bash", description = "Dev server"),
-            BackgroundTask(id = "agent-7", type = "local_agent", description = "Review the diff"),
+            BackgroundTask(id = "bg-1", type = "local_bash", description = "Dev server", startedAt = 999),
+            BackgroundTask(id = "agent-7", type = "local_agent", description = "Review the diff", startedAt = 777),
             BackgroundTask(id = "bg-9", type = "local_bash", description = ""),
         )
 
@@ -225,13 +225,40 @@ class SessionStatusTest {
         assertEquals(456L, terminals[0].startedAt)
         assertEquals("bun run dev", terminals[1].command)
         assertEquals("/repo/web", terminals[1].cwd)
+        // The launching call is the earlier, exact start.
         assertEquals(123L, terminals[1].startedAt)
-        // Non-shell tasks and launches outside the window keep the hub's label, no clock.
+        // Non-shell tasks and launches outside the window keep the hub's label and stamp.
         assertEquals("Review the diff", terminals[2].command)
         assertEquals("local_agent", terminals[2].type)
-        assertNull(terminals[2].startedAt)
+        assertEquals(777L, terminals[2].startedAt)
         assertEquals("local_bash", terminals[3].command)
         assertNull(terminals[3].startedAt)
+    }
+
+    @Test
+    fun `background agents name the call whose output can be opened`() {
+        val blocks = listOf(
+            toolBlock(
+                name = "Agent",
+                toolId = "call-1",
+                state = ToolState.COMPLETED,
+                result = JsonPrimitive("Async agent launched successfully.\nagentId: a1 (internal ID)"),
+                startedAt = 50.0,
+            ),
+        )
+        val terminals = buildSessionStatusData(
+            goal = null,
+            tasks = null,
+            blocks = blocks,
+            backgroundTasks = listOf(
+                BackgroundTask(id = "a1", type = "local_agent", description = "Review", startedAt = 60),
+                BackgroundTask(id = "a2", type = "local_agent", description = "Out of window", callId = "call-2", startedAt = 70),
+                BackgroundTask(id = "a3", type = "local_agent", description = "Unlinked", startedAt = 80),
+            ),
+        )!!.terminals
+
+        assertEquals(listOf("call-1", "call-2", null), terminals.map { it.agentCallId })
+        assertEquals(listOf<Long?>(50, 70, 80), terminals.map { it.startedAt })
     }
 
     @Test

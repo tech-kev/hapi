@@ -29,6 +29,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -188,6 +189,8 @@ internal fun BackgroundTaskRow(
     stopState: BackgroundTaskStopState?,
     onStop: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Opens the agent's output; null when there is none to show. */
+    onOpen: (() -> Unit)? = null,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -195,9 +198,9 @@ internal fun BackgroundTaskRow(
             .fillMaxWidth()
             .testTag("background-task-row"),
     ) {
-        Column(modifier = Modifier.weight(1f)) {
+        Column(modifier = Modifier.weight(1f).openable(onOpen)) {
             Text(
-                text = task.command,
+                text = if (onOpen == null) task.command else "${task.command} ›",
                 style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -238,6 +241,14 @@ internal fun BackgroundTaskRow(
             }
         }
     }
+}
+
+/** Makes a status row open its agent's output; unchanged when there is none. */
+@Composable
+internal fun Modifier.openable(onOpen: (() -> Unit)?): Modifier = if (onOpen == null) {
+    this
+} else {
+    clickable(role = Role.Button, onClickLabel = stringResource(R.string.chat_agent_output_open), onClick = onOpen)
 }
 
 /** Web `backgroundTaskTypeKey`. */

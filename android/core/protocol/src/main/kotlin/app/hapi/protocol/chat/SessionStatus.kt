@@ -88,8 +88,10 @@ data class SessionStatusTerminal(
     val type: String,
     val command: String,
     val cwd: String? = null,
-    /** Null when the launch is not in the message window: no elapsed time then. */
+    /** Start of the launching call, else the hub's stamp; null hides the elapsed time. */
     val startedAt: Long? = null,
+    /** Agents only: the Agent call whose output can be opened. */
+    val agentCallId: String? = null,
 )
 
 data class SessionStatusData(
@@ -127,6 +129,10 @@ private fun matchesText(value: JsonElement?, pattern: Regex): Boolean = when (va
 private fun backgroundLaunchPattern(taskId: String): Regex =
     Regex("background[^\\n]*\\bID: ${Regex.escape(taskId)}(?![\\w-])")
 
+/** Web `hasClaudeAgentLaunchId`: the Agent result names the background agent it started. */
+private fun agentLaunchPattern(taskId: String): Regex =
+    Regex("\\bagentId: ${Regex.escape(taskId)}(?![\\w-])")
+
 /** Command line of a Bash input: `command`/`cmd` string, or a string array joined by spaces. */
 private fun commandFromInput(input: JsonElement?): String? {
     getInputStringAny(input, listOf("command", "cmd"))?.let { return it }
@@ -156,9 +162,17 @@ private fun buildBackgroundTerminals(
     tools: List<ToolCallBlock>,
     tasks: List<BackgroundTask>,
 ): List<SessionStatusTerminal> = tasks.map { task ->
-    val launch = if (task.type == "local_bash" && task.id.isNotEmpty()) backgroundLaunchPattern(task.id) else null
-    val block = launch?.let { pattern ->
-        tools.firstOrNull { it.tool.name == "Bash" && matchesText(it.tool.result, pattern) }
+    val isAgent = task.type == "local_agent"
+    val block = when {
+        task.callId != null -> tools.firstOrNull { it.tool.id == task.callId }
+        task.id.isEmpty() -> null
+        isAgent -> agentLaunchPattern(task.id).let { pattern ->
+            tools.firstOrNull { isSubagentToolName(it.tool.name) && matchesText(it.tool.result, pattern) }
+        }
+        task.type == "local_bash" -> backgroundLaunchPattern(task.id).let { pattern ->
+            tools.firstOrNull { it.tool.name == "Bash" && matchesText(it.tool.result, pattern) }
+        }
+        else -> null
     }
     SessionStatusTerminal(
         id = task.id,
@@ -167,7 +181,8 @@ private fun buildBackgroundTerminals(
             ?: task.description.ifEmpty { null }
             ?: task.type,
         cwd = block?.let { getInputStringAny(it.tool.input, listOf("cwd", "workdir", "path")) },
-        startedAt = block?.let { it.tool.startedAt?.toLong() ?: it.createdAt },
+        startedAt = block?.let { it.tool.startedAt?.toLong() ?: it.createdAt } ?: task.startedAt,
+        agentCallId = if (isAgent) task.callId ?: block?.tool?.id else null,
     )
 }
 

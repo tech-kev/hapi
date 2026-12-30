@@ -404,6 +404,9 @@ class ClaudeRemoteLauncher extends RemoteLauncherBase {
                 }
             }
 
+            const linkedSnapshot = backgroundWork.linkStartedAgent(message);
+            if (linkedSnapshot) messageQueue.enqueue(linkedSnapshot);
+
             if (message.type === 'assistant') {
                 backgroundWork.observeToolUses(message);
                 let umessage = message as SDKAssistantMessage;

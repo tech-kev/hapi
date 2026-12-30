@@ -1,5 +1,5 @@
 import { isObject } from '@hapi/protocol'
-import { hasClaudeBackgroundLaunchId } from '@hapi/protocol/backgroundWork'
+import { hasClaudeAgentLaunchId, hasClaudeBackgroundLaunchId } from '@hapi/protocol/backgroundWork'
 import type { BackgroundTask, ThreadGoal, TodoItem } from '@/types/api'
 import type { ChatBlock, ToolCallBlock } from '@/chat/types'
 import { isSubagentToolName } from '@/chat/subagentTool'
@@ -22,6 +22,8 @@ export type SessionStatusTerminal = {
     command: string
     cwd: string | null
     startedAt: number | null
+    /** Agents only: the Agent call whose steps can be opened. */
+    agentCallId?: string
 }
 
 export type SessionStatusData = {
@@ -56,17 +58,24 @@ function buildBackgroundTerminals(
         // A snapshot with a call id already names its card. Tasks without one
         // link to the Bash result that carries their native launch id.
         const linked = task.callId ? tools.find((tool) => tool.tool.id === task.callId) : null
-        const canFallback = !task.callId && task.type === 'local_bash' && Boolean(task.id)
+        const canFallback = !task.callId && Boolean(task.id)
+        const isAgent = task.type === 'local_agent'
         const block = linked ?? (canFallback
-            ? tools.find((tool) => tool.tool.name === 'Bash'
-                && hasClaudeBackgroundLaunchId(tool.tool.result, task.id))
+            ? tools.find((tool) => isAgent
+                ? isSubagentToolName(tool.tool.name) && hasClaudeAgentLaunchId(tool.tool.result, task.id)
+                : task.type === 'local_bash' && tool.tool.name === 'Bash'
+                    && hasClaudeBackgroundLaunchId(tool.tool.result, task.id))
             : undefined)
+        const agentCallId = isAgent ? task.callId ?? block?.tool.id : undefined
         return {
             id: task.id,
             type: task.type,
             command: (block && commandFromInput(block.tool.input)) || task.description || task.type,
             cwd: block ? getInputStringAny(block.tool.input, ['cwd', 'workdir', 'path']) : null,
-            startedAt: block ? block.tool.startedAt ?? block.createdAt : null
+            // A command moved to the background started with its call, so the
+            // card wins; without one Claude's own start time is used.
+            startedAt: block ? block.tool.startedAt ?? block.createdAt : task.startedAt ?? null,
+            ...(agentCallId ? { agentCallId } : {})
         }
     })
 }

@@ -11,6 +11,8 @@ internal data class Inspected<T>(val value: T, val stale: Boolean)
 /** Screen-owned selection snapshots. Recycled rows never own an inspector or a payload Bundle. */
 internal class ChatInspectionState {
     private var tools = emptyMap<String, ToolCallBlock>()
+    /** Tools of the agent output on screen; they may not be part of the chat window. */
+    private var agentOutputTools = emptyMap<String, ToolCallBlock>()
     private var groups = emptyMap<String, ToolGroupBlock>()
     private var messages = emptyMap<String, UserTextBlock>()
     private val savedTools = mutableMapOf<String, ToolCallBlock>()
@@ -54,8 +56,18 @@ internal class ChatInspectionState {
         mutableRevision.value++
     }
 
+    @Synchronized fun publishAgentOutput(blocks: List<ChatBlock>) {
+        val next = mutableMapOf<String, ToolCallBlock>()
+        fun collect(block: ChatBlock) {
+            if (block is ToolCallBlock) { next[block.id] = block; block.children.forEach(::collect) }
+        }
+        blocks.forEach(::collect)
+        agentOutputTools = next
+        mutableRevision.value++
+    }
+
     @Synchronized fun tool(id: String): Inspected<ToolCallBlock>? {
-        val live = tools[id]
+        val live = tools[id] ?: agentOutputTools[id]
         val value = live ?: savedTools[id] ?: savedGroups.values.firstNotNullOfOrNull { group -> group.tools.find { it.id == id } }
         return value?.let { Inspected(it, live == null) }
     }
@@ -72,6 +84,7 @@ internal class ChatInspectionState {
 
     @Synchronized fun clearSelections() {
         savedTools.clear(); savedGroups.clear(); savedMessages.clear()
+        agentOutputTools = emptyMap()
     }
 
     @Synchronized fun invalidate() {

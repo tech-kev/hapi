@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { SessionStatusSubagent } from '@/chat/sessionStatus'
 import { SessionStatusPanel } from './SessionStatusPanel'
@@ -41,5 +41,19 @@ describe('SessionStatusPanel elapsed time', () => {
         const before = status.textContent
         act(() => { vi.advanceTimersByTime(1_000) })
         expect(status.textContent).not.toBe(before)
+    })
+})
+
+describe('SessionStatusPanel agent output', () => {
+    it('opens the output of agents, but not of shell commands', () => {
+        const onOpenAgent = vi.fn()
+        render(<SessionStatusPanel onOpenAgent={onOpenAgent} data={{ goal: null, tasks: [], subagents: [], terminals: [
+            { id: 'a1', type: 'local_agent', command: 'Review backend', cwd: null, startedAt: 1_000, agentCallId: 'call-1' },
+            { id: 'b1', type: 'local_bash', command: 'bun run dev', cwd: null, startedAt: 1_000 }
+        ] }} />)
+        const buttons = screen.getAllByTitle('agentOutput.open')
+        expect(buttons).toHaveLength(1)
+        fireEvent.click(buttons[0]!)
+        expect(onOpenAgent).toHaveBeenCalledWith({ callId: 'call-1', title: 'Review backend' })
     })
 })

@@ -267,7 +267,7 @@ type TraceChildRowProps = {
     mode: 'trace' | 'session'
 }
 
-function TraceChildRow({ child, metadata, expanded, onToggle, mode }: TraceChildRowProps) {
+export function TraceChildRow({ child, metadata, expanded, onToggle, mode }: TraceChildRowProps) {
     const { t } = useTranslation()
     const isSessionMode = mode === 'session'
     const rowClassName = isSessionMode

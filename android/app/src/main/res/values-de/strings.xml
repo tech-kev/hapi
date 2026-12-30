@@ -749,6 +749,10 @@
     <string name="chat_agent_steps_loading">Ablauf wird geladen …</string>
     <string name="chat_agent_steps_failed">Ablauf konnte nicht geladen werden.</string>
     <string name="chat_agent_steps_retry">Erneut versuchen</string>
+    <string name="chat_agent_output_open">Ausgabe öffnen</string>
+    <string name="chat_agent_output_empty">Der Agent hat noch nichts ausgegeben.</string>
+    <string name="chat_agent_output_older">Frühere Schritte laden</string>
+    <string name="chat_agent_output_finished">Beendet</string>
     <string name="chat_show_image">Bild anzeigen</string>
     <string name="media_displayed_image">Angezeigtes Bild</string>
     <string name="media_displayed_video">Angezeigtes Video</string>

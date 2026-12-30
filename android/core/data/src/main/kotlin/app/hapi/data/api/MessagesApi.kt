@@ -38,13 +38,16 @@ sealed interface MessagesQuery {
     ) : MessagesQuery
 
     /**
-     * One subagent's newest rows (`parentToolUseId`, SOF-210): history pages
+     * One subagent's newest rows (`parentToolUseId`, SOF-210), or the ones
+     * before a cursor when both `before` keys are set: history pages
      * carry the main thread only, so an Agent card from history loads its
      * steps through this on demand.
      */
     data class Subagent(
         val parentToolUseId: String,
         override val limit: Int,
+        val beforeAt: Long? = null,
+        val beforeSeq: Long? = null,
     ) : MessagesQuery
 }
 

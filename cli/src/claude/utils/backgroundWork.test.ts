@@ -489,4 +489,26 @@ describe('ClaudeBackgroundWorkTracker', () => {
             { task_id: 'bash_other', task_type: 'local_bash', description: 'other' }
         ]);
     });
+
+    it('links an agent to its call once task_started follows the snapshot', () => {
+        const tracker = new ClaudeBackgroundWorkTracker();
+        const agent = { task_id: 'agent-1', task_type: 'local_agent', description: 'Review', start_time: 1_000 };
+        const snapshot = (tasks: unknown[]) => ({
+            type: 'system', uuid: 'snapshot-1', subtype: 'background_tasks_changed', tasks
+        }) as RawJSONLines;
+        const started = (tool_use_id: string, task_type = 'local_agent', task_id = 'agent-1') =>
+            ({ type: 'system', subtype: 'task_started', task_id, tool_use_id, task_type });
+
+        expect(tracker.withSnapshotCallIds(snapshot([agent]))).toMatchObject({ tasks: [agent] });
+        expect(tracker.linkStartedAgent(started('toolu-agent'))).toEqual(snapshot([{ ...agent, callId: 'toolu-agent' }]));
+        // Shell tasks link through their tool result, unlisted agents wait for their snapshot.
+        expect(tracker.linkStartedAgent(started('toolu-bash', 'local_bash', 'bash-1'))).toBeNull();
+        expect(tracker.linkStartedAgent(started('toolu-2', 'local_agent', 'agent-2'))).toBeNull();
+
+        // Resumed via SendMessage after a /clear: its steps stay under the first call.
+        tracker.withSnapshotCallIds(snapshot([]));
+        tracker.reset();
+        expect(tracker.withSnapshotCallIds(snapshot([agent]))).toMatchObject({ tasks: [{ callId: 'toolu-agent' }] });
+        expect(tracker.linkStartedAgent(started('toolu-send'))).toBeNull();
+    });
 });

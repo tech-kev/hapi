@@ -24,6 +24,7 @@ export function extractBackgroundTasks(messageContent: unknown): BackgroundTask[
         id: typeof task.task_id === 'string' ? task.task_id : '',
         type: typeof task.task_type === 'string' ? task.task_type : '',
         description: typeof task.description === 'string' ? task.description : '',
-        ...(typeof task.callId === 'string' ? { callId: task.callId } : {})
+        ...(typeof task.callId === 'string' ? { callId: task.callId } : {}),
+        ...(typeof task.start_time === 'number' ? { startedAt: task.start_time } : {})
     }))
 }

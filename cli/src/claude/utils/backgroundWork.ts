@@ -54,6 +54,13 @@ export class ClaudeBackgroundWorkTracker {
     private readonly backgroundCallIds = new Set<string>();
     private readonly bashCallIds = new Set<string>();
     private readonly completedCallIds = new Set<string>();
+    /**
+     * Agent task id -> the Agent call that started it; its steps are stored
+     * under that call id. The first link wins and survives reset(): an agent
+     * resumed via SendMessage keeps writing under its original call.
+     */
+    private readonly agentCallIdByTaskId = new Map<string, string>();
+    private lastSnapshot: RawJSONLines | null = null;
 
     reset(): void {
         this.callIdByNativeId.clear();
@@ -197,6 +204,24 @@ export class ClaudeBackgroundWorkTracker {
         };
     }
 
+    /**
+     * Claude names an agent's call only in `task_started`, which follows the
+     * snapshot listing the agent. Returns that snapshot again, now linked, or
+     * null when there is nothing new to report.
+     */
+    linkStartedAgent(message: unknown): RawJSONLines | null {
+        const record = asRecord(message);
+        if (record?.type !== 'system' || record.subtype !== 'task_started' || record.task_type !== 'local_agent') return null;
+        const { task_id: taskId, tool_use_id: callId } = record;
+        if (typeof taskId !== 'string' || typeof callId !== 'string') return null;
+        if (this.agentCallIdByTaskId.has(taskId)) return null;
+        this.agentCallIdByTaskId.set(taskId, callId);
+
+        const tasks = (this.lastSnapshot as { tasks?: unknown } | null)?.tasks;
+        const listed = Array.isArray(tasks) && tasks.some((task) => asRecord(task)?.task_id === taskId);
+        return listed ? this.withSnapshotCallIds(this.lastSnapshot!) : null;
+    }
+
     withSnapshotCallIds(logMessage: RawJSONLines): RawJSONLines {
         if (logMessage.type !== 'system' || logMessage.subtype !== 'background_tasks_changed') return logMessage;
         const tasks = (logMessage as RawJSONLines & { tasks?: unknown }).tasks;
@@ -205,9 +230,10 @@ export class ClaudeBackgroundWorkTracker {
         const linked = tasks.map((task) => {
             const record = asRecord(task);
             if (!record || typeof record.task_id !== 'string') return task;
-            const callId = this.callIdByNativeId.get(record.task_id);
+            const callId = this.callIdByNativeId.get(record.task_id) ?? this.agentCallIdByTaskId.get(record.task_id);
             return callId ? { ...record, callId } : task;
         });
-        return { ...logMessage, tasks: linked } as RawJSONLines;
+        this.lastSnapshot = { ...logMessage, tasks: linked } as RawJSONLines;
+        return this.lastSnapshot;
     }
 }

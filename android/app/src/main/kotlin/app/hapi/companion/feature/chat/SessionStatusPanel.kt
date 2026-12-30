@@ -87,6 +87,8 @@ internal fun SessionStatusPanel(
     focusTerminalsRequest: Int = 0,
     onFocusTerminalsHandled: () -> Unit = {},
     now: () -> Long = System::currentTimeMillis,
+    /** Opens an agent's output by its Agent call id; the second value is its title. */
+    onOpenAgent: ((String, String) -> Unit)? = null,
 ) {
     Surface(
         modifier = modifier
@@ -138,6 +140,7 @@ internal fun SessionStatusPanel(
                     bodyMaxHeight = bodyMaxHeight,
                     stopStates = stopStates,
                     onStopTask = onStopTask,
+                    onOpenAgent = onOpenAgent,
                     focusTerminalsRequest = focusTerminalsRequest,
                     onFocusTerminalsHandled = onFocusTerminalsHandled,
                 )
@@ -189,6 +192,7 @@ private fun StatusSections(
     bodyMaxHeight: Dp,
     stopStates: Map<String, BackgroundTaskStopState>,
     onStopTask: (String) -> Unit,
+    onOpenAgent: ((String, String) -> Unit)?,
     focusTerminalsRequest: Int,
     onFocusTerminalsHandled: () -> Unit,
 ) {
@@ -236,6 +240,7 @@ private fun StatusSections(
                             nowMs = nowMs,
                             stopStates = stopStates,
                             onStopTask = onStopTask,
+                            onOpenAgent = onOpenAgent,
                         )
                     }
                     // Two columns: a lone trailing section keeps to its half.
@@ -256,6 +261,7 @@ private fun RowScope.StatusSectionCell(
     nowMs: Long,
     stopStates: Map<String, BackgroundTaskStopState>,
     onStopTask: (String) -> Unit,
+    onOpenAgent: ((String, String) -> Unit)?,
 ) {
     Box(modifier = Modifier.weight(1f).testTag("session-status-${kind.name.lowercase()}")) {
         when (kind) {
@@ -291,7 +297,13 @@ private fun RowScope.StatusSectionCell(
 
             StatusSectionKind.SUBAGENTS -> Section(title = stringResource(R.string.session_status_subagents)) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    status.subagents.forEach { subagent -> SubagentRow(subagent = subagent, nowMs = nowMs) }
+                    status.subagents.forEach { subagent ->
+                        SubagentRow(
+                            subagent = subagent,
+                            nowMs = nowMs,
+                            onOpen = onOpenAgent?.let { open -> { open(subagent.id, subagent.title) } },
+                        )
+                    }
                 }
             }
 
@@ -303,6 +315,9 @@ private fun RowScope.StatusSectionCell(
                             nowMs = nowMs,
                             stopState = stopStates[terminal.id],
                             onStop = { onStopTask(terminal.id) },
+                            onOpen = terminal.agentCallId?.let { callId ->
+                                onOpenAgent?.let { open -> { open(callId, terminal.command) } }
+                            },
                         )
                     }
                 }
@@ -366,7 +381,7 @@ private fun TaskRow(text: String, status: String) {
 }
 
 @Composable
-private fun SubagentRow(subagent: SessionStatusSubagent, nowMs: Long) {
+private fun SubagentRow(subagent: SessionStatusSubagent, nowMs: Long, onOpen: (() -> Unit)?) {
     val label = when (subagent.state) {
         SessionSubagentState.ERROR -> stringResource(R.string.session_status_subagent_error)
         SessionSubagentState.WAITING -> stringResource(R.string.session_status_subagent_waiting)
@@ -378,7 +393,7 @@ private fun SubagentRow(subagent: SessionStatusSubagent, nowMs: Long) {
     } else {
         elapsedSince(subagent.startedAt, subagent.endedAt ?: nowMs)
     }
-    Column {
+    Column(modifier = Modifier.openable(onOpen)) {
         Row(verticalAlignment = Alignment.Top) {
             Box(modifier = Modifier.size(16.dp), contentAlignment = Alignment.Center) {
                 when (subagent.state) {
@@ -400,7 +415,7 @@ private fun SubagentRow(subagent: SessionStatusSubagent, nowMs: Long) {
                 }
             }
             Text(
-                text = subagent.title,
+                text = if (onOpen == null) subagent.title else "${subagent.title} ›",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier
