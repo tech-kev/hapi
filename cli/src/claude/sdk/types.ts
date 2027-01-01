@@ -162,6 +162,15 @@ export interface SendNowRequest extends ControlRequest {
     message_uuid: string
 }
 
+/**
+ * Take back a message already written to stdin that Claude has not picked up
+ * yet. Answers `cancelled: false` once it belongs to a turn.
+ */
+export interface CancelAsyncMessageRequest extends ControlRequest {
+    subtype: 'cancel_async_message'
+    message_uuid: string
+}
+
 export interface SetPermissionModeRequest extends ControlRequest {
     subtype: 'set_permission_mode'
     mode: PermissionModeOf<typeof Flavors.claude>

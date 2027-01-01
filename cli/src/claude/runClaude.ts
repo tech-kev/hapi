@@ -338,6 +338,7 @@ export async function runClaude(options: StartOptions = {}): Promise<void> {
             ...metadata?.capabilities,
             automaticSteer: true,
             immediateSteer: true,
+            withdrawSteer: true,
             ...(conversationHistory ? { conversationHistory } : {})
         }
     }))
@@ -1146,12 +1147,19 @@ export async function runClaude(options: StartOptions = {}): Promise<void> {
             }
             return true;
         }
+        const settle = (removed: ReturnType<typeof messageQueue.cancelByLocalId>) => {
+            if (removed === true) {
+                session.discardPendingHubPromptEcho(localId);
+            }
+            logger.debug(`[claude] cancelByLocalId(${localId}): ${removed === true ? 'removed' : removed || 'not found (best-effort)'}`);
+            return removed;
+        };
         const removed = messageQueue.cancelByLocalId(localId);
-        if (removed) {
-            session.discardPendingHubPromptEcho(localId);
-        }
-        logger.debug(`[claude] cancelByLocalId(${localId}): ${removed ? 'removed' : 'not found (best-effort)'}`);
-        return removed;
+        const withdrawSteer = currentSessionRef.current?.withdrawSteer;
+        if (removed !== 'in-flight' || !withdrawSteer) return settle(removed);
+        // Already written to the running turn: ask Claude to give it back. If
+        // not, the row may have been picked up or queued again meanwhile.
+        return withdrawSteer(localId).then((withdrawn) => settle(withdrawn || messageQueue.cancelByLocalId(localId)));
     });
 
     const resolvePermissionMode = (value: unknown): PermissionMode => {

@@ -19,6 +19,7 @@ import {
     type StopTaskRequest,
     type BackgroundTasksRequest,
     type SendNowRequest,
+    type CancelAsyncMessageRequest,
     type SDKControlResponse,
     type CanCallToolCallback,
     type CanUseToolControlRequest,
@@ -306,6 +307,22 @@ export class Query implements AsyncIterableIterator<SDKMessage> {
         } as SendNowRequest, this.childStdin)
         const outcome = response.response?.send_now
         return typeof outcome === 'string' ? outcome : 'unknown'
+    }
+
+    /**
+     * Take back a message written to stdin. True only when Claude confirms
+     * that it had not picked the message up and will not run it.
+     */
+    async cancelMessage(messageUuid: string): Promise<boolean> {
+        if (!this.childStdin) {
+            throw new Error('cancelMessage requires --input-format stream-json')
+        }
+
+        const response = await this.request({
+            subtype: 'cancel_async_message',
+            message_uuid: messageUuid
+        } as CancelAsyncMessageRequest, this.childStdin) as { response?: { cancelled?: unknown } }
+        return response.response?.cancelled === true
     }
 
     /**

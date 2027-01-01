@@ -2147,6 +2147,24 @@ describe('MessageService.sweepImmediateQueuedOnSessionEnd — scheduled rows are
     })
 })
 
+it.each([
+    ['takes back a steered row the agent has not picked up', { removed: true }, 'cancelled', 'absent', ['message-cancelled']],
+    ['keeps waiting for a steered row the agent already has', { removed: false, inFlight: true }, 'busy', 'dispatching', []],
+    ['holds a steered row without a clear answer', { removed: false }, 'busy', 'indeterminate', ['messages-indeterminate']]
+] as const)('%s', async (_name, answer, status, stored, events) => {
+    const store = makeStore()
+    try {
+        const session = makeSession(store, 'withdraw-steer')
+        const message = store.messages.addMessage(session.id, { role: 'user', content: { type: 'text', text: 'never mind' } }, 'steered')
+        store.messages.setMessagesDeliveryState(session.id, ['steered'], 'dispatching')
+        const publisher = makePublisher()
+        const service = new MessageService(store, makeIo((ack) => ack(null, [answer])), publisher as unknown as EventPublisher)
+        expect(await service.cancelQueuedMessage(session.id, message.id)).toEqual({ status, localId: 'steered' })
+        expect(store.messages.lookupQueuedMessage(session.id, message.id).status).toBe(stored)
+        expect(publisher.events.map((event) => event.type)).toEqual([...events])
+    } finally { store.close() }
+})
+
 it('preserves live confirmation state when an idempotent send repeats the same durable input', async () => {
     const store = makeStore()
     const session = makeSession(store, 'duplicate-pending-input')

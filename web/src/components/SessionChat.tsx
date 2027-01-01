@@ -2051,6 +2051,8 @@ function SessionChatInner(props: SessionChatProps) {
                                     && hasActiveSteeringTurn(props.session)
                                     && !controlledByUser
                                     && props.session.metadata?.capabilities?.immediateSteer === true}
+                                canWithdraw={!controlledByUser
+                                    && props.session.metadata?.capabilities?.withdrawSteer === true}
                             />
                         </div>
 

@@ -981,7 +981,7 @@ class ChatViewModel(
         .filterNotNull()
         .flatMapLatest { store ->
             combine(store.state, queuedOpPending, sessionStateFlow()) { window, opPending, session ->
-                buildQueuedRows(window, opPending, session.thinking, session.canDeliverNow)
+                buildQueuedRows(window, opPending, session.thinking, session.canDeliverNow, session.canWithdraw)
             }
         }
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
@@ -2894,6 +2894,7 @@ class ChatViewModel(
         opPending: Boolean,
         thinking: Boolean,
         deliverNowSupported: Boolean,
+        withdrawSupported: Boolean,
     ): List<QueuedRowUi> {
         val queued = window.messages.filter { it.isQueuedForInvocation }
         // Web `sortQueuedMessages`: immediate first (submission order), then
@@ -2907,8 +2908,8 @@ class ChatViewModel(
             val hasServerEcho = row.localId == null || row.id != row.localId
             val awaitingAgent = thinking && row.status == MessageStatus.Indeterminate && row.wire.deliveryPending
             val indeterminate = row.status == MessageStatus.Indeterminate && !awaitingAgent
-            // The hub cannot cancel a row the turn already holds (web `deliveryPending`).
-            val canAct = hasServerEcho && !opPending && !awaitingAgent
+            // Only newer runners can take back a row the turn already holds (web `canWithdraw`).
+            val canAct = hasServerEcho && !opPending && (!awaitingAgent || withdrawSupported)
             QueuedRowUi(
                 id = row.id,
                 localId = row.localId,
@@ -3305,7 +3306,12 @@ class ChatViewModel(
         currentDetail()?.metadata?.flavor
             ?: sessionStore.sessions.value.firstOrNull { it.id == sessionId }?.metadata?.flavor
 
-    private class SessionLiveState(val active: Boolean, val thinking: Boolean, val canDeliverNow: Boolean = false)
+    private class SessionLiveState(
+        val active: Boolean,
+        val thinking: Boolean,
+        val canDeliverNow: Boolean = false,
+        val canWithdraw: Boolean = false,
+    )
 
     private fun currentSessionState(): SessionLiveState {
         val detail = currentDetail()
@@ -3322,6 +3328,7 @@ class ChatViewModel(
             active = detail?.active ?: summary?.active ?: false,
             thinking = detail?.thinking ?: summary?.thinking ?: false,
             canDeliverNow = detail?.metadata?.capabilities?.immediateSteer == true && !terminalControlled(detail),
+            canWithdraw = detail?.metadata?.capabilities?.withdrawSteer == true && !terminalControlled(detail),
         )
     }
 

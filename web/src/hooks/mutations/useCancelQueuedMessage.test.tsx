@@ -111,6 +111,22 @@ describe('useCancelQueuedMessage', () => {
         expect(storeMocks.markMessagesConsumed).not.toHaveBeenCalled()
     })
 
+    it('keeps a row visible the running turn still has to pick up when cancel returns busy', async () => {
+        const api = {
+            cancelMessage: vi.fn().mockResolvedValue({ status: 'busy', localId: 'local-1' }),
+            getQueuedState: vi.fn().mockResolvedValue({ invokedLocalMessages: [], queuedLocalIds: [], indeterminateLocalIds: ['local-1'] }),
+        } as unknown as ApiClientType
+        const snapshot = makeSnapshot({ deliveryState: 'indeterminate', deliveryPending: true })
+        const { result } = renderHook(() => useCancelQueuedMessage(api), { wrapper: createWrapper() })
+
+        await act(async () => {
+            await result.current.mutateAsync({ sessionId: 'session-1', messageId: 'server-message-id', localId: 'local-1', snapshot })
+        })
+
+        expect(storeMocks.appendOptimisticMessage).toHaveBeenCalledTimes(1)
+        expect(storeMocks.appendOptimisticMessage).toHaveBeenCalledWith('session-1', snapshot)
+    })
+
     it('upgrades force-dismiss busy to invoked when getQueuedState reports consumed', async () => {
         const api = {
             cancelMessage: vi.fn().mockResolvedValue({ status: 'busy', localId: 'local-1' }),

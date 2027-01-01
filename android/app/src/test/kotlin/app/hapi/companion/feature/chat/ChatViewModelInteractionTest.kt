@@ -1230,6 +1230,28 @@ class ChatViewModelInteractionTest {
     }
 
     @Test
+    fun `a row awaiting the agent can be edited when the runner can take it back`() = runTest {
+        val session = detail(thinking = true)
+        val harness = InteractionHarness(
+            this,
+            session.copy(metadata = session.metadata!!.copy(capabilities = SessionCapabilities(withdrawSteer = true))),
+        )
+        harness.viewModel.start()
+        val window = harness.window()
+        window.ingestSseMessages(
+            listOf(app.hapi.protocol.window.WindowMessage(queuedServerRow("srv-10", "l-10", "fix me"))),
+        )
+        window.markIndeterminate(listOf("l-10"), dispatching = true)
+
+        val row = harness.viewModel.queuedRows.first { rows -> rows.any { it.awaitingAgent && it.canAct } }.single()
+        assertFalse(row.canSteer)
+
+        harness.viewModel.editQueuedMessage("srv-10")
+        harness.viewModel.composer.first { it.text == "fix me" }
+        assertEquals(listOf("srv-10"), harness.api.cancelCalls.value)
+    }
+
+    @Test
     fun `edit cancels and prefills the composer`() = runTest {
         val harness = InteractionHarness(this)
         harness.viewModel.start()

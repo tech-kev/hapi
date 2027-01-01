@@ -14,6 +14,7 @@ const harness = vi.hoisted(() => ({
     signal: null as AbortSignal | null,
     denyPendingForSteer: vi.fn(),
     deliverNow: vi.fn(async (_uuid: string) => {}),
+    withdraw: vi.fn(async (_uuid: string) => true),
     pendingDecision: false
 }))
 
@@ -25,6 +26,7 @@ vi.mock('./claudeRemote', () => ({
         let open = true
         opts.onSteerTargetChange({
             deliverNow: harness.deliverNow,
+            withdraw: harness.withdraw,
             steer: (message: string) => {
                 if (!open) return null
                 const uuid = `steer-uuid-${harness.steered.length + 1}`
@@ -146,7 +148,7 @@ async function startTurn() {
         await launched
         session.stopKeepAlive()
     }
-    return { client, queue, steer, stop, onNativeInputSubmitted }
+    return { client, queue, session, steer, stop, onNativeInputSubmitted }
 }
 
 describe('claudeRemoteLauncher steer', () => {
@@ -160,6 +162,8 @@ describe('claudeRemoteLauncher steer', () => {
         harness.deliverNow.mockReset()
         harness.deliverNow.mockImplementation(async () => {})
         harness.pendingDecision = false
+        harness.withdraw.mockReset()
+        harness.withdraw.mockImplementation(async () => true)
     })
 
     it('steers a queued row and has it delivered at once on "now"', async () => {
@@ -173,6 +177,29 @@ describe('claudeRemoteLauncher steer', () => {
         } finally {
             await stop()
         }
+    })
+
+    it('takes a steered row back only while Claude has not picked it up', async () => {
+        const { client, queue, session, steer, stop } = await startTurn()
+        try {
+            queue.push('Never mind', DEFAULT_MODE, 'back-1')
+            await expect(session.withdrawSteer!('back-1')).resolves.toBe(false)
+            expect(harness.withdraw).not.toHaveBeenCalled()
+
+            await steer('back-1', true)
+            harness.withdraw.mockResolvedValueOnce(false)
+            await expect(session.withdrawSteer!('back-1')).resolves.toBe(false)
+            expect(queue.cancelByLocalId('back-1')).toBe('in-flight')
+
+            await expect(session.withdrawSteer!('back-1')).resolves.toBe(true)
+            expect(harness.withdraw).toHaveBeenLastCalledWith(harness.steerUuids[0])
+            expect(queue.pendingLocalIds()).not.toContain('back-1')
+            expect(queue.cancelByLocalId('back-1')).toBe(false)
+            expect(client.emitMessagesConsumed).not.toHaveBeenCalledWith(['back-1'], { steered: true })
+        } finally {
+            await stop()
+        }
+        expect(session.withdrawSteer).toBeNull()
     })
 
     it('does not write a row again that already waits for Claude, and leaves plain steers alone', async () => {

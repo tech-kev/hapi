@@ -604,6 +604,16 @@ export class MessageQueue2<T> {
         return true;
     }
 
+    /** Drop a dispatched steer the agent confirmed to have given back unread. */
+    withdrawDispatchedReservation(localId: string): boolean {
+        const reservation = this.reservations.get(localId);
+        if (!reservation || reservation.state !== 'dispatching') return false;
+        reservation.cancelReason = 'explicit';
+        reservation.state = 'cancelled';
+        this.reservations.delete(localId);
+        return true;
+    }
+
     private rememberConsumedReservation(localId: string): void {
         this.consumedReservations.delete(localId);
         this.consumedReservations.add(localId);

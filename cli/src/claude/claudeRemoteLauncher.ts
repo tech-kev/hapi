@@ -175,6 +175,13 @@ class ClaudeRemoteLauncher extends RemoteLauncherBase {
         const messageBuffer = this.messageBuffer;
 
         session.requestRemoteRestart = () => this.requestRestart();
+        session.withdrawSteer = async (localId) => {
+            const uuid = this.steersInFlight.get(localId);
+            const active = this.steerTarget;
+            if (!uuid || !active || !await active.target.withdraw(uuid)) return false;
+            this.steersInFlight.delete(localId);
+            return session.queue.withdrawDispatchedReservation(localId);
+        };
 
         this.setupAbortHandlers(session.client.rpcHandlerManager, {
             onAbort: (params) => this.handleAbortRequest(params),
@@ -1195,6 +1202,7 @@ class ClaudeRemoteLauncher extends RemoteLauncherBase {
     protected async cleanup(): Promise<void> {
         this.clearAbortHandlers(this.session.client.rpcHandlerManager);
         this.session.requestRemoteRestart = null;
+        this.session.withdrawSteer = null;
         this.steerTarget = null;
 
         if (this.handleSessionFound) {

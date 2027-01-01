@@ -58,6 +58,8 @@ const SessionCapabilitiesSchema = z.object({
     automaticSteer: z.boolean().optional(),
     /** Runner can move running tools to the background so a steered message is read right away. */
     immediateSteer: z.boolean().optional(),
+    /** Runner can take back a steered message the agent has not picked up yet (edit, cancel). */
+    withdrawSteer: z.boolean().optional(),
     conversationHistory: ConversationHistoryCapabilitiesSchema.optional()
 })
 

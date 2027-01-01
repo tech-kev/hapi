@@ -90,6 +90,8 @@ data class SessionCapabilities(
     val terminal: Boolean? = null,
     /** Runner can move running tools to the background so a steered message is read right away. */
     val immediateSteer: Boolean? = null,
+    /** Runner can take back a steered message the agent has not picked up yet (edit, cancel). */
+    val withdrawSteer: Boolean? = null,
     val conversationHistory: ConversationHistoryCapabilities? = null,
 )
 

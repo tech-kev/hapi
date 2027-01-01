@@ -207,6 +207,8 @@ Response `{"ok": true}`. Sending to an inactive session returns `409 {"error":"S
 | `{"status":"invoked","message":DecryptedMessage}` | Too late — the agent consumed it before the cancel landed. | **Ingest the returned message** as the authoritative row (correct `invokedAt`, status `sent`); do not resurrect the queued snapshot. |
 | `{"status":"busy","localId":string}` | Native delivery/removal is unresolved; cancellation cannot be confirmed. | Restore the row as indeterminate; reconcile queued state before allowing Retry/Cancel. |
 
+A row that awaits confirmation (`deliveryPending`) can be cancelled only when `metadata.capabilities.withdrawSteer` is true: the runner then takes the message back from the agent, as long as the agent has not picked it up. `busy` means it has; keep the row visible, `messages-consumed` follows.
+
 Other subscribers learn the same outcome via `message-cancelled` / `messages-consumed` SSE events.
 
 **Steer a queued message into the current turn**: `POST /api/sessions/:id/messages/:messageId/steer` → `SteerQueuedMessageResponseSchema`. Unlike the send-time `deliveryMode` option above, this endpoint supports Claude (remote mode), Pi, Codex, OpenCode v1/v2, and Cursor ACP sessions (`isSteeringSupportedForSession` in `shared/src/modes.ts`, together with the agent's `steeringActive` state). OpenCode v2 requires access to its experimental native REST inbox. Durable admission keeps the row pending; an exact native inbox-delivered event or projected-input readback confirms consumption. If admission or cancellation cannot be verified, the row remains indeterminate without automatic resubmission. It rejects all scheduled messages, and rejects terminal-controlled sessions unless they advertise `concurrentClients`.

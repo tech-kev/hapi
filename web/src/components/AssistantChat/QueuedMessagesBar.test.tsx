@@ -110,6 +110,7 @@ function renderQueuedMessage(
     delivery: Partial<DecryptedMessage> = {},
     deliveryActive = canSteer,
     canDeliverNow = false,
+    canWithdraw = false,
 ) {
     const onEdit = vi.fn()
     let currentPendingScheduleRevision = pendingScheduleRevision
@@ -130,6 +131,7 @@ function renderQueuedMessage(
                 canSteer={canSteer}
                 deliveryActive={deliveryActive}
                 canDeliverNow={canDeliverNow}
+                canWithdraw={canWithdraw}
             />
         </QueryClientProvider>
     )
@@ -149,6 +151,7 @@ function renderQueuedMessage(
                         canSteer={canSteer}
                         deliveryActive={deliveryActive}
                         canDeliverNow={canDeliverNow}
+                        canWithdraw={canWithdraw}
                     />
                 </QueryClientProvider>
             )
@@ -960,6 +963,14 @@ describe('unconfirmed delivery actions', () => {
         expect(screen.queryByRole('button', { name: 'Steer queued message' })).toBeNull()
         expect(screen.queryByRole('button', { name: 'queuedMessages.retryOutcome' })).toBeNull()
         expect(screen.getByRole('button', { name: 'Cancel queued message' })).toBeDisabled()
+    })
+
+    it('offers Edit and Cancel while the runner can still take the message back', () => {
+        renderQueuedMessage(null, null, 0, true, null, { deliveryState: 'indeterminate', deliveryPending: true }, true, true, true)
+        expect(screen.getByText('queuedMessages.deliveryPending')).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: 'Edit queued message' })).toBeEnabled()
+        expect(screen.getByRole('button', { name: 'Cancel queued message' })).toBeEnabled()
+        expect(screen.queryByRole('button', { name: 'Steer queued message' })).toBeNull()
     })
 
     it.each([false, true])('keeps explicit resolution for real uncertainty when steer capability is %s', (canSteer) => {

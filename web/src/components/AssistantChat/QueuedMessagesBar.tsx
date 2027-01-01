@@ -203,6 +203,7 @@ export function QueuedMessagesBar({
     onEdit,
     canSteer,
     canDeliverNow = false,
+    canWithdraw = false,
     deliveryActive = canSteer,
     compactionPendingMessageIds,
 }: {
@@ -229,6 +230,8 @@ export function QueuedMessagesBar({
      * the background, so the agent reads the message without waiting for them.
      */
     canDeliverNow?: boolean
+    /** When true, Edit and Cancel also work while Claude still has to pick the row up. */
+    canWithdraw?: boolean
     /** An existing dispatch may still be confirming after new Steer admission closes. */
     deliveryActive?: boolean
 }) {
@@ -368,7 +371,8 @@ export function QueuedMessagesBar({
                             && compactionPendingMessageIds?.includes(localId) === true
                         const deliveryPending = msg.deliveryPending === true && deliveryActive === true
                         const needsResolution = msg.deliveryState === 'indeterminate' && !deliveryPending
-                        const isPending = cancelMutation.isPending || queuedOperationPending || deliveryPending
+                        const isPending = cancelMutation.isPending || queuedOperationPending
+                            || (deliveryPending && !canWithdraw)
                         const canCancel = computeCanCancel({ id: msg.id, localId: msg.localId, isPending })
 
                         const handleCancel = () => {

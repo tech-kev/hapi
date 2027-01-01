@@ -51,6 +51,12 @@ export interface ClaudeSteerTarget {
      * is over.
      */
     deliverNow(uuid: string): Promise<void>;
+    /**
+     * Takes the steered message `uuid` back. True when Claude had not picked
+     * it up and will not run it; its `delivered` then never settles. False
+     * when Claude already has it, refuses or does not answer in time.
+     */
+    withdraw(uuid: string): Promise<boolean>;
 }
 
 interface ActiveCompact {
@@ -113,6 +119,8 @@ function unidentifiedCommandResult(command: 'compact' | 'clear'): string {
 const EFFORT_APPLY_TIMEOUT_MS = 5_000;
 const STOP_TASK_TIMEOUT_MS = 10_000;
 const DELIVER_NOW_TIMEOUT_MS = 10_000;
+/** Below the hub's 2 s cancel probe, so the hub still gets our answer. */
+const WITHDRAW_TIMEOUT_MS = 1_500;
 const UNIDENTIFIED_COMMAND_RESULT_TIMEOUT_MS = 30_000;
 const COMPACT_PROGRESS_TIMEOUT_MS = 5 * 60_000;
 
@@ -281,6 +289,8 @@ export async function claudeRemote(opts: {
     const openToolCalls = new Set<string>();
     // Steers the running model call was cut short for; once is enough.
     const sentNow = new Set<string>();
+    // The last result left the turn open only for a pending steer.
+    let heldResult = false;
     let sendNowSupported = false;
     let steerTarget: ClaudeSteerTarget | null = null;
     let responseClosed = false;
@@ -325,6 +335,40 @@ export async function claudeRemote(opts: {
                 } catch (e) {
                     sentNow.delete(uuid);
                     throw e;
+                } finally {
+                    clearTimeout(timer);
+                }
+            },
+            withdraw: async (uuid) => {
+                await new Promise<void>((resolve) => setImmediate(resolve));
+                if (responseClosed || inputEnded || !pendingSteers.has(uuid)) return false;
+                let expired = false;
+                const withdrawn = response.cancelMessage(uuid).then((cancelled) => {
+                    const resolveSteer = pendingSteers.get(uuid);
+                    logger.debug(`${debugPrefix} withdraw steered message uuid=${uuid}: ${cancelled}${expired ? ' (late)' : ''}`);
+                    if (!cancelled || !resolveSteer) return false;
+                    pendingSteers.delete(uuid);
+                    pushedUuids.delete(uuid);
+                    sentNow.delete(uuid);
+                    // The caller was already told "not withdrawn": hand the
+                    // row back to the queue instead of losing it.
+                    if (expired) resolveSteer(false);
+                    // No follow-up turn will come for it anymore.
+                    if (heldResult && pendingSteers.size === 0) void finishHeldTurn();
+                    return !expired;
+                }).catch((e) => {
+                    logger.debug(`${debugPrefix} withdraw failed uuid=${uuid}`, e);
+                    return false;
+                });
+                let timer: ReturnType<typeof setTimeout> | undefined;
+                const timeout = new Promise<false>((resolve) => {
+                    timer = setTimeout(() => {
+                        expired = true;
+                        resolve(false);
+                    }, WITHDRAW_TIMEOUT_MS);
+                });
+                try {
+                    return await Promise.race([withdrawn, timeout]);
                 } finally {
                     clearTimeout(timer);
                 }
@@ -723,6 +767,19 @@ export async function claudeRemote(opts: {
     opts.signal?.addEventListener('abort', abortCompactCompletion, { once: true });
     if (opts.signal?.aborted) compactCompletionAbort.abort();
 
+    /** Ends a turn whose result was held for a steer that got withdrawn. */
+    const finishHeldTurn = async () => {
+        heldResult = false;
+        updateThinking(false);
+        setSteerable(false);
+        try {
+            await opts.onReady();
+        } catch (e) {
+            logger.debug(`${debugPrefix} onReady failed after a withdrawn steer`, e);
+        }
+        scheduleNextMessage();
+    };
+
     const scheduleNextMessage = () => {
         if (nextMessageFetch || inputEnded || responseClosed) {
             logger.debug(
@@ -939,6 +996,7 @@ export async function claudeRemote(opts: {
             // the SDK never re-fires its own thinking signal for them. Re-bump
             // here so the hub renders the round as working, not waiting.
             if (message.type === 'assistant') {
+                if (!message.parent_tool_use_id) heldResult = false;
                 updateThinking(true);
             }
 
@@ -957,6 +1015,7 @@ export async function claudeRemote(opts: {
                 const resolveSteer = pendingSteers.get(message.command_uuid);
                 if (resolveSteer) {
                     pendingSteers.delete(message.command_uuid);
+                    heldResult = false;
                     logger.debug(`${debugPrefix} steered message started uuid=${message.command_uuid}`);
                     resolveSteer(true);
                 }
@@ -969,6 +1028,7 @@ export async function claudeRemote(opts: {
                     const resolveSteer = pendingSteers.get(uuid);
                     if (resolveSteer) {
                         pendingSteers.delete(uuid);
+                        heldResult = false;
                         logger.debug(`${debugPrefix} steered message picked up uuid=${uuid}`);
                         resolveSteer(true);
                     }
@@ -1212,6 +1272,7 @@ export async function claudeRemote(opts: {
                     // The delivered prompt is complete; a later stream failure
                     // must recover only the outstanding steer, not replay it.
                     opts.onResultAccepted?.();
+                    heldResult = true;
                     continue;
                 }
 

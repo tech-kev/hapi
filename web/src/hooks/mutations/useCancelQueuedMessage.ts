@@ -20,6 +20,11 @@ type CancelQueuedMessageInput = {
     snapshot: DecryptedMessage
 }
 
+/** A row the running turn still has to pick up (`deliveryPending`) is not unknown: it stays visible. */
+function isUnknownOutcome(row: DecryptedMessage): boolean {
+    return row.deliveryState === 'indeterminate' && row.deliveryPending !== true
+}
+
 /**
  * Mutation: cancel a single queued (uninvoked) message.
  *
@@ -55,7 +60,7 @@ export function useCancelQueuedMessage(api: ApiClient | null) {
             // Force-dismiss (#1839): learn whether the steer already landed before
             // callers (Edit) decide to prefill. Returning synthetic `invoked` keeps
             // the existing Edit toast path and avoids a duplicate composer send.
-            if (result.status === 'busy' && input.snapshot.deliveryState === 'indeterminate') {
+            if (result.status === 'busy' && isUnknownOutcome(input.snapshot)) {
                 // Restore a hidden hold BEFORE the queued-state lookup so a
                 // messages-consumed SSE during that await can still land.
                 appendOptimisticMessage(input.sessionId, {
@@ -96,7 +101,7 @@ export function useCancelQueuedMessage(api: ApiClient | null) {
         },
         onSuccess: async (result, input) => {
             if (result.status === 'busy') {
-                if (input.snapshot.deliveryState === 'indeterminate') {
+                if (isUnknownOutcome(input.snapshot)) {
                     // mutationFn already restored the queueDismissed hold (and may
                     // have been upgraded by a concurrent messages-consumed SSE).
                     // Do not overwrite with a fresh uninvoked snapshot.

@@ -28,6 +28,8 @@ function createFakeClaude() {
     const backgroundRequests: number[] = [];
     /** Messages the model call was cut short for. */
     const sendNowRequests: string[] = [];
+    /** Answers cancel_async_message; tests override it. */
+    const cancel = { answer: async (_uuid: string): Promise<boolean> => true };
     const emit = (message: SDKMessage | Error | null) => {
         outbox.push(message);
         wake?.();
@@ -55,13 +57,15 @@ function createFakeClaude() {
             setPermissionMode: async () => {},
             getContextUsage: async () => ({}),
             backgroundTasks: async () => { backgroundRequests.push(stdin.length); },
-            sendNow: async (uuid: string) => { sendNowRequests.push(uuid); return 'stopped'; }
+            sendNow: async (uuid: string) => { sendNowRequests.push(uuid); return 'stopped'; },
+            cancelMessage: (uuid: string) => cancel.answer(uuid)
         };
     };
     return {
         stdin,
         backgroundRequests,
         sendNowRequests,
+        cancel,
         emit,
         query,
         options: () => options,
@@ -227,6 +231,76 @@ describe('claudeRemote steering', () => {
         fake.replay(fake.stdin[1]!);
         fake.result();
         await waitFor(() => remote.onReady.mock.calls.length === 1);
+        fake.close();
+        await remote.run;
+    });
+
+    it('takes a waiting steer back and ends the turn with its own result', async () => {
+        const remote = await startRemote();
+        restore = remote.restore;
+        const { fake } = remote;
+        const target = remote.currentTarget()!;
+        const settled = vi.fn();
+        const delivery = target.steer('Never mind')!;
+        void delivery.delivered.then(settled);
+
+        await expect(target.withdraw(delivery.uuid)).resolves.toBe(true);
+        await expect(target.withdraw(delivery.uuid)).resolves.toBe(false);
+        fake.result();
+        await waitFor(() => remote.onReady.mock.calls.length === 1);
+        expect(remote.thinking.at(-1)).toBe(false);
+        expect(settled).not.toHaveBeenCalled();
+        fake.close();
+        await remote.run;
+        expect(settled).not.toHaveBeenCalled();
+    });
+
+    it('ends a turn that only waited for the withdrawn steer', async () => {
+        const remote = await startRemote();
+        restore = remote.restore;
+        const { fake } = remote;
+        const target = remote.currentTarget()!;
+        const delivery = target.steer('Never mind')!;
+        fake.result();
+        await waitFor(() => remote.onResultAccepted.mock.calls.length === 1);
+        expect(remote.onReady).not.toHaveBeenCalled();
+
+        await expect(target.withdraw(delivery.uuid)).resolves.toBe(true);
+        await waitFor(() => remote.onReady.mock.calls.length === 1);
+        expect(remote.thinking.at(-1)).toBe(false);
+        expect(remote.currentTarget()).toBeNull();
+        fake.close();
+        await remote.run;
+    });
+
+    it('leaves a steer alone that Claude already has or cannot give back', async () => {
+        const remote = await startRemote();
+        restore = remote.restore;
+        const { fake } = remote;
+        const target = remote.currentTarget()!;
+        const delivery = target.steer('Too late')!;
+        fake.cancel.answer = async () => false;
+        await expect(target.withdraw(delivery.uuid)).resolves.toBe(false);
+        fake.cancel.answer = async () => { throw new Error('Unsupported control request'); };
+        await expect(target.withdraw(delivery.uuid)).resolves.toBe(false);
+
+        fake.emit({ type: 'command_lifecycle', command_uuid: delivery.uuid, state: 'started' } as SDKMessage);
+        await expect(delivery.delivered).resolves.toBe(true);
+        fake.close();
+        await remote.run;
+    });
+
+    it('hands the row back to the queue when Claude confirms the withdrawal too late', async () => {
+        const remote = await startRemote();
+        restore = remote.restore;
+        const { fake } = remote;
+        const target = remote.currentTarget()!;
+        const delivery = target.steer('Slow answer')!;
+        let confirm: (cancelled: boolean) => void = () => {};
+        fake.cancel.answer = () => new Promise<boolean>((resolve) => { confirm = resolve; });
+        await expect(target.withdraw(delivery.uuid)).resolves.toBe(false);
+        confirm(true);
+        await expect(delivery.delivered).resolves.toBe(false);
         fake.close();
         await remote.run;
     });
